@@ -1,0 +1,400 @@
+# base's requirements: the behaviours its design promises, on every system ([ledger.requirements]
+# of mtest.toml). A case meets a requirement by stating its clause (`clause{"ID"}`) and passing;
+# `mtest gate` fails on one no passing case meets. What each promises is the comment above it.
+# Entries came from xlings' and Luban's ledgers with the cases that prove them (design 2026-12-11
+# supplement three); a requirement both prove is in both.
+
+# the runner reports exit code, stdout and stderr
+TK-RUN
+
+# a run starts from the environment the test names, nothing inherited
+TK-HERMETIC
+
+# a timed-out run is killed with its process group
+TK-TIMEOUT
+
+# a pty with nothing typed exposes a program that waits for input
+TK-PTY
+
+# a neutral identity is a persona made once per instance (host name, machine-id) and the same on
+# every entry; a fork gets its own
+PRIVACY-PERSONA-STABLE
+
+# a neutral identity's zone is UTC, a chosen name, or the proxy's exit asked through the proxy; a
+# failure is UTC, never the host's zone
+PRIVACY-TZ-PROXY
+
+# a child run with a deadline in its own process group holds the caller's terminal while it runs,
+# and the terminal comes back
+PROCESS-TERMINAL-JOB
+
+# xlings takes its stop word over once for the program: a request to end asks every long step to
+# stop, and a command that does not finish within its grace is ended as the request would have
+# ended it
+PROCESS-STOP-WORD
+
+# a child run with a deadline and named without a place is found on the caller's PATH as it is now
+# (spelled Path on Windows)
+PROCESS-RUN-BY-NAME
+
+# a child run with a deadline starts where the caller's working directory has been removed (a
+# hook's directory, gone): in the system's root, not refused as a program not found
+PROCESS-RUN-REMOVED-CWD
+
+# an isolated home lives outside the user's home and is removed
+TK-HOME
+
+# an unknown capability fails; network is opt-in
+TK-CAPS
+
+# a granted GPU is what the host door gives (`devices gpu`): its nodes bound as devices, /sys
+# read-only; none given, the sandbox enters without it and says why, and --no-degrade refuses
+ISO-GPU-DOOR
+
+# entering forks and supervises instead of exec-replacing xlings
+SES-SUPERVISOR
+
+# an interactive command that joins a session runs on a terminal of its own that follows the
+# caller's window size (within 100 ms), its signals and its bytes
+SES-JOIN-TERMINAL
+
+# use / exec join a running session of the same instance
+SES-JOIN
+
+# a detached session's supervisor is a program the starting command starts (`xlings
+# __session-supervise`, no terminal, its output the session log), handed the launch and the root
+# view on the channel at its input; nothing of it crosses as a function
+SES-DETACHED-PROGRAM
+
+# subos_exec streams distinct stdout/stderr chunks before exit and reaps the command on
+# cancellation
+IFACE-EXEC-STREAM
+
+# replacing a state file does not fail because another process reads it: xlings' own readers open
+# it shared for deletion and the replacement is a POSIX-semantics rename on Windows; a reader
+# without FILE_SHARE_DELETE is waited for up to about 2 s, then the failure is reported with the
+# old content intact (#715)
+ATOMIC-REPLACE-SHARED
+
+# an entry is published under its name atomically and never over an existing one; where the
+# filesystem lacks the rename flag (NFSv3), a file or a link is published as a hard link with the
+# same refusal, and a directory by rename onto a name that is not there; a home on NFSv3 installs
+# packages whose configuration places files
+ATOMIC-PUBLICATION
+
+# every subos command x every kind/role is accepted or refused by the one table
+ROOT-ROLE-TABLE
+
+# root projection: merged-usr links, /usr at the current generation, direct links
+ROOT-PROJECT
+
+# a generation switch is one rename; the pointer is old or new, never neither
+ROOT-GEN-ATOMIC
+
+# rollback moves the pointer; it does not re-run use
+ROOT-ROLLBACK
+
+# factory /etc fills only what is missing; sysusers only appends
+ROOT-ETC-FACTORY
+
+# a host-built program (PT_INTERP /lib64/ld-linux) runs in a root, finding its libraries through
+# /lib64 = the root's /usr/lib
+ROOT-LIBSEARCH
+
+# a process in a root maps nothing from outside it
+ROOT-NO-HOST
+
+# a trial boot not marked good falls back; marked good it becomes the default
+BOOT-ONCE-FALLBACK
+
+# a root's own /etc/ld.so.cache (ldconfig) is read by programs that enter through /lib64
+ROOT-LDCACHE
+
+# the root a hook runs in has, for each runtime family the home has, a runtime at its standard
+# loader path: the root's own when it has one, otherwise the environment's (<home>/abi/<family>)
+# -- a link where the standard directory is absent, merged where it holds other things; where that
+# cannot be given the hook runs as before and its failure says why
+HOOK-RUNTIME-CONTRACT
+
+# in a system's root the loader at the standard path is the default runtime's loader
+# (/xlings/abi), and a glibc payload that is not the selected runtime is refused by the root's
+# closure check
+ROOT-STD-LOADER-RUNTIME
+
+# local HTTP fixtures serve owned test data on loopback without external network access
+TEST-HTTP-FIXTURE
+
+# Building a root generation from 300 package payloads takes at most one second
+PERF-GEN-BUILD
+
+# Switching an existing root generation takes at most ten milliseconds
+PERF-GEN-SWITCH
+
+# a checked switch reads a generation's change stamps, not every link: 300 payloads within 10 ms,
+# 3000 within 20 ms
+ROOT-SWITCH-SCALE
+
+# administrator rights are never asked for where nobody can answer (agent mode, no terminal, the
+# background of one): rights that need no question are used, otherwise nothing runs and the
+# command that needs them is named; doctor's repair children run unattended: no terminal (a
+# recipe's own sudo fails at once instead of waiting), the null device as input, and Ctrl-C at
+# doctor's terminal ends them
+ELEVATION-NOBODY-TO-ASK
+
+# a Luban system on Linux is made in the system prefix domain (/xlings): it shares no payload with
+# the host's SubOS, its paths name no host user, luban finds its files in the domain's private
+# home, and a system made before is moved there by `luban upgrade -y` with its /etc, /home, /root,
+# /var and own packages
+DOMAIN-LUBAN-SYSTEM
+
+# a carrier's machine (WSL 2, a Mac's host machine) that reports another release than the client's
+# Linux build is given that build by the host (granted read-only, its files replaced by rename; no
+# network there) before it is called; a failure is not recorded as tried, refuses the call with
+# its reason, and is tried again next time; a newer guest is left as it is; the guest brings its
+# userland to its revision when probed
+CARRIER-GUEST-CURRENT
+
+# a filesystem's type is the mount table's name for its device (9p2000.L answers statfs with the
+# far side's type); 9p, virtiofs, NFS, SMB and FUSE are another machine's; a private directory of
+# a user's on this machine's filesystem is the runtime directory, /run/user/<uid>, then
+# <temp>/xlings-<uid>, only the user's
+PLATFORM-FS-TYPE
+
+# a program xlings starts (a shell command captured, a cancellable command, a conversation over
+# its streams) inherits xlings' environment as it is when it starts -- with what xlings set since
+# its own start -- and a captured command's error stream is in its output
+PLATFORM-SPAWN-LIVE-ENV
+
+# a directory put in front of an unset or empty XDG_DATA_DIRS / XDG_CONFIG_DIRS keeps what the
+# empty list meant (/usr/local/share:/usr/share, /etc/xdg) -- in a program's shim, a SubOS's
+# session and `subos use`, and a machine's qemu; a list that is set is left as the session's
+PLATFORM-ENV-LIST-DEFAULT
+
+# where xlings runs (host, sandbox, machine, a system booted as itself), who runs it (owner, the
+# system's administrator, a user's view) and which store it reads (personal, shared, own) are
+# measured in one place, and one table says where a change goes: here, the host's broker, `sudo`,
+# the owner on the host, or one line when the host has no broker
+SUBOS-SITUATION
+
+# in a Luban system a user's own packages, versions and settings need no sudo; updating the index
+# (every user's) says `sudo xlings update` in one line and changes nothing
+SUBOS-SUDO-SCOPE
+
+# a package's declared checks (share/luban/checks.d, written from a recipe's
+# extensions.luban.checks) may be `run` (a command), `launcher` (an application id: its desktop
+# entry in /usr/share/applications, not hidden) or `gui` and `sound` (a window that maps, a sound
+# that is heard), the last two a desktop session's -- said as such by the self-check, never failed
+# for want of one
+LUBAN-PACKAGE-CHECKS
+
+# a session run where a system lives -- subos use, exec, start, log inside a private domain (a
+# desktop, a shell) -- has no time limit; other domain operations end at 30 minutes, and a child
+# given no limit is never ended for being late (design 2026-10-24 J69: a desktop ended at 30
+# minutes with 124)
+SUBOS-DOMAIN-SESSION-UNLIMITED
+
+# a cached download with no sha256 is checked for freshness with HEAD, and where HEAD is refused
+# by method (401, 403, 405, 501 -- GitCode's release assets) with the headers of a GET stopped
+# after its first block; nothing is downloaded
+FRESHNESS-GET
+
+# a host door request and answer are one message each; one that cannot be read is said as such,
+# never taken as empty
+HOSTDOOR-PROTOCOL
+
+# every verb of the host door is available or unavailable with its reason, also where no provider
+# can be reached
+HOSTDOOR-UNAVAILABLE-SAYS-WHY
+
+# a client reaches a provider in its own process and over a channel with the same answers
+HOSTDOOR-TRANSPORTS-AGREE
+
+# the host's provider answers who the program runs as, owners and the user database where the
+# system has them, and says why where not
+HOSTDOOR-HOST-IDENTITY
+
+# a request for administrator rights runs nothing where nobody may and can be asked and no right
+# is held, and every request is recorded
+HOSTDOOR-HOST-ELEVATE-RECORDED
+
+# a program this one did not start is ended through the host door by its identifier (asked first,
+# then by force), and a machine's init is asked to hand user space over only where there is a
+# Linux init
+HOSTDOOR-HOST-END-PROGRAM
+
+# inside a Luban system every directory a person can cd into has its FHS path: /usr is the
+# generation mounted, a generation's directories are mount points, an exported tar keeps the link;
+# a package's lib/<dir> and libexec/ reach /usr/lib/<dir> and /usr/libexec (a name one package
+# has, whole; a name several have, merged; a clash reported)
+LUBAN-FHS-PATHS
+
+# a payload's share/ reaches /usr/share: directories many packages write into are merged file by
+# file, one package's directory is claimed whole, and a link never has a link above or below it
+LUBAN-SHARE-PROJECTION
+
+# a Luban system checks itself when made, upgraded, booted and entered, and on demand: a critical
+# failure stops it (not ready, not switched, not booted, not entered) and the rest is reported
+LUBAN-SELF-CHECK
+
+# a root made from an edition records its edition layer in instance.json: the resolved ref, the
+# from chain, each declared package as installed, the declared policy
+LUBAN-EDITION-RECORD
+
+# subos upgrade / luban upgrade moves an environment made from an edition to a newer version: what
+# the edition brought follows it (the versions earlier upgrades moved on from are the edition's,
+# recorded as `brought`), what the user moved stays theirs, what it dropped stays installed; one
+# new generation; nothing changes without confirmation (agent: exit 2 with -y)
+LUBAN-UPGRADE
+
+# an upgrade applies the edition's policy only when it allows nothing more than the one in force;
+# a looser one is kept out and named, with the subos config command that switches to it
+LUBAN-UPGRADE-NEVER-LOOSENS
+
+# a command tree is declared once; help shows the common commands and says how to see more, then
+# everything
+LUBAN-CLI-LEVELS
+
+# a mistyped command or option is answered with the nearest names
+LUBAN-CLI-SUGGEST
+
+# luban enter <image> boots an image as it is in a local virtual machine with its console on the
+# terminal; an environment entered as a machine whose policy is proxy-only has the proxy as its
+# only network
+LUBAN-TRY
+
+# an environment exports as a drive image (GPT, a FAT system partition with limine, an ext4 root
+# by PARTUUID) that boots on BIOS and UEFI
+LUBAN-DRIVE
+
+# --qcow2 is written in-process (qcow2 v3, zero clusters unallocated) and reads back as the raw
+# disk
+LUBAN-QCOW2
+
+# an environment's login shell is its passwd's: a root made now gets the best shell its /usr has
+# once its packages are in (fish, bash, else sh), or the one its edition names (login_shell) when
+# it has it, and its login user the same; luban config --shell changes it, a shell the root lacks
+# is refused with the install that brings it, and every way in reads the same answer -- a terminal
+# joining a running session included
+LUBAN-SHELL
+
+# a Luban system user's password is typed hidden, confirmed, and stored only as its SHA-512 crypt
+# hash ($6$) in the system's /etc/shadow, computed in-process; it never reaches a log, an argv or
+# a file in clear
+USER-PASSWORD
+
+
+# one tray process per home (luban-os __tray, no display), each window its own process; liveness
+# is a lock, never a pid; every behaviour of the tray before it (icon states, tooltip, menu,
+# notifications, quit confirmation, no status bar, keep_in_tray, a hidden window finishing its
+# job) holds
+LUBAN-OS-TRAY-PROCESS
+
+# a cancelled making is asked to stop (SIGTERM) and killed only after 10 seconds: xlings ends at
+# its next safe point and says E_CANCELLED, nothing is made another way, its half in the system's
+# domain is set aside as .unfinished-<name>-<pid>, and the name can be made again at once
+LUBAN-CANCEL
+
+# openbus's paths (segments, `*` one, `**` any number), frames (a 24-byte header; whole however a
+# stream is cut; not openbus, another wire version or larger than 1 MiB refused), the fields
+# codec, addressed frames' envelopes, region references, task states, effect classes and the
+# router's latency histogram are what SPEC.md says
+OPENBUS-MODEL
+
+# a router passes openbus.conformance: handshake, one node per path, resolve by pattern, calls
+# with streamed replies and cancel, subscriptions by pattern and retained topics, events,
+# broadcasts, streams with credit, unknown kinds answered, bus/stats, bus/topology and bus/verbs
+# answered, a node's leaving answered gone and withdrawn, an oversized frame refused
+OPENBUS-CONFORMANCE
+
+# an XBus node offers services and topics, calls with replies streamed or collected (who called
+# and as whom told), resolves by pattern, subscribes (a retained topic's last word to a late
+# subscriber), publishes, sends events and broadcasts, pings; a node that leaves takes its
+# endpoints; a node finds its router again after a restart and offers and subscribes again by
+# itself; a patient node started before any router connects when one comes and offers and
+# subscribes then
+XBUS-NODE
+
+# two XBus routers linked over a pipe the program moves (a carrier's channel) offer each other
+# their endpoints with where they came through, route calls and subscriptions across, and withdraw
+# what came through a link that ends
+XBUS-LINK
+
+# an XBus router answers bus/stats (per endpoint: calls, replies, publications, bytes, errors,
+# drops, fallbacks and a latency histogram; per node: frames, bytes, queue), bus/topology (nodes
+# with what their transport says, endpoints, links and the transport actually used) and bus/verbs,
+# publishes every routed frame on bus/trace while somebody listens, and logs connects, offers,
+# denials, slow consumers and fallbacks
+XBUS-OBSERVE
+
+# every node exposes and uses objects the same way; an object names the interfaces it implements
+# and its properties, and is found by interface whoever offers it; a composite object (a virtual
+# device of members on other nodes) implements its members' interface and is found as one of them
+XBUS-OBJECTS
+
+# an XBus router is an object of its own bus (openbus.router@0.1: bus/stats, topology, verbs,
+# links, link, unlink, trace): two machines' buses are joined and parted by a call, and across
+# them an application finds a device of another machine by its interface and uses it (work given,
+# its task state and result back)
+XBUS-BUS-OBJECT
+
+# the telemetry kit's counters, gauges (with their high-water mark) and 64-bucket histograms are
+# exact under concurrent threads, one instrument a name, quantiles reported as a bucket's upper
+# bound and never above the largest value seen; a snapshot is JSON and a reset zeroes them
+TELEMETRY-METRICS
+
+# the flight recorder keeps the last N records in order whatever a log's level, so a dump shows
+# the moments before it was asked for
+TELEMETRY-RECORDER
+
+# the telemetry log writes one JSON object a line (ts, level, component, event, fields), filters
+# the file by a level set at run time, rotates at a size keeping a fixed number of files, records
+# debug and up in the flight recorder, and says a file it cannot write on the recorder instead of
+# failing the program
+TELEMETRY-LOG
+
+# a profiling span feeds its histogram always and, only while profiling is on, a record; spans,
+# marks and thread names export as Chrome trace events (Perfetto)
+TELEMETRY-PROFILE
+
+# a telemetry dump gathers the program, uptime, metrics, every provider's state and the recent
+# records; a provider that throws is named with what it threw, never left out; a dump is written
+# to a named file; `control` (dump, metrics, recent, trace, profile, level, reset, help) is the
+# whole interface and an unknown request is answered with the requests it knows
+TELEMETRY-DUMP
+
+# every XBus node (unless it says otherwise) offers node/<id>/telemetry and the router
+# bus/telemetry (openbus.telemetry@0.1): its process's metrics, profile, Chrome trace, recent
+# records and dump through the telemetry kit, the router's dump carrying its topology and
+# statistics; the router's log is the kit's (one object a line); an answer larger than a frame
+# comes in pieces that join whole; `xbus dump` and `xbus profile` read them
+XBUS-TELEMETRY
+
+# an XBus stream carries bytes both ways in order with credit: a writer waits while the other side
+# has granted nothing more, what is read is granted again, a side that reads nothing stops a
+# writer at its window; opening what nobody offers fails and says so
+XBUS-STREAM
+
+# an XBus region is memory both sides of a stream map (memfd over a local socket): a reference is
+# 24 bytes and the other side reads the bytes in place; where the way carries no memory (a link
+# over a pipe) the region is inline, each reference carrying its bytes in pieces into the other
+# side's copy, and the fallback is counted
+XBUS-REGION
+
+# a system's programs are on the host's bus through the system's own socket (bus/system), placed
+# under host/<id>/system/<name> whatever they say -- they offer and publish only there, are never
+# a link, and use what the host offers; the desktop, its displays, input, clipboard, logs and
+# session are paths there (design 2026-10-24 §3)
+LUBAN-BUS-DESKTOP
+
+# the Luban OS window started from a terminal leaves nothing of its libraries' notes on it --
+# Xlib's input-method lines go to its log -- and hands its keys to a host's input method, the
+# content drawing what it composes (design 2026-10-24 §8.4, J70)
+LUBAN-OS-QUIET-TERMINAL
+
+# a root's /etc files are written by one set of rules (root_etc) and judged by one function
+# (root_check): what the writer writes is what the check reads
+ROOT-CHECK
+
+# boot.json names the default, fallback and trial entries and carries a schema; a file without one
+# is the first format, a newer one is refused with the program to upgrade
+ROOT-BOOT-JSON
