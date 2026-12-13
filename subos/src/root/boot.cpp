@@ -1,10 +1,10 @@
-module xlings.subos.boot;
+module luban.subos.boot;
 
 import std;
 import nlohmann.json;
 import luban.platform;
 
-namespace xlings::subos::boot {
+namespace luban::subos::boot {
 
 namespace platform = luban::platform;
 
@@ -163,4 +163,4 @@ Config mark_good(Config c) {
     return c;
 }
 
-}  // namespace xlings::subos::boot
+}  // namespace luban::subos::boot

@@ -1,9 +1,9 @@
-export module xlings.subos.network;
+export module luban.subos.network;
 
 import std;
 import luban.platform;
 
-export namespace xlings::subos::network {
+export namespace luban::subos::network {
 
 inline constexpr std::uint16_t GATEWAY_PORT { 1080 };
 struct Proxy {
@@ -53,4 +53,4 @@ public:
 // The channel is created before isolation and never reaches sandbox commands.
 int gateway_run(int channel, int listener);
 
-}  // namespace xlings::subos::network
+}  // namespace luban::subos::network

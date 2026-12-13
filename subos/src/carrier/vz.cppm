@@ -1,7 +1,7 @@
-export module xlings.carrier.vz;
+export module luban.subos.carrier.vz;
 
 import std;
-import xlings.carrier;
+import luban.subos.carrier;
 
 // The vz carrier (SubOS design part 3 §5.4; Luban OS part 4 §6.2): the wsl2
 // carrier's shape on macOS -- one Linux machine per xlings home, the Luban
@@ -20,7 +20,7 @@ import xlings.carrier;
 //   luban __vm share  --name N --host P --tag G --mode rw|ro
 //                                                  virtio-fs; stdout: the path inside
 //   luban __vm exec   --name N -- <argv...>       its agent; stdio attached, exit code passed
-export namespace xlings::carrier::vz {
+export namespace luban::subos::carrier::vz {
 
 namespace fs = std::filesystem;
 
@@ -32,4 +32,4 @@ std::string vm_name(const fs::path& home);
 // The files of the image besides the xlings binary.
 std::vector<ImageFile> image_files();
 
-}  // namespace xlings::carrier::vz
+}  // namespace luban::subos::carrier::vz

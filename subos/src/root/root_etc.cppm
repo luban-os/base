@@ -1,4 +1,4 @@
-export module xlings.subos.root_etc;
+export module luban.subos.root_etc;
 
 import std;
 
@@ -6,7 +6,7 @@ import std;
 // needs as a system -- in a sandbox view or as a machine: factory files linked in where it has
 // none, users and groups its packages declare. Machine state is user data:
 // nothing that exists is replaced.
-export namespace xlings::subos::root_etc {
+export namespace luban::subos::root_etc {
 
 namespace fs = std::filesystem;
 
@@ -104,4 +104,4 @@ std::expected<std::vector<std::string>, std::string> ensure_machine_id(const fs:
 std::expected<std::vector<std::string>, std::string> ensure_localtime(const fs::path& etc,
                                                                       const fs::path& host_zone = "/etc/localtime");
 
-}  // namespace xlings::subos::root_etc
+}  // namespace luban::subos::root_etc

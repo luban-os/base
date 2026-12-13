@@ -1,15 +1,15 @@
-module xlings.carrier.vz;
+module luban.subos.carrier.vz;
 
 import std;
-import xlings.carrier;
+import luban.subos.carrier;
 import luban.sha.sha256;
 import luban.platform;
 import luban.platform.stream;
 import luban.subos.home_view;
 import luban.subos.ports;
-import xlings.subos.tools;
+import luban.subos.tools;
 
-namespace xlings::carrier::vz {
+namespace luban::subos::carrier::vz {
 
 namespace {
 
@@ -163,4 +163,4 @@ Carrier make() {
     return c;
 }
 
-}  // namespace xlings::carrier::vz
+}  // namespace luban::subos::carrier::vz

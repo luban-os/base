@@ -1,4 +1,4 @@
-export module xlings.subos.located;
+export module luban.subos.located;
 
 import std;
 import luban.subos.home_view;
@@ -9,7 +9,7 @@ import luban.subos.home_view;
 // home, seen inside as `logical` (/xlings). An instance outside a domain is
 // where it always was. Every reader that looks at an instance's files asks
 // this, so none of them has its own idea of where a system is.
-export namespace xlings::subos {
+export namespace luban::subos {
 
 struct Located {
     luban::subos::HomeView home;                  // the home whose subos/<name> is the instance
@@ -29,4 +29,4 @@ Located locate(const luban::subos::HomeView& owner, std::string_view name);
 // from outside it.
 std::filesystem::path physical(const Located& at, const std::filesystem::path& p);
 
-}  // namespace xlings::subos
+}  // namespace luban::subos

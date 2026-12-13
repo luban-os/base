@@ -1,7 +1,7 @@
-export module xlings.carrier.wsl2;
+export module luban.subos.carrier.wsl2;
 
 import std;
-import xlings.carrier;
+import luban.subos.carrier;
 import luban.subos.home_view;
 
 // The wsl2 carrier (SubOS design part 3 §5.3).
@@ -20,7 +20,7 @@ import luban.subos.home_view;
 // of the Windows drives and no interop (running a .exe from inside is a way
 // out to the host). A host directory reaches a SubOS only as a grant: one
 // drvfs mount of exactly that directory, for the session.
-export namespace xlings::carrier::wsl2 {
+export namespace luban::subos::carrier::wsl2 {
 
 namespace fs = std::filesystem;
 
@@ -55,4 +55,4 @@ inline constexpr std::string_view kSetupCommand = "xlings self doctor --isolatio
 // with drvfs (WSL's /init, as mount.drvfs).
 int guest_grant(std::span<const std::string> args);
 
-}  // namespace xlings::carrier::wsl2
+}  // namespace luban::subos::carrier::wsl2

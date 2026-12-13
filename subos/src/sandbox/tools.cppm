@@ -1,4 +1,4 @@
-export module xlings.subos.tools;
+export module luban.subos.tools;
 
 import std;
 import luban.subos.home_view;
@@ -17,7 +17,7 @@ import luban.subos.ports;
 //
 // The table is the policy; nothing else spells a tool's path. xlings never
 // installs a host tool through the host's package manager.
-export namespace xlings::subos::tools {
+export namespace luban::subos::tools {
 
 namespace fs = std::filesystem;
 
@@ -64,4 +64,4 @@ std::string how_to_get(std::string_view tool);
 // newest installed version of xim:<package> in the home, if there is one.
 std::optional<fs::path> payload_file(const luban::subos::HomeView& home, std::string_view package, const fs::path& relative);
 
-}  // namespace xlings::subos::tools
+}  // namespace luban::subos::tools

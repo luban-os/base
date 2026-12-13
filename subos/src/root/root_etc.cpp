@@ -1,11 +1,11 @@
-module xlings.subos.root_etc;
+module luban.subos.root_etc;
 
 import std;
 import luban.platform;
 import luban.sha.sha256;
-import xlings.subos.rootfs;
+import luban.subos.rootfs;
 
-namespace xlings::subos::root_etc {
+namespace luban::subos::root_etc {
 
 namespace platform = luban::platform;
 
@@ -96,7 +96,7 @@ std::expected<std::vector<std::string>, std::string> fill_machine_etc(const fs::
     constexpr std::array<std::string_view, 4> kViewEtc{"passwd", "group", "hosts", "nsswitch.conf"};
     auto destination = MachineDirectory::open(etc, true);
     if (!destination) return std::unexpected(destination.error());
-    auto added = fill_factory(*destination, {}, subos / std::string(xlings::subos::rootfs::kPointer) / "usr" / "share" / "factory" / "etc");
+    auto added = fill_factory(*destination, {}, subos / std::string(luban::subos::rootfs::kPointer) / "usr" / "share" / "factory" / "etc");
     if (!added) return std::unexpected(added.error());
     auto source = factory_directory(subos / "etc");
     if (!source) return std::unexpected(source.error());
@@ -670,4 +670,4 @@ std::expected<std::vector<std::string>, std::string> ensure_localtime(const fs::
     return written;
 }
 
-}  // namespace xlings::subos::root_etc
+}  // namespace luban::subos::root_etc

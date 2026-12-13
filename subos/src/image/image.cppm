@@ -3,11 +3,11 @@
 // read; an ISO 9660 image made to boot on UEFI from a disc and from a drive
 // (El Torito EFI entry, hybrid GPT); a qcow2 of a raw disk. No partitioning,
 // FAT, ISO or qemu-img tool is needed on the machine that makes them.
-export module xlings.image;
+export module luban.subos.image;
 
 import std;
 
-export namespace xlings::image {
+export namespace luban::subos::image {
 
 // The machine an image is for -- the root's own architecture. What differs
 // between machines is here and nowhere else.
@@ -15,7 +15,7 @@ struct Arch {
     std::string_view name;              // "x86_64", "aarch64"
     std::string_view efi_loader;        // limine's UEFI loader under EFI/BOOT/, the name a firmware looks for
     bool bios;                          // the machine has a BIOS: limine-bios-*, `limine bios-install`
-    std::string_view qemu;              // its system emulator (a tool of xlings.subos.tools)
+    std::string_view qemu;              // its system emulator (a tool of luban.subos.tools)
     std::string_view machine;           // qemu -M ("" = qemu's default: a PC on x86_64)
     std::string_view cpu;               // qemu -cpu without KVM ("" = qemu's default)
     std::string_view firmware;          // the UEFI firmware (xim:edk2-firmware share/edk2/)
@@ -133,4 +133,4 @@ struct CpioEntry {
 };
 std::expected<void, std::string> write_cpio(const std::filesystem::path& out, std::span<const CpioEntry> entries);
 
-}  // namespace xlings::image
+}  // namespace luban::subos::image

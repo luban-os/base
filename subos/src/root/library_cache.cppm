@@ -1,10 +1,10 @@
-export module xlings.subos.library_cache;
+export module luban.subos.library_cache;
 
 import std;
 import luban.subos.home_view;
 import luban.platform.root_mount;
 
-export namespace xlings::subos::library_cache {
+export namespace luban::subos::library_cache {
 
 namespace fs = std::filesystem;
 
@@ -21,4 +21,4 @@ std::expected<bool, std::string> refresh(const fs::path& root, const luban::subo
                                         std::string_view instance,
                                         std::span<const luban::platform::root_mount::Binding> bindings = {});
 
-}  // namespace xlings::subos::library_cache
+}  // namespace luban::subos::library_cache

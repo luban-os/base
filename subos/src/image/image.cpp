@@ -1,9 +1,9 @@
-module xlings.image;
+module luban.subos.image;
 
 import std;
 import luban.platform.target;
 
-namespace xlings::image {
+namespace luban::subos::image {
 
 namespace fs = std::filesystem;
 
@@ -848,4 +848,4 @@ std::expected<void, std::string> write_cpio(const fs::path& out, std::span<const
     return {};
 }
 
-}  // namespace xlings::image
+}  // namespace luban::subos::image

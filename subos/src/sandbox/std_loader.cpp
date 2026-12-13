@@ -1,9 +1,9 @@
-module xlings.subos.std_loader;
+module luban.subos.std_loader;
 
 import std;
-import xlings.subos.spec;
+import luban.subos.spec;
 
-namespace xlings::subos::std_loader {
+namespace luban::subos::std_loader {
 
 namespace {
 constexpr std::array kStandards{
@@ -141,4 +141,4 @@ std::string note(const Standard& s, const Seen& seen) {
     return {};
 }
 
-}  // namespace xlings::subos::std_loader
+}  // namespace luban::subos::std_loader

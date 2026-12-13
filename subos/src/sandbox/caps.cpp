@@ -1,14 +1,14 @@
-module xlings.subos.caps;
+module luban.subos.caps;
 
 import std;
 import luban.platform;
 import luban.subos.home_view;
 import luban.subos.ports;
-import xlings.subos.tools;
+import luban.subos.tools;
 import nlohmann.json;
 import luban.journal;
 
-namespace xlings::subos::caps {
+namespace luban::subos::caps {
 
 std::string_view platform_name() {
     if constexpr (luban::platform::is_windows) return "windows";
@@ -198,4 +198,4 @@ Caps probe(const luban::subos::HomeView& home, const luban::subos::Ports& ports)
     return c;
 }
 
-}  // namespace xlings::subos::caps
+}  // namespace luban::subos::caps

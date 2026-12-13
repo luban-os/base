@@ -1,11 +1,11 @@
 // The hook worker: a program started confined (luban.subos.confine, session family design C1, S2b), spoken
 // to over two pipes its starter hands it as handles -- a request, then its answer, each framed by its
 // length. No descriptor is given to it by its number.
-export module luban.platform.worker;
+export module luban.subos.worker;
 import std;
 import mcpplibs.os;
 import luban.platform;
-export namespace luban::platform::worker {
+export namespace luban::subos::worker {
 
 // The worker's command-line word that asks it to put up the exec and network trace (Linux).
 inline constexpr std::string_view kTraceFlag = "--trace";
@@ -74,4 +74,4 @@ class Process {
     // Whether the worker has ended (nothing of its unit runs).
     bool ended();
 };
-} // namespace luban::platform::worker
+} // namespace luban::subos::worker

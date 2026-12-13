@@ -1,13 +1,12 @@
-module xlings.subos.rootfs;
+module luban.subos.rootfs;
 
 import std;
 import nlohmann.json;
 import luban.platform;
 import luban.journal;
-import xlings.store;
 import luban.subos.home_view;
 
-namespace xlings::subos::rootfs {
+namespace luban::subos::rootfs {
 
 namespace {
 
@@ -372,7 +371,7 @@ std::optional<fs::path> missing_payload(const fs::path& subos, int generation) {
     for (std::string line; std::getline(records, line);) {
         const auto tab = line.find('\t');
         if (tab == std::string::npos) continue;
-        const auto root = store::payload_root(line.substr(tab + 1));
+        const auto root = payload_root(line.substr(tab + 1));
         if (!root || !seen.insert(*root).second) continue;
         std::error_code ec;
         if (!fs::exists(*root, ec)) return *root;
@@ -689,7 +688,7 @@ std::expected<int, std::string> commit(const fs::path& subos, const Plan& p, std
     for (const auto& link : p.links) {
         for (auto parent = fs::path(link.rel).parent_path(); !parent.empty(); parent = parent.parent_path())
             directories.insert(parent);
-        if (auto root = store::payload_root(link.target)) payloads.insert(*root);
+        if (auto root = payload_root(link.target)) payloads.insert(*root);
     }
     for (const auto& link : p.links)
         if (is_mount_entry(link, form)) directories.insert(link.rel);
@@ -971,4 +970,15 @@ std::optional<int> running_projection(const fs::path& root, const fs::path& scop
     return std::nullopt;
 }
 
-}  // namespace xlings::subos::rootfs
+std::optional<fs::path> payload_root(const fs::path& p) {
+    fs::path root;
+    int after = -1;
+    for (const auto& part : p) {
+        root /= part;
+        if (after >= 0 && ++after == 2) return root;
+        if (after < 0 && part == "xpkgs") after = 0;
+    }
+    return std::nullopt;
+}
+
+}  // namespace luban::subos::rootfs

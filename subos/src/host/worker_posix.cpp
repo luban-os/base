@@ -1,4 +1,4 @@
-// luban.platform.worker on Linux and macOS (the manifest selects this unit): the trace, the captured
+// luban.subos.worker on Linux and macOS (the manifest selects this unit): the trace, the captured
 // output and the recipe logs. The start and the exchange are every target's (process/worker.cpp).
 module;
 #include <cstdio>
@@ -6,11 +6,11 @@ module;
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-module luban.platform.worker;
+module luban.subos.worker;
 import std;
 import mcpplibs.os;
 import luban.platform;
-namespace luban::platform::worker {
+namespace luban::subos::worker {
 bool install_trace(mcpplibs::os::channel::endpoint& channel) {
     std::promise<int> listeners;
     auto ready = listeners.get_future();
@@ -111,4 +111,4 @@ OutputCapture::OutputCapture(const std::filesystem::path& path)
         throw std::runtime_error(std::format("cannot capture recipe output in {}: {}", path.string(), std::strerror(errno)));
 }
 OutputCapture::~OutputCapture() = default;
-} // namespace luban::platform::worker
+} // namespace luban::subos::worker

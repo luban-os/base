@@ -1,12 +1,12 @@
-module xlings.subos.spec;
+module luban.subos.spec;
 
 import std;
 import nlohmann.json;
 import luban.subos.home_view;
 import luban.subos.policy;
-import xlings.subos.network;
+import luban.subos.network;
 
-namespace xlings::subos::spec {
+namespace luban::subos::spec {
 
 std::string_view to_string(Backend b) {
     switch (b) {
@@ -106,4 +106,4 @@ nlohmann::json SandboxSpec::describe() const {
     return j;
 }
 
-}  // namespace xlings::subos::spec
+}  // namespace luban::subos::spec

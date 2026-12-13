@@ -1,4 +1,4 @@
-export module xlings.carrier;
+export module luban.subos.carrier;
 
 import std;
 import nlohmann.json;
@@ -6,7 +6,7 @@ import luban.subos.home_view;
 
 // A carrier: where a SubOS runs, and how this xlings reaches it
 // (SubOS design part 3 §5).
-export namespace xlings::carrier {
+export namespace luban::subos::carrier {
 
 namespace fs = std::filesystem;
 using luban::subos::HomeView;
@@ -170,4 +170,4 @@ using ImageSource = std::function<std::expected<fs::path, std::string>(const Hom
 void set_image_source(ImageSource source);
 const ImageSource& image_source();
 
-}  // namespace xlings::carrier
+}  // namespace luban::subos::carrier

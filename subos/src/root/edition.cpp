@@ -1,9 +1,9 @@
-module xlings.subos.edition;
+module luban.subos.edition;
 
 import std;
 import nlohmann.json;
 
-namespace xlings::subos::edition {
+namespace luban::subos::edition {
 
 std::pair<std::string, std::string> split(std::string_view spec) {
     const auto at = spec.rfind('@');
@@ -94,4 +94,4 @@ Plan plan(const Record& now, const std::vector<std::string>& declared,
     return p;
 }
 
-}  // namespace xlings::subos::edition
+}  // namespace luban::subos::edition

@@ -1,13 +1,13 @@
-module xlings.subos.library_cache;
+module luban.subos.library_cache;
 
 import std;
 import luban.platform;
 import nlohmann.json;
 import luban.sha.sha256;
-import xlings.subos.caps;
-import xlings.subos.rootfs;
+import luban.subos.caps;
+import luban.subos.rootfs;
 
-namespace xlings::subos::library_cache {
+namespace luban::subos::library_cache {
 namespace {
 
 class Staging {
@@ -163,4 +163,4 @@ std::expected<bool, std::string> refresh(const fs::path& root, const luban::subo
     }
 }
 
-}  // namespace xlings::subos::library_cache
+}  // namespace luban::subos::library_cache

@@ -1,14 +1,14 @@
-module xlings.carrier.wsl2;
+module luban.subos.carrier.wsl2;
 
 import std;
-import xlings.carrier;
+import luban.subos.carrier;
 import nlohmann.json;
 import luban.sha.sha256;
 import luban.platform;
 import luban.platform.stream;
 import luban.subos.home_view;
 
-namespace xlings::carrier::wsl2 {
+namespace luban::subos::carrier::wsl2 {
 
 namespace {
 
@@ -250,4 +250,4 @@ Carrier make() {
     return c;
 }
 
-}  // namespace xlings::carrier::wsl2
+}  // namespace luban::subos::carrier::wsl2

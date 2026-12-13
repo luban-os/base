@@ -10,12 +10,12 @@
 // brought) stays the user's; one the edition
 // dropped stays installed (removing is the user's call). Data in, plan out --
 // nothing here installs anything.
-export module xlings.subos.edition;
+export module luban.subos.edition;
 
 import std;
 import nlohmann.json;
 
-export namespace xlings::subos::edition {
+export namespace luban::subos::edition {
 
 struct Record {
     std::string ref;                                         // ns:name@version
@@ -59,4 +59,4 @@ Plan plan(const Record& now, const std::vector<std::string>& declared,
 // "ns:name@version" -> {"ns:name", "version"}; no '@' -> {spec, ""}.
 std::pair<std::string, std::string> split(std::string_view spec);
 
-}  // namespace xlings::subos::edition
+}  // namespace luban::subos::edition

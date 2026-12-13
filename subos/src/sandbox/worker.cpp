@@ -1,13 +1,13 @@
-// luban.platform.worker, what every target shares: the start through luban.subos.confine and the framed
+// luban.subos.worker, what every target shares: the start through luban.subos.confine and the framed
 // exchange over the two pipes the worker is handed (session family design C1, S2b). What a system
 // alone does (the trace, the captured output, the recipe logs) is in its host unit.
-module luban.platform.worker;
+module luban.subos.worker;
 import std;
 import mcpplibs.os;
 import luban.subos.confine;
 import luban.platform;
 
-namespace luban::platform::worker {
+namespace luban::subos::worker {
 
 namespace os = mcpplibs::os;
 
@@ -192,4 +192,4 @@ std::expected<std::string, std::string> Process::exchange(std::string_view messa
     return read_frame(state_->answers);
 }
 
-}  // namespace luban::platform::worker
+}  // namespace luban::subos::worker

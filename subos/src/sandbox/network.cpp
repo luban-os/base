@@ -1,9 +1,9 @@
-module xlings.subos.network;
+module luban.subos.network;
 
 import std;
 import luban.platform;
 
-namespace xlings::subos::network {
+namespace luban::subos::network {
 
 namespace net = luban::platform::network;
 using Clock = std::chrono::steady_clock;
@@ -310,4 +310,4 @@ int gateway_run(int channel, int listener) {
     }
 }
 
-}  // namespace xlings::subos::network
+}  // namespace luban::subos::network

@@ -1,4 +1,4 @@
-export module xlings.subos.spec;
+export module luban.subos.spec;
 
 import std;
 import nlohmann.json;
@@ -14,7 +14,7 @@ import luban.subos.policy;
 // a provider never decides what a sandbox gets. That is what makes isolation
 // testable without a sandbox -- the unit tests compare compiled specs -- and
 // it is the only place a security default lives.
-export namespace xlings::subos::spec {
+export namespace luban::subos::spec {
 
 namespace fs = std::filesystem;
 
@@ -150,4 +150,4 @@ struct Refusal {
     std::vector<Unmet> missing;               // Must-items not met
 };
 
-}  // namespace xlings::subos::spec
+}  // namespace luban::subos::spec

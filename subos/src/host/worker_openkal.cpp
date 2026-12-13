@@ -1,14 +1,14 @@
-// luban.platform.worker in an image (the manifest selects this unit for the openkal targets). The
+// luban.subos.worker in an image (the manifest selects this unit for the openkal targets). The
 // worker itself is the native program the host door runs (session family design S2c): its trace and
 // its captured output are never asked for here. The recipe logs an image reads and prepares are
 // held to their rule by status: a name, a directory that is not a link, a regular file that is not a
 // link -- checked before the file is opened, where the native units open without following a link.
-module luban.platform.worker;
+module luban.subos.worker;
 import std;
 import mcpplibs.os;
 import luban.platform;
 
-namespace luban::platform::worker {
+namespace luban::subos::worker {
 
 namespace {
 
@@ -48,4 +48,4 @@ bool prepare_log(const std::filesystem::path& path) {
     return static_cast<bool>(mcpplibs::os::fs::append(path, {}));
 }
 
-}  // namespace luban::platform::worker
+}  // namespace luban::subos::worker

@@ -1,7 +1,7 @@
-export module xlings.subos.std_loader;
+export module luban.subos.std_loader;
 
 import std;
-import xlings.subos.spec;
+import luban.subos.spec;
 
 // The runtime a hook's root has at the standard loader path (design
 // 2026-11-21-issue-724 §4.1).
@@ -19,7 +19,7 @@ import xlings.subos.spec;
 // carries a constant link (a carrier's machine, link_if_absent at its probe;
 // a Luban system by its composition); any other root gets it in the worker a
 // hook then runs in (mounts).
-export namespace xlings::subos::std_loader {
+export namespace luban::subos::std_loader {
 
 namespace fs = std::filesystem;
 
@@ -81,4 +81,4 @@ struct Seen {
 };
 std::string note(const Standard& s, const Seen& seen);
 
-}  // namespace xlings::subos::std_loader
+}  // namespace luban::subos::std_loader

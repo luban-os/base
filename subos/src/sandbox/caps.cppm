@@ -1,4 +1,4 @@
-export module xlings.subos.caps;
+export module luban.subos.caps;
 
 import std;
 import luban.subos.home_view;
@@ -11,7 +11,7 @@ import luban.subos.ports;
 // capability is a FACT with its evidence: a backend that was found but does
 // not work carries the probe's raw output, because "bwrap failed" without
 // the reason is how #640's misleading sysctl advice happened.
-export namespace xlings::subos::caps {
+export namespace luban::subos::caps {
 
 namespace fs = std::filesystem;
 
@@ -19,7 +19,7 @@ struct Backend {
     std::string name;            // "bwrap" | "proot"
     fs::path bin;
     // root-owned | payload | runtimedir | system -- where it was found
-    // (xlings.subos.tools, the one table of where a tool may come from); a
+    // (luban.subos.tools, the one table of where a tool may come from); a
     // machine's binary is used only when that table names its path.
     std::string source;
     bool usable { false };       // the probe passed
@@ -82,4 +82,4 @@ Caps probe(const luban::subos::HomeView& home, const luban::subos::Ports& ports)
 // The current platform's name.
 std::string_view platform_name();
 
-}  // namespace xlings::subos::caps
+}  // namespace luban::subos::caps

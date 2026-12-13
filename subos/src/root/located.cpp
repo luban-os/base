@@ -1,11 +1,11 @@
-module xlings.subos.located;
+module luban.subos.located;
 
 import std;
-import xlings.subos.rootfs;
+import luban.subos.rootfs;
 import nlohmann.json;
 import luban.subos.home_view;
 
-namespace xlings::subos {
+namespace luban::subos {
 
 Located locate(const luban::subos::HomeView& owner, std::string_view name) {
     Located here{owner, owner.home, false};
@@ -82,4 +82,4 @@ std::filesystem::path physical(const Located& at, const std::filesystem::path& p
     return done.lexically_normal();
 }
 
-}  // namespace xlings::subos
+}  // namespace luban::subos

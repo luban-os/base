@@ -1,11 +1,11 @@
-export module xlings.subos.door;
+export module luban.subos.door;
 
 import std;
 export import luban.hostdoor;
 import mcpplibs.os;
 import luban.subos.home_view;
 import luban.subos.ports;
-import xlings.subos.tools;
+import luban.subos.tools;
 import luban.platform;
 
 // xlings' use of the host door (design 2026-12-12-host-door-design.md, HD7): the client this
@@ -14,7 +14,7 @@ import luban.platform;
 // environment adds to it (the external programs' table), and xlings' policy on whether a person
 // may be asked (never in agent mode). Callers use the typed calls; "unavailable" is answered as
 // the portable result.
-export namespace xlings::subos::door {
+export namespace luban::subos::door {
 
 namespace fs = std::filesystem;
 
@@ -106,4 +106,4 @@ struct ConfineStart {
 std::expected<std::pair<mcpplibs::os::channel::stream, mcpplibs::os::channel::stream>, std::string>
 confine_start(const ConfineStart& request);
 
-}  // namespace xlings::subos::door
+}  // namespace luban::subos::door

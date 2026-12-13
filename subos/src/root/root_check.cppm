@@ -1,4 +1,4 @@
-export module xlings.subos.root_check;
+export module luban.subos.root_check;
 
 import std;
 import nlohmann.json;
@@ -12,7 +12,7 @@ import nlohmann.json;
 // adds the runtime closure of /usr/bin and, inside the system, the programs:
 // the checks editions and packages declare, and every package's programs
 // starting at all.
-export namespace xlings::subos::root_check {
+export namespace luban::subos::root_check {
 
 namespace fs = std::filesystem;
 
@@ -68,4 +68,4 @@ std::vector<Item> programs_start(const std::filesystem::path& root, const Option
 
 nlohmann::json to_json(const Report& report);
 
-}  // namespace xlings::subos::root_check
+}  // namespace luban::subos::root_check

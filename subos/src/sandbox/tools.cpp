@@ -1,11 +1,11 @@
-module xlings.subos.tools;
+module luban.subos.tools;
 
 import std;
 import luban.platform;
 import luban.subos.home_view;
 import luban.subos.ports;
 
-namespace xlings::subos::tools {
+namespace luban::subos::tools {
 
 namespace {
 
@@ -225,4 +225,4 @@ std::optional<fs::path> payload_file(const luban::subos::HomeView& home, std::st
     return std::nullopt;
 }
 
-}  // namespace xlings::subos::tools
+}  // namespace luban::subos::tools

@@ -1,4 +1,4 @@
-export module xlings.subos.rootfs;
+export module luban.subos.rootfs;
 
 import std;
 import nlohmann.json;
@@ -18,9 +18,14 @@ import nlohmann.json;
 // Everything here is file-system work on paths it is given: no Config, no
 // version DB. The adapter (src/core/subos/rootfs.cpp) turns a workspace into
 // `Inputs`; this module decides what the tree holds and writes it.
-export namespace xlings::subos::rootfs {
+export namespace luban::subos::rootfs {
 
 namespace fs = std::filesystem;
+
+// The payload `p` lives in: <...>/xpkgs/<package>/<version>, or nullopt for a path outside a
+// store (a sysroot link, the client itself). A root links into the store by this shape; the
+// store's own bookkeeping (xlings.store) reads it from here.
+std::optional<fs::path> payload_root(const fs::path& p);
 
 // ── what /usr holds ──────────────────────────────────────────────────
 
@@ -195,4 +200,4 @@ std::optional<std::string> host_of(const fs::path& root, const fs::path& home);
 // session's pinned generation after its host current pointer has moved.
 std::optional<int> running_projection(const fs::path& root, const fs::path& scope);
 
-}  // namespace xlings::subos::rootfs
+}  // namespace luban::subos::rootfs

@@ -1,16 +1,16 @@
-module xlings.subos.root_check;
+module luban.subos.root_check;
 
 import std;
 import nlohmann.json;
 import luban.elfread;
 import mcpplibs.os;
 import luban.platform;
-import xlings.subos.door;
-import xlings.subos.rootfs;
-import xlings.subos.root_etc;
-import xlings.subos.std_loader;
+import luban.subos.door;
+import luban.subos.rootfs;
+import luban.subos.root_etc;
+import luban.subos.std_loader;
 
-namespace xlings::subos::root_check {
+namespace luban::subos::root_check {
 
 namespace os = mcpplibs::os;
 
@@ -543,4 +543,4 @@ bool started(int code, bool timed_out, std::string_view output) {
     return true;
 }
 
-}  // namespace xlings::subos::root_check
+}  // namespace luban::subos::root_check

@@ -1,4 +1,4 @@
-module xlings.subos.door;
+module luban.subos.door;
 
 import std;
 import luban.hostdoor;
@@ -6,10 +6,10 @@ import luban.hostdoor.host;
 import mcpplibs.os;
 import luban.subos.home_view;
 import luban.subos.ports;
-import xlings.subos.tools;
+import luban.subos.tools;
 import luban.platform;
 
-namespace xlings::subos::door {
+namespace luban::subos::door {
 
 namespace os = mcpplibs::os;
 namespace hd = luban::hostdoor;
@@ -205,4 +205,4 @@ std::optional<std::string> restart_user_space() {
     return a.reason.empty() ? std::string("the host door did not answer") : a.reason;
 }
 
-}  // namespace xlings::subos::door
+}  // namespace luban::subos::door

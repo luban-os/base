@@ -1,4 +1,4 @@
-module xlings.carrier;
+module luban.subos.carrier;
 
 import std;
 import nlohmann.json;
@@ -6,12 +6,12 @@ import luban.platform;
 import luban.platform.stream;
 import luban.platform.target;
 import luban.subos.home_view;
-import xlings.subos.std_loader;
+import luban.subos.std_loader;
 import luban.runtime.cancellation;
-import xlings.carrier.wsl2;
-import xlings.carrier.vz;
+import luban.subos.carrier.wsl2;
+import luban.subos.carrier.vz;
 
-namespace xlings::carrier {
+namespace luban::subos::carrier {
 
 namespace {
 
@@ -418,4 +418,4 @@ std::expected<Choice, Refused> choose(std::string_view platform, const Want& wan
     return checked(available.front(), "this machine's own programs");
 }
 
-}  // namespace xlings::carrier
+}  // namespace luban::subos::carrier
