@@ -21,6 +21,7 @@ module;
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
+#include <cstddef>   // offsetof (sockaddr_un)
 
 module luban.testkit.sys;
 

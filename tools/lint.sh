@@ -13,7 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 fail=0
 
-own="$(grep -rhoE '^export module [A-Za-z0-9_.]+' --include='*.cppm' . | awk '{print $3}' | tr -d ';' | sort -u)"
+own="$(grep -rhoE '^export module [A-Za-z0-9_.]+' --include='*.cppm' --include='*.cpp' . | awk '{print $3}' | tr -d ';' | sort -u)"
 while IFS=: read -r file line rest; do
   module="$(sed -E 's/^[[:space:]]*(export[[:space:]]+)?import[[:space:]]+([A-Za-z0-9_.:]+).*/\2/' <<<"$rest")"
   case "$module" in std|std.*|mcpplibs.*|nlohmann.*|compat.*|:*) continue ;; esac
