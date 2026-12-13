@@ -22,6 +22,7 @@ class PrivateView final : public View {
     std::map<fs::path, fs::path> skeletons_;
     std::map<fs::path, luban::platform::FileIdentity> sourceIdentities_;
     json owner_;
+    int generation_{0};
     std::vector<std::shared_ptr<PrivateView>> retained_;
     // Bindings onto the root itself: its /usr and the generation's
     // directories under it (design 2026-10-16 L §6.2). Their mount points are
@@ -250,7 +251,7 @@ class PrivateView final : public View {
                 if (!candidate->skeleton_binding(nextBinding))
                     current.push_back(nextBinding);
             retained_.reserve(retained_.size() + 1);
-            const auto next = fs::path("root.gen") / std::to_string(plan.at("generation").get<int>());
+            const auto next = fs::path("root.gen") / std::to_string(candidate->generation_);
             if (auto changed = luban::platform::root_mount::update(target, additions, removals); !changed)
                 throw std::runtime_error(changed.error());
             applied = true;
@@ -315,7 +316,21 @@ class PrivateView final : public View {
             bindings_.push_back({skeleton, path(guest)});
         }
         const auto instance = path(plan.at("instance"));
-        const auto generationUsr = path(plan.at("generation_usr"));
+        // The generation the root is at: the plan's, else the instance's current one (a plan made
+        // before its presenter committed the generation it is for).
+        fs::path generationUsr;
+        if (plan.contains("generation")) {
+            generation_ = plan.at("generation").get<int>();
+            generationUsr = path(plan.at("generation_usr"));
+        } else {
+            const auto current = luban::subos::rootfs::current(instance);
+            if (!current) throw std::runtime_error("root has no checked immutable generation");
+            if (auto valid = luban::subos::rootfs::validate_generation(instance, *current); !valid)
+                throw std::runtime_error(valid.error());
+            generation_ = *current;
+            generationUsr = fs::canonical(instance / std::string(luban::subos::rootfs::kGenerations) /
+                                          std::to_string(*current) / "usr");
+        }
         std::vector<std::pair<fs::path, fs::path>> mounts;
         for (const auto& m : plan.at("mounts")) mounts.emplace_back(path(m.at("source")), path(m.at("destination")));
         for (const auto& step : plan.at("steps")) {
@@ -330,7 +345,7 @@ class PrivateView final : public View {
             } else if (op == "instance") {
                 const auto guestInstance = path(step.at("destination"));
                 instance_ = mountpoint(home, guestInstance, true);
-                const auto pointer = fs::path("root.gen") / std::to_string(plan.at("generation").get<int>());
+                const auto pointer = fs::path("root.gen") / std::to_string(generation_);
                 fs::create_directory_symlink(pointer, instance_ / "root");
                 bind(home, generationUsr, guestInstance / pointer / "usr");
                 // The root's /usr is the generation, mounted (not a link into the store), and so

@@ -8,6 +8,48 @@ import luban.subos.home_view;
 
 namespace luban::subos::rootfs {
 
+nlohmann::json to_json(const Inputs& in) {
+    nlohmann::json out{{"programs", nlohmann::json::array()}, {"libraries", nlohmann::json::array()},
+                       {"payloads", nlohmann::json::array()}, {"runtime", nlohmann::json::array()},
+                       {"sysroot_usr", in.sysroot_usr.string()}, {"sysroot_lib", in.sysroot_lib.string()},
+                       {"sysroot_share", in.sysroot_share.string()}};
+    for (const auto& p : in.programs) out["programs"].push_back({{"name", p.name}, {"target", p.target.string()}});
+    for (const auto& l : in.libraries) out["libraries"].push_back({{"name", l.name}, {"target", l.target.string()}});
+    for (const auto& p : in.payloads) out["payloads"].push_back(p.string());
+    for (const auto& [rel, target] : in.runtime) out["runtime"].push_back({{"path", rel}, {"target", target.string()}});
+    return out;
+}
+
+std::expected<Inputs, std::string> inputs_from_json(const nlohmann::json& links) {
+    const auto field = [&](const char* name) -> std::expected<const nlohmann::json*, std::string> {
+        const auto it = links.find(name);
+        if (it == links.end()) return std::unexpected(std::format("the content table's links have no `{}`", name));
+        return &*it;
+    };
+    try {
+        if (!links.is_object()) return std::unexpected("the content table's links are not an object");
+        Inputs in;
+        for (const char* name : {"programs", "libraries", "payloads", "runtime"})
+            if (auto f = field(name); !f) return std::unexpected(f.error());
+            else if (!(*f)->is_array()) return std::unexpected(std::format("the content table's `{}` is not a list", name));
+        for (const auto& p : links.at("programs"))
+            in.programs.push_back({p.at("name").get<std::string>(), p.at("target").get<std::string>()});
+        for (const auto& l : links.at("libraries"))
+            in.libraries.push_back({l.at("name").get<std::string>(), l.at("target").get<std::string>()});
+        for (const auto& p : links.at("payloads")) in.payloads.emplace_back(p.get<std::string>());
+        for (const auto& r : links.at("runtime"))
+            in.runtime.emplace_back(r.at("path").get<std::string>(), fs::path(r.at("target").get<std::string>()));
+        for (const char* name : {"sysroot_usr", "sysroot_lib", "sysroot_share"})
+            if (auto f = field(name); !f) return std::unexpected(f.error());
+        in.sysroot_usr = links.at("sysroot_usr").get<std::string>();
+        in.sysroot_lib = links.at("sysroot_lib").get<std::string>();
+        in.sysroot_share = links.at("sysroot_share").get<std::string>();
+        return in;
+    } catch (const std::exception& e) {
+        return std::unexpected(std::format("the content table's links cannot be read: {}", e.what()));
+    }
+}
+
 namespace {
 
 // libfoo.so, libfoo.so.1.2 -- and the loader, ld-linux-x86-64.so.2.

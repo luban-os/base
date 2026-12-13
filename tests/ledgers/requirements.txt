@@ -114,6 +114,10 @@ ROOT-LDCACHE
 # taken over by another program as data
 ROOT-VIEW-PLAN
 
+# the content table's links are a root's inputs, written and read back unchanged; a table missing a
+# part is refused naming it
+CONTENT-TABLE-LINKS
+
 # the root a hook runs in has, for each runtime family the home has, a runtime at its standard
 # loader path: the root's own when it has one, otherwise the environment's (<home>/abi/<family>)
 # -- a link where the standard directory is absent, merged where it holds other things; where that

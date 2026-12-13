@@ -5,6 +5,7 @@ import luban.testkit;
 import std;
 import nlohmann.json;
 import luban.subos.root_view;
+import luban.subos.rootfs;
 
 import mcpplibs.mtest;
 
@@ -89,4 +90,38 @@ UTest RootView__AStepItDoesNotKnowIsRefused{"RootView.AStepItDoesNotKnowIsRefuse
     // Nothing of it is left behind.
     std::error_code ec;
     expect(eq(std::distance(fs::directory_iterator(home.dir() / "run/subos/box", ec), fs::directory_iterator()), 0));
+}};
+
+UTest RootView__APlanWithoutItsGenerationTakesTheRootsCurrentOne{"RootView.APlanWithoutItsGenerationTakesTheRootsCurrentOne", tag{"area:subos"}, clause{"ROOT-VIEW-PLAN"}, [] {
+    if constexpr (!tk::is_posix) skip((std::ostringstream{} << "a root's view is a Linux root's").str());
+    auto home = tk::Home::isolated("root-view-current");
+    auto plan = a_plan(fs::canonical(home.dir()));
+    plan.erase("generation");
+    plan.erase("generation_usr");
+    // Made before its presenter committed a generation: there is none to see yet.
+    auto prepared = view::prepare(plan);
+    expect(fatal(!static_cast<bool>(prepared)));
+    expect(ne(prepared.error().find("root has no checked immutable generation"), std::string::npos)) << prepared.error();
+}};
+
+UTest ContentTable__LinksAreTheRootsInputsBothWays{"ContentTable.LinksAreTheRootsInputsBothWays", tag{"area:subos"}, clause{"CONTENT-TABLE-LINKS"}, [] {
+    namespace rf = luban::subos::rootfs;
+    rf::Inputs in;
+    in.programs = {{"tool", "/h/data/xpkgs/x-x-tool/1.0.0/bin/tool"}};
+    in.libraries = {{"libz.so.1", "/h/data/xpkgs/x-x-zlib/1.3/lib/libz.so.1"}};
+    in.payloads = {"/h/data/xpkgs/x-x-tool/1.0.0"};
+    in.runtime = {{"glibc/libc.so.6", "/h/data/xpkgs/x-x-glibc/2.44/lib/libc.so.6"}};
+    in.sysroot_usr = "/h/subos/box/usr";
+    in.sysroot_lib = "/h/subos/box/lib";
+    in.sysroot_share = "/h/subos/box/share";
+    const auto links = rf::to_json(in);
+    auto back = rf::inputs_from_json(links);
+    expect(fatal(static_cast<bool>(back))) << (back ? std::string() : back.error());
+    expect(eq(rf::to_json(*back).dump(), links.dump()));
+    // A table without one of its parts is refused, naming the part.
+    auto missing = links;
+    missing.erase("payloads");
+    auto refused = rf::inputs_from_json(missing);
+    expect(fatal(!static_cast<bool>(refused)));
+    expect(ne(refused.error().find("`payloads`"), std::string::npos)) << refused.error();
 }};
