@@ -114,6 +114,10 @@ ROOT-LDCACHE
 # taken over by another program as data
 ROOT-VIEW-PLAN
 
+# an instance's kind is its owner record's `kind`: absent is a view, present and unreadable is an
+# error naming the file
+ROOT-KIND-RECORD
+
 # the content table's links are a root's inputs, written and read back unchanged; a table missing a
 # part is refused naming it
 CONTENT-TABLE-LINKS
