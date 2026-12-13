@@ -552,12 +552,14 @@ UTest Okelf__RewritesACorpusAndTheResultLoads{"Okelf.RewritesACorpusAndTheResult
     const std::size_t limit = std::getenv("OKELF_LIMIT") ? std::stoul(std::getenv("OKELF_LIMIT")) : 400;
     std::map<std::string, fs::path> loaders;   // original interpreter -> a copy at a long path
     std::size_t unchanged = 0, in_place = 0, moved = 0, refused = 0, loads = 0, broken = 0, seen = 0;
+    std::chrono::steady_clock::duration spent{};
     std::map<std::string, std::size_t> reasons;
     std::error_code ec;
     for (auto it = fs::recursive_directory_iterator(corpus, fs::directory_options::skip_permission_denied, ec);
          it != fs::recursive_directory_iterator() && seen < limit; it.increment(ec)) {
         if (ec) break;
         if (!it->is_regular_file(ec) || it->is_symlink(ec) || !ok::is_elf(it->path())) continue;
+        if (std::getenv("OKELF_MAX_BYTES") && it->file_size(ec) > std::stoull(std::getenv("OKELF_MAX_BYTES"))) continue;
         const auto before = ok::inspect(it->path());
         if (!before || before->ok || before->bits != 64) continue;
         ++seen;
@@ -576,7 +578,9 @@ UTest Okelf__RewritesACorpusAndTheResultLoads{"Okelf.RewritesACorpusAndTheResult
             edits.interpreter = at.string();
         }
         edits.rpath = ok::RpathEdit{ok::RpathEdit::Mode::set, "/a/very/long/store/path/lib:/another/very/long/store/path/lib64", false};
+        const auto began = std::chrono::steady_clock::now();
         const auto done = ok::edit(copy, edits);
+        spent += std::chrono::steady_clock::now() - began;
         if (!done) {
             ++refused;
             ++reasons[done.error().reason.substr(0, 60)];
@@ -606,6 +610,8 @@ UTest Okelf__RewritesACorpusAndTheResultLoads{"Okelf.RewritesACorpusAndTheResult
     }
     std::cerr << std::format("corpus: {} files, {} unchanged, {} in place, {} new segment, {} refused; {} load, {} do not\n",
                              seen, unchanged, in_place, moved, refused, loads, broken);
+    std::cerr << std::format("edits: {:.2f} ms a file on average, {} files\n",
+                             std::chrono::duration<double, std::milli>(spent).count() / std::max<std::size_t>(seen, 1), seen);
     for (const auto& [reason, n] : reasons) std::cerr << std::format("  refused x{}: {}\n", n, reason);
     expect(eq(broken, std::size_t{0}));
     expect(gt(seen, std::size_t{0}));
