@@ -13,7 +13,7 @@ members = [
     "services/xbus/tool",
     "libs/sha",
     "libs/archive",
-    "libs/elfread",
+    "libs/okelf",
     "libs/http",
     "libs/runtime",
     "libs/testkit",
@@ -62,7 +62,7 @@ luban.hostdoor-host = { path = "hostdoor/host" }
 luban.xbus      = { path = "services/xbus" }
 luban.sha       = { path = "libs/sha" }
 luban.archive   = { path = "libs/archive" }
-luban.elfread   = { path = "libs/elfread" }
+luban.okelf      = { path = "libs/okelf" }
 luban.http      = { path = "libs/http" }
 luban.runtime   = { path = "libs/runtime" }
 luban.testkit   = { path = "libs/testkit" }

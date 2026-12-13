@@ -423,3 +423,24 @@ INSTANCE-SCHEMA
 # network when it declares none, LUBAN_ENVIRONMENT named; a host whose backend is not a kernel
 # boundary refuses it with its way out, never starting it unconfined
 KIT-ENVIRONMENT
+
+# an ELF file is read in every class and byte order: its interpreter, search paths, soname and needed libraries
+OKELF-READ
+# what fits is written where it is: no segment changes and the file keeps its size
+OKELF-INPLACE
+# what does not fit goes to a segment after the last one; nothing that exists moves, and the segment is placed as a loader needs
+OKELF-NEWSEG
+# the search path operations (set, add, remove, shrink, forced as DT_RPATH) leave one tag and the result patchelf's would read
+OKELF-RPATH
+# needed libraries are added in front, removed and replaced, and a soname is set once
+OKELF-NEEDED
+# an edit already made changes nothing
+OKELF-IDEMPOTENT
+# what cannot be written well is refused with its reason and the file is as it was, with no temporary file left
+OKELF-REFUSE
+# an ok image's notes are read and the image is never written
+OKELF-OK-IMAGE
+# the written file is read back and checked before it replaces the original
+OKELF-CHECKED
+# many files are edited at once and each has its own result
+OKELF-MANY
