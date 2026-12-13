@@ -41,7 +41,8 @@ sources = ["src/host/worker_posix.cpp"]
 sources = ["src/host/worker_posix.cpp"]
 
 [target.windows.build]
-sources = ["src/host/worker_windows.cpp"]
+sources  = ["src/host/worker_windows.cpp"]
+cxxflags = ["-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX"]
 
 [target.'cfg(os = "openkal")'.build]
 sources = ["src/host/worker_openkal.cpp"]

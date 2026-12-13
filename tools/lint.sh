@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # base's rules (AGENTS.md), checked on every push before the builds:
-#   layers   a module imports the standard library, mcpp-index's libraries (mcpplibs.*, nlohmann.*,
+#   layers   a specification imports the standard library and itself only; any other module imports
+#            the standard library, mcpp-index's libraries (mcpplibs.*, nlohmann.*,
 #            compat.*), the specifications here and base's own modules: never xlings.* or what is
 #            Luban's, the desktop's or hal's (luban.os, luban.service, xdesk.*, openhal.*)
 #   headers  a C or system header is read only in a binding unit: the platform module
@@ -21,6 +22,17 @@ while IFS=: read -r file line rest; do
   echo "layers: $file:$line imports $module, which is not base's, a specification's or mcpp-index's"; fail=1
 done < <(grep -rnE --include='*.cpp' --include='*.cppm' '^[[:space:]]*(export[[:space:]]+)?import[[:space:]]+[A-Za-z0-9_.:]+;' . | grep -v '^\./target/')
 
+# A specification imports the standard library and itself only (specs/<name>: <name>, <name>.*,
+# luban.<name>.*).
+for d in specs/*/; do
+  own="$(basename "$d")"
+  while IFS=: read -r file line rest; do
+    module="$(sed -E 's/^[[:space:]]*(export[[:space:]]+)?import[[:space:]]+([A-Za-z0-9_.:]+).*/\2/' <<<"$rest")"
+    case "$module" in std|std.*|"$own"|"$own".*|luban."$own"|luban."$own".*|:*) continue ;; esac
+    echo "layers: $file:$line: the specification $own imports $module (the standard library and itself only)"; fail=1
+  done < <(grep -rnE --include='*.cpp' --include='*.cppm' '^[[:space:]]*(export[[:space:]]+)?import[[:space:]]+[A-Za-z0-9_.:]+;' "$d")
+done
+
 bind='^\./(platform/src/|subos/src/host/|hostdoor/host/src/|libs/[^/]+/src/(posix|linux|macos|windows)\.cpp:|services/[^/]+/src/backend/|libs/testkit/src/sys/)'
 hits="$(grep -rnE --include='*.cpp' --include='*.cppm' --include='*.mm' '^[[:space:]]*#[[:space:]]*(include|if|ifdef|ifndef|elif|define)\b' . \
         | grep -v '^\./target/' | grep -vE "$bind" || true)"
@@ -31,5 +43,8 @@ pat="(?<![A-Za-z0-9_./-])/home/(?!${allowed_home}/)[a-z][a-z0-9_-]*/|(?<![A-Za-z
 hits="$(git ls-files -z | xargs -0 grep -nIP -- "$pat" 2>/dev/null | grep -v 'privacy-ok:' | grep -v '^tools/lint.sh:' || true)"
 if [[ -n "$hits" ]]; then echo "privacy: these lines identify a person:"; echo "$hits"; fail=1; fi
 
-[[ $fail == 0 ]] && echo "lint: PASS (layers, headers, privacy)"
+bash tools/lint_tools_provenance.sh || fail=1
+python3 -I tools/windows_header_hygiene.py || fail=1
+
+[[ $fail == 0 ]] && echo "lint: PASS (layers, headers, privacy, the tools' provenance)"
 exit $fail
