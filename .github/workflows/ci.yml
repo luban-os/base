@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, eco/split]
+    branches: [main]
   pull_request:
   workflow_dispatch:
   # The repositories that depend on base (xlings, hal, xdesk, luban) are built against its branch by
@@ -77,3 +77,37 @@ jobs:
         if: always()
         run: |
           [ -f target/mtest/report.md ] && cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+  # The repositories that take base by its branch build with what was just pushed (D75): xlings,
+  # hal, xdesk and luban at their eco/split. A change here that breaks one of them is seen here.
+  dependents:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { repo: openxlings/xlings, build: "mcpp build && mcpp test --no-run" }
+          - { repo: luban-os/hal,      build: "mcpp build --workspace && mcpp test --no-run" }
+          - { repo: luban-os/xdesk,    build: "mcpp build -p xdesk-app && mcpp test --no-run" }
+          - { repo: luban-os/luban,    build: "mcpp build -p luban-tool && mcpp build -p luban-os && mcpp test --no-run" }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          ref: eco/split
+
+      - name: Install xlings and the build tools (.xlings.json)
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
+          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.xlings/subos/current/bin:$PATH"
+          for attempt in 1 2 3 4 5; do
+            if xlings install -y; then break; fi
+            [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
+            sleep 60
+          done
+
+      - name: ${{ matrix.repo }} with this base
+        run: ${{ matrix.build }}
