@@ -11,9 +11,9 @@ import luban.journal;
 namespace luban::subos::caps {
 
 std::string_view platform_name() {
-    if constexpr (luban::platform::is_windows) return "windows";
-    else if constexpr (luban::platform::is_macos) return "macos";
-    else return "linux";
+    if (luban::platform::on_windows()) return "windows";
+    if (luban::platform::on_macos()) return "macos";
+    return "linux";
 }
 
 Backend backend_of(const tools::Found& f, bool usable = false) {

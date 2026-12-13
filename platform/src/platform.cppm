@@ -33,6 +33,14 @@ namespace platform {
     export inline constexpr bool is_macos = mcpplibs::os::is_macos;
     export inline constexpr bool is_linux = mcpplibs::os::is_linux;
     export inline constexpr bool is_posix = mcpplibs::os::is_posix;
+    // The system this program runs on now: a constant on a native build (the branch not taken is
+    // folded away), the system that loaded it in an image. Branch on these where the body compiles
+    // for every build; `if constexpr (is_<system>)` stays for a body only that system's build can
+    // compile (a kernel interface an image does not have).
+    export inline bool on_windows() { return mcpplibs::os::host() == mcpplibs::os::platform::windows; }
+    export inline bool on_macos() { return mcpplibs::os::host() == mcpplibs::os::platform::macos; }
+    export inline bool on_linux() { return mcpplibs::os::host() == mcpplibs::os::platform::linux; }
+    export inline bool on_posix() { return on_linux() || on_macos(); }
     // The running system's conventions, as mcpplibs.os answers them (host(), conventions()):
     // the target's on a native build, the system the image was loaded upon in an image. Values
     // asked when used, never constants, so no build decides them for the system it runs on.

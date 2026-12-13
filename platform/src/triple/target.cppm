@@ -59,7 +59,8 @@ constexpr std::string_view build_arch() {
     else return "unknown";
 }
 
-// The ABI of this process. Compile-time, and deliberately so.
+// The ABI of this process: what it installs. A native build's is compile-time, and deliberately so;
+// an image's system is the one that loaded it (build_os() names the image's format, "openkal").
 const Target& build();
 
 // What the kernel reports. Falls back to build() when it cannot be read, so a
