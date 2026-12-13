@@ -418,3 +418,8 @@ ROOT-BOOT-JSON
 # the first format; a reader refuses a newer one and names itself as the program to upgrade; a file
 # that cannot be read is an error, never the empty object
 INSTANCE-SCHEMA
+# an environment's run through the light-environment kit holds the program to its intent: the home
+# and the system's programs read-only, the written paths writable, the read paths read-only, no
+# network when it declares none, LUBAN_ENVIRONMENT named; a host whose backend is not a kernel
+# boundary refuses it with its way out, never starting it unconfined
+KIT-ENVIRONMENT

@@ -18,6 +18,10 @@ export namespace luban::subos::spec {
 
 namespace fs = std::filesystem;
 
+// The variable a light environment's program sees its environment's name in (luban.subos.kit): a
+// dispatch inside it starts programs as they are, adding no second layer.
+inline constexpr std::string_view kEnvironmentVariable = "LUBAN_ENVIRONMENT";
+
 enum class Backend { Bwrap, Proot, HomeRedirect, Landlock, Fake };
 enum class Storage { Shared, Image, Tmpfs };
 
@@ -80,6 +84,10 @@ struct Request {
     // policy passes; a caller's own --env of the same name wins where allowed.
     std::map<std::string, std::string> system_env;
     std::string cwd;                          // inside; empty = the user's home
+    // A light environment's run (luban.subos.kit, design 2026-12-11 §5.8): the whole home read-only
+    // with no instance hidden or bound, the program's own /home and /tmp from instance_dir, and its
+    // environment the caller's (the scope's PATH and variables as its dispatch made them).
+    bool environment { false };
     std::vector<std::string> publish;         // --publish HOST:SANDBOX (net=nat)
     // A rootfs instance (design part 2 §3.1): the tree that is `/` inside,
     // <subos>/rootfs. Empty for a view of the host.
