@@ -1,0 +1,15 @@
+# archive: a directory, or a list of entries, written as an archive in process -- a root tarball, a
+# Linux initramfs, a bootable CD image -- with libarchive from mcpp-index. Moved from xlings
+# (xim::write_archive) so that a content owner and an image's maker write one format one way
+# (xlings convergence design §5.4). A library of base.
+[package]
+namespace = "luban"
+name      = "archive"
+version   = "0.1.0"
+
+[targets.archive]
+kind = "lib"
+
+[dependencies]
+compat.libarchive = "3.8.7"
+mcpplibs.mwrap.libarchive = "3.8.7.1"

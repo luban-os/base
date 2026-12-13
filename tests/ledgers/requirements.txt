@@ -122,6 +122,10 @@ ROOT-KIND-RECORD
 # part is refused naming it
 CONTENT-TABLE-LINKS
 
+# a tree or a list of entries is written as an archive in process, links kept as links, every entry
+# root's
+ARCHIVE-WRITE
+
 # the root a hook runs in has, for each runtime family the home has, a runtime at its standard
 # loader path: the root's own when it has one, otherwise the environment's (<home>/abi/<family>)
 # -- a link where the standard directory is absent, merged where it holds other things; where that
