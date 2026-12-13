@@ -73,6 +73,14 @@ jobs:
       - name: Gate (failures and requirements)
         run: mtest gate --set full --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH"
 
+      # A root generation's timing budgets, each case alone after what the steps before wrote has
+      # reached the disk (XLINGS_PERF_BUDGETS: without it the cases check the workload, not the time).
+      - name: Timing budgets
+        if: runner.os == 'Linux'
+        run: |
+          sync
+          XLINGS_PERF_BUDGETS=1 mtest run --case 'RootGenerationPerf.*' --jobs 1 --group "perf-$GITHUB_RUN_ID-$RUNNER_ARCH"
+
       - name: Report
         if: always()
         run: |
