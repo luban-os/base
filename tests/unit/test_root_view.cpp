@@ -1,0 +1,92 @@
+// A root's view carried out from its plan (luban.subos.root_view; opensubos content table, `view`):
+// the homes it stands in for become private skeletons, each step is carried out in order, and the
+// view says what it is as data that another program takes over unchanged.
+import luban.testkit;
+import std;
+import nlohmann.json;
+import luban.subos.root_view;
+
+import mcpplibs.mtest;
+
+using namespace mcpplibs::mtest;
+namespace tk = luban::testkit;
+namespace fs = std::filesystem;
+namespace view = luban::subos::root_view;
+using Json = nlohmann::json;
+
+namespace {
+
+// A home with one payload and a scope whose generation's /usr exists; the plan its owner would make.
+Json a_plan(const fs::path& home) {
+    const auto payload = home / "data/xpkgs/fixture-x-tool/1.0.0";
+    tk::write_file(payload / "bin/tool", "tool");
+    const auto instance = home / "subos/box";
+    fs::create_directories(instance / "generations/1/usr/bin");
+    const auto guest = home.string();
+    return {{"schema", 1}, {"owner", {{"scope", "box"}}}, {"scope", "box"},
+            {"stage", (home / "run/subos/box").string()}, {"instance", instance.string()},
+            {"generation", 1}, {"generation_usr", (instance / "generations/1/usr").string()},
+            {"skeleton", {"data/xpkgs", "subos", "bin"}},
+            {"homes", {guest}},
+            {"mounts", {{{"source", payload.string()}, {"destination", payload.string()}}}},
+            {"steps", {
+                {{"op", "bind"}, {"home", guest}, {"source", payload.string()}, {"destination", payload.string()}},
+                {{"op", "instance"}, {"home", guest}, {"destination", (home / "subos/box").string()}},
+                {{"op", "link"}, {"home", guest}, {"path", "subos/current"}, {"target", "box"}},
+                {{"op", "document"}, {"home", guest}, {"destination", (home / ".xlings.json").string()},
+                 {"value", {{"activeSubos", "box"}}}},
+            }}};
+}
+
+bool bound(const view::View& v, const fs::path& destination) {
+    return std::ranges::any_of(v.bindings(), [&](const auto& b) { return b.destination == destination; });
+}
+
+}  // namespace
+
+UTest RootView__APlanIsCarriedOutInOrderAndTakenOverAsData{"RootView.APlanIsCarriedOutInOrderAndTakenOverAsData", tag{"area:subos"}, clause{"ROOT-VIEW-PLAN"}, [] {
+    if constexpr (!tk::is_posix) skip((std::ostringstream{} << "a root's view is a Linux root's").str());
+    auto home = tk::Home::isolated("root-view-plan");
+    const auto dir = fs::canonical(home.dir());
+    const auto plan = a_plan(dir);
+    auto prepared = view::prepare(plan);
+    expect(fatal(static_cast<bool>(prepared))) << (prepared ? std::string() : prepared.error());
+    auto& v = **prepared;
+
+    // The home is a skeleton of the plan's directories; the payload, the instance's generation
+    // and the root's /usr are bound; the document is a file of the stage, bound where it is read.
+    expect(fatal(ge(v.bindings().size(), 5u)));
+    const auto skeleton = v.bindings().front().source;
+    expect(eq(v.bindings().front().destination, dir));
+    expect(static_cast<bool>(fs::is_directory(skeleton / "data/xpkgs")));
+    expect(eq(fs::read_symlink(skeleton / "subos/current"), fs::path("box")));
+    expect(bound(v, dir / "data/xpkgs/fixture-x-tool/1.0.0"));
+    expect(bound(v, "/usr"));
+    expect(bound(v, dir / "subos/box/root.gen/1/usr"));
+    expect(eq(fs::read_symlink(v.private_instance() / "root"), fs::path("root.gen/1")));
+    const auto doc = std::ranges::find(v.bindings(), dir / ".xlings.json", [](const auto& b) { return b.destination; });
+    expect(fatal(ne(doc, v.bindings().end())));
+    expect(eq(Json::parse(tk::read_file(doc->source)).value("activeSubos", ""), "box"));
+    expect(eq(v.owner().value("scope", ""), "box"));
+
+    // Another program takes it over as it is: the same bindings, the same owner.
+    auto taken = view::adopt(v.state());
+    expect(fatal(static_cast<bool>(taken)));
+    expect(eq((*taken)->bindings().size(), v.bindings().size()));
+    expect(eq((*taken)->owner().value("scope", ""), "box"));
+    v.close();
+    expect(!static_cast<bool>(fs::exists(skeleton)));
+}};
+
+UTest RootView__AStepItDoesNotKnowIsRefused{"RootView.AStepItDoesNotKnowIsRefused", tag{"area:subos"}, clause{"ROOT-VIEW-PLAN"}, [] {
+    if constexpr (!tk::is_posix) skip((std::ostringstream{} << "a root's view is a Linux root's").str());
+    auto home = tk::Home::isolated("root-view-unknown");
+    auto plan = a_plan(fs::canonical(home.dir()));
+    plan["steps"].push_back({{"op", "mount-anything"}, {"home", home.dir().string()}});
+    auto prepared = view::prepare(plan);
+    expect(fatal(!static_cast<bool>(prepared)));
+    expect(ne(prepared.error().find("unknown root view step: mount-anything"), std::string::npos)) << prepared.error();
+    // Nothing of it is left behind.
+    std::error_code ec;
+    expect(eq(std::distance(fs::directory_iterator(home.dir() / "run/subos/box", ec), fs::directory_iterator()), 0));
+}};

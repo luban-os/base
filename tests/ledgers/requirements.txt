@@ -110,6 +110,10 @@ BOOT-ONCE-FALLBACK
 # a root's own /etc/ld.so.cache (ldconfig) is read by programs that enter through /lib64
 ROOT-LDCACHE
 
+# a root's view is carried out from its plan alone (homes as skeletons, steps in order) and is
+# taken over by another program as data
+ROOT-VIEW-PLAN
+
 # the root a hook runs in has, for each runtime family the home has, a runtime at its standard
 # loader path: the root's own when it has one, otherwise the environment's (<home>/abi/<family>)
 # -- a link where the standard directory is absent, merged where it holds other things; where that
