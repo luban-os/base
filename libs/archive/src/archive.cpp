@@ -206,4 +206,56 @@ std::expected<void, std::string> write_tar_gz_entries(const std::filesystem::pat
     return {};
 }
 
+std::expected<std::filesystem::path, std::string> extract_file(const std::filesystem::path& archive,
+                                                               std::string_view name, std::string_view parent,
+                                                               const std::filesystem::path& to) {
+    namespace fs = std::filesystem;
+    struct Reader {
+        struct archive* in { ::archive_read_new() };
+        ~Reader() {
+            if (in) { ::archive_read_close(in); ::archive_read_free(in); }
+        }
+    } r;
+    if (!r.in) return std::unexpected("libarchive: failed to allocate a reader");
+    ::archive_read_support_filter_all(r.in);
+    ::archive_read_support_format_all(r.in);
+    if (::archive_read_open_filename(r.in, archive.string().c_str(), 64 * 1024) != ARCHIVE_OK) {
+        const char* why = ::archive_error_string(r.in);
+        return std::unexpected(std::format("{}: {}", archive.string(), why ? why : "not an archive"));
+    }
+    struct archive_entry* entry = nullptr;
+    for (;;) {
+        const int next = ::archive_read_next_header(r.in, &entry);
+        if (next == ARCHIVE_EOF) break;
+        if (next < ARCHIVE_WARN) {
+            const char* why = ::archive_error_string(r.in);
+            return std::unexpected(std::format("{}: {}", archive.string(), why ? why : "unreadable entry"));
+        }
+        if (::archive_entry_filetype(entry) != AE_IFREG) continue;
+        const char* path = ::archive_entry_pathname(entry);
+        if (!path) continue;
+        const fs::path inside(path);
+        if (inside.filename() != name) continue;
+        if (!parent.empty() && inside.parent_path().filename() != parent) continue;
+        std::error_code ec;
+        fs::create_directories(to.parent_path(), ec);
+        std::ofstream out(to, std::ios::binary | std::ios::trunc);
+        if (!out) return std::unexpected(std::format("{} could not be written", to.string()));
+        std::array<char, 64 * 1024> buffer{};
+        for (;;) {
+            const auto n = ::archive_read_data(r.in, buffer.data(), buffer.size());
+            if (n < 0) {
+                const char* why = ::archive_error_string(r.in);
+                return std::unexpected(std::format("{} in {}: {}", path, archive.string(), why ? why : "unreadable"));
+            }
+            if (n == 0) break;
+            out.write(buffer.data(), n);
+        }
+        if (!out) return std::unexpected(std::format("{} could not be written", to.string()));
+        return to;
+    }
+    return std::unexpected(std::format("{} holds no {}{}", archive.string(),
+                                       parent.empty() ? std::string() : std::string(parent) + "/", name));
+}
+
 }  // namespace luban::archive
