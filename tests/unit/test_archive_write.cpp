@@ -36,29 +36,3 @@ UTest ArchiveWrite__ATreeAndAListAreWrittenAsGzipTars{"ArchiveWrite.ATreeAndALis
     expect(fatal(static_cast<bool>(made))) << (made ? std::string() : made.error());
     expect(static_cast<bool>(gzip_(listed)));
 }};
-
-UTest ArchiveWrite__OneFileIsTakenOutByItsName{"ArchiveWrite.OneFileIsTakenOutByItsName", tag{"area:image"}, clause{"ARCHIVE-EXTRACT-FILE"}, [] {
-    auto home = tk::Home::isolated("archive-extract");
-    const auto out = home.root() / "pkg.tar.gz";
-    const std::vector<ar::TarEntry> entries{
-        {.path = "pkg-1.0/share/xlings", .content = "not this one"},
-        {.path = "pkg-1.0/bin", .directory = true},
-        {.path = "pkg-1.0/bin/xlings", .content = "the program", .mode = 0755},
-        {.path = "pkg-1.0/bin/link", .link = "xlings"},
-    };
-    expect(fatal(static_cast<bool>(ar::write_tar_gz_entries(out, entries))));
-    // By its name and its directory's.
-    auto taken = ar::extract_file(out, "xlings", "bin", home.root() / "taken" / "xlings");
-    expect(fatal(static_cast<bool>(taken))) << (taken ? std::string() : taken.error());
-    expect(eq(tk::read_file(*taken), "the program"));
-    // By its name alone: the first.
-    auto first = ar::extract_file(out, "xlings", "", home.root() / "first");
-    expect(fatal(static_cast<bool>(first)));
-    expect(eq(tk::read_file(*first), "not this one"));
-    // A link is not a file; what is not there is said.
-    auto missing = ar::extract_file(out, "link", "", home.root() / "link");
-    expect(fatal(!static_cast<bool>(missing)));
-    expect(ne(missing.error().find("holds no link"), std::string::npos)) << missing.error();
-    tk::write_file(home.root() / "plain", "no archive");
-    expect(!static_cast<bool>(ar::extract_file(home.root() / "plain", "x", "", home.root() / "x")));
-}};

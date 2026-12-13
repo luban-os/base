@@ -60,12 +60,4 @@ struct TarEntry {
 std::expected<void, std::string> write_tar_gz_entries(const std::filesystem::path& output,
                                                       std::span<const TarEntry> entries);
 
-// One regular file out of an archive of any format libarchive reads (a package's tarball, made for
-// another system): the first whose name is `name` -- and whose directory is named `parent`, when one
-// is given -- written to `to` with its bytes alone (no owner, mode or link of the archive's). What a
-// guest image takes from a package on a host that cannot make that package's tree.
-std::expected<std::filesystem::path, std::string> extract_file(const std::filesystem::path& archive,
-                                                               std::string_view name, std::string_view parent,
-                                                               const std::filesystem::path& to);
-
 }  // namespace luban::archive

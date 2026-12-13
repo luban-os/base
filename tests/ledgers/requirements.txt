@@ -423,6 +423,3 @@ INSTANCE-SCHEMA
 # network when it declares none, LUBAN_ENVIRONMENT named; a host whose backend is not a kernel
 # boundary refuses it with its way out, never starting it unconfined
 KIT-ENVIRONMENT
-# one regular file is taken out of an archive by its name (and its directory's): its bytes alone,
-# the first that matches; a link is not a file, and what is not there is said
-ARCHIVE-EXTRACT-FILE
