@@ -57,12 +57,17 @@ std::expected<Prepared, spec::Refusal> prepare(const Environment& environment, c
     for (const auto* dir : {"home", "tmp", "etc"}) fs::create_directories(environment.state / dir, ec);
     fs::create_directories(environment.state / "home" / user, ec);
     const auto write = [&](std::string_view file, std::string text) {
-        std::ofstream(environment.state / "etc" / file, std::ios::binary | std::ios::trunc) << text;
+        std::ofstream out(environment.state / "etc" / file, std::ios::binary | std::ios::trunc);
+        out << text;
+        return static_cast<bool>(out);
     };
-    write("passwd", std::format("{}:x:{}:{}::/home/{}:/bin/sh\n", user, ids.uid, ids.gid, user));
-    write("group", std::format("{}:x:{}:\n", user, ids.gid));
-    write("hosts", "127.0.0.1 localhost\n::1 localhost\n");
-    write("nsswitch.conf", "passwd: files\ngroup: files\nhosts: files dns\n");
+    if (!write("passwd", std::format("{}:x:{}:{}::/home/{}:/bin/sh\n", user, ids.uid, ids.gid, user)) ||
+        !write("group", std::format("{}:x:{}:\n", user, ids.gid)) ||
+        !write("hosts", "127.0.0.1 localhost\n::1 localhost\n") ||
+        !write("nsswitch.conf", "passwd: files\ngroup: files\nhosts: files dns\n"))
+        return refuse("state", std::format("{} cannot be written: the environment's own files are kept there",
+                                           (environment.state / "etc").string()),
+                      "make it writable, or run `xlings install` in the scope again");
 
     auto p = policy::preset(policy::Preset::Dev);
     p.net = environment.intent.network ? policy::Net::Host : policy::Net::None;

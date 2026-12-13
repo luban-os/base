@@ -7,8 +7,8 @@ import luban.subos.policy;
 import luban.subos.spec;
 
 // The light environment's kit (design 2026-12-11 §5.8): a policy, the home, the host's capabilities
-// and a call in; the sandbox's specification and the command that starts it out -- the one entry a
-// recipe's hook, a session and a declared environment take. An environment's run makes the policy
+// and a call in; the sandbox's specification and the command that starts it out, compiled by the one
+// backend table a recipe's hook and a session compile through too. An environment's run makes the policy
 // and the call from its declared intent (`[isolation]`: the directories it writes, the directories
 // it reads, whether it has the network) and starts the program confined, or says why nothing here
 // can; it never starts it unconfined.
