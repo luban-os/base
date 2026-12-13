@@ -384,7 +384,17 @@ std::filesystem::path get_executable_path() {
     if (!image) return {};
     std::error_code ec;
     auto real = std::filesystem::canonical(*image, ec);
-    return ec ? *image : real;
+    if (ec) real = *image;
+    // An ok package's image, <package>/lib/<arch>/<name>.oke, is started by the package's entry,
+    // <package>/bin/<name>: the program a person runs, and the one this program starts to run
+    // itself again (the image itself is no program the host starts).
+    if constexpr (os::is_image) {
+        const auto package = real.parent_path().parent_path().parent_path();
+        const bool windows = os::host() == os::platform::windows;
+        const auto entry = package / "bin" / (real.stem().string() + (windows ? ".exe" : ""));
+        if (std::filesystem::is_regular_file(entry, ec)) return entry;
+    }
+    return real;
 }
 
 int get_pid() {

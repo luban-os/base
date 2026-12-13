@@ -59,7 +59,7 @@ std::string env_or(const char* name, std::string fallback = {}) {
 
 namespace {
 
-constexpr std::array<std::string_view, 20> kCapabilities {
+constexpr std::array<std::string_view, 21> kCapabilities {
     "linux", "macos", "windows", "posix",
     "xlings-bin",   // a built binary to drive
     "pty",          // pseudo-terminals (agent contract scan)
@@ -77,6 +77,8 @@ constexpr std::array<std::string_view, 20> kCapabilities {
     "kvm",          // /dev/kvm is usable (a boot finishes in seconds, not minutes)
     "static-xlings",// the xlings under test has no loader (a release build): it can enter a root
     "other-volume", // XLINGS_TEST_OTHER_VOLUME: a directory on another volume than the test homes
+    "native-xlings",// the xlings under test is a native program, not an ok package a runner starts:
+                    // it starts sandboxes, makes roots and domains, drives carriers
 };
 
 // An ELF file with no PT_INTERP: what a static release build is. A build
@@ -134,6 +136,14 @@ std::optional<std::string> probe_uncached(std::string_view cap) {
             return "the xlings under test is a development build (it has a loader): set XLINGS_BIN to a release build";
         return std::nullopt;
     }
+    if (cap == "native-xlings") {
+        if (xlings_is_package()) return "the xlings under test is an ok package: an image starts no sandbox and makes no root";
+        return std::nullopt;
+    }
+    // What the program under test does with the host's isolation: an ok package does none of it.
+    if ((cap == "userns" || cap == "mntns-owner" || cap == "bwrap" || cap == "sandbox" || cap == "pasta"
+         || cap == "landlock") && xlings_is_package())
+        return "the xlings under test is an ok package: an image starts no sandbox";
     if (cap == "xlings-bin") {
         if (xlings_binary().empty())
             return "no xlings binary (set XLINGS_BIN or run `mcpp build`)";
