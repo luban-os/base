@@ -72,7 +72,10 @@ bool atomic_replace_executable(const std::filesystem::path& src, const std::file
     fs::remove(tmp, ec);
     ec.clear();
     fs::copy_file(src, tmp, fs::copy_options::overwrite_existing, ec);
-    if (ec || !os::fs::set_executable(tmp, true)) {
+    // Marked where the volume records that a file starts; one that records nothing of it (NTFS
+    // under the loader) starts it by its name.
+    const auto caps = os::fs::caps(tmp.parent_path());
+    if (ec || (caps && caps->executable && !os::fs::set_executable(tmp, true))) {
         fs::remove(tmp, ec);
         return false;
     }
