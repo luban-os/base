@@ -1,30 +1,38 @@
-# base (working layout of the split branch)
+# base
 
-What goes to the shared base repository `luban-os/base` takes shape here first
-(design `.agents/docs/2026-12-11-ecosystem-unified-design.md` §17.1, §26.3), a directory per
-role (D69):
+Luban OS's base: what two or more of [xlings](https://github.com/openxlings/xlings),
+[Luban](https://github.com/luban-os/luban), [xdesk](https://github.com/luban-os/xdesk) and
+[hal](https://github.com/luban-os/hal) use. C++23 modules, Linux, macOS and Windows; every module
+begins with `luban.` (a specification keeps its own name).
 
 | Directory | What |
 |---|---|
-| `specs/` | the specifications `opensubos`, `opencaps`, `opensal` (a surface) and `openbus` (the bus); all but opensubos go to openlifa once stable (D70) |
-| `subos/` | opensubos' implementation, base's subsystem, one package (`luban.subos`): an instance's places, declaration, policy and the identity it shows (`luban.subos.*`), and the one start into a sandbox (`luban.subos.confine`) |
+| `specs/` | specifications: `opensubos` (an environment), `opencaps` (capabilities), `opensal` (a surface), `openbus` (the bus); all but opensubos go to openlifa once stable |
+| `subos/` | opensubos' implementation, `luban.subos`: an instance's places, declaration, policy and identity; a system root's format; the sandbox's description, network and tools; the one start into a sandbox (`luban.subos.confine`) and the confined worker; sessions; images and the carriers that run a root where the host has no Linux kernel |
+| `platform/` | `luban.platform`: what a program asks of its system beyond `mcpplibs.os` (files, processes and streams, isolation, networks), one unit per system chosen by the manifest |
 | `hostdoor/` | the host door's two ends: `client/` (`luban.hostdoor`) and `host/` (`luban.hostdoor.host`) |
-| `services/` | `xbus`, openbus' implementation (`luban.xbus.*`): a process of its own, reached by its library |
-| `libs/` | libraries that know no SubOS, package or machine: `guard`, `climodel`, `journal`, `i18n` (words in a person's language, which `xlings.i18n` and xdesk's words are built on), `diag`, `term` (a terminal's screen), `telemetry` |
+| `services/` | `xbus`, openbus' implementation (`luban.xbus.*`) and its program |
+| `libs/` | libraries that know no SubOS, package or machine: `sha`, `elfread`, `http`, `runtime` (cancellation), `guard`, `climodel`, `journal`, `i18n`, `diag`, `term`, `telemetry`, and `testkit` (the tests' support) |
 
-What a program asks of the system is `mcpplibs.os`'s; base keeps no system layer of its own (D63).
+Admission: two or more of the repositories above use it, and it knows neither "package",
+"machine" nor a desktop's policy. Nothing here imports `xlings.*` or what is Luban's, the
+desktop's or hal's (`tools/lint.sh`).
 
-Admission rule: two or more of xlings, Luban, the desktop (xdesk) and Luban's openhal providers
-(hal) use it, and it knows neither "package", "machine" nor a desktop's policy (design
-`2026-12-12-luban-repos-and-desktop-design.md` §3.2). Nothing here imports `xlings.*` or Luban's system modules (`tools/lint_layer_deps.sh`).
+## Build and test
 
-Its directories, modules and names follow Luban OS's architecture: a part is placed and named
-by its layer and role (a subsystem, a protocol's two ends, a library), never after the xlings
-module that first used it; xlings is one program that uses part of it. A package's name is its
-modules' root (`luban.subos`; xlings' `xlings.subos` is another package by its namespace).
-Every module of a luban-os project begins with `luban.` (the package namespace `luban`, the C++
-namespace `luban::`): `luban.hostdoor`, `luban.hostdoor.host`.
+```bash
+xlings install              # mcpp and mtest, as .xlings.json pins them
+mcpp build --workspace      # every package
+mtest run --set full        # every case (tests/unit); `mcpp test` runs the same program
+```
 
-At the first export point the directory is exported with its history to the base
-repository's split branch and removed from xlings, which then depends on that
-branch (`git` + `branch`, X6a). This directory never reaches xlings' main.
+A repository uses a package by git and commit until base is released to mcpp-index:
+
+```toml
+[dependencies]
+luban.subos = { git = "https://github.com/luban-os/base.git", rev = "<commit>" }
+```
+
+## License
+
+Apache-2.0.
