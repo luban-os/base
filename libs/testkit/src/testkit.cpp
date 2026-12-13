@@ -607,6 +607,9 @@ std::map<std::string, std::string> Home::env() const {
         e["LANG"] = "C.UTF-8";
         e["TMPDIR"] = (root_ / "tmp").string();
     }
+    // The runner an ok package under test needs (okrun), first on PATH: the lane's, as the program is.
+    if (auto runner = env_or("XLINGS_TEST_RUNNER_DIR"); !runner.empty())
+        e["PATH"] = runner + (is_windows ? ";" : ":") + e["PATH"];
     // The lane's mirror and network choices pass through -- its proxy too, on a machine that
     // reaches the network through one; nothing else does.
     for (auto name : {"XLINGS_RELEASE_MIRROR", "XLINGS_TEST_MIRROR", "http_proxy", "https_proxy", "all_proxy",
@@ -614,6 +617,43 @@ std::map<std::string, std::string> Home::env() const {
         if (auto v = env_or(name); !v.empty()) e[name] = v;
     }
     return e;
+}
+
+bool xlings_is_package() {
+    static const bool package = [] {
+        const auto bin = xlings_binary();
+        if (bin.empty()) return false;
+        std::error_code ec;
+        const auto manifest = bin.parent_path().parent_path() / "mcpp-package.json";
+        if (!fs::is_regular_file(manifest, ec)) return false;
+        return read_file(manifest).find("\"launch\"") != std::string::npos;
+    }();
+    return package;
+}
+
+void place_entry(const fs::path& dest) {
+    std::error_code ec;
+    fs::create_directories(dest.parent_path(), ec);
+    fs::remove(dest, ec);
+    if (!xlings_is_package()) {
+        fs::copy_file(xlings_binary(), dest);
+        return;
+    }
+    // An ok package is laid out where its entry goes, as an installed one is: the launcher at
+    // <root>/bin/, the images under <root>/lib/, the door under <root>/libexec/. The launcher finds
+    // its images from where it is, following the links a shim is.
+    const auto package = xlings_binary().parent_path().parent_path();
+    const auto root = dest.parent_path().parent_path();
+    fs::copy_file(xlings_binary(), dest);
+    fs::permissions(dest, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec
+                              | fs::perms::others_read | fs::perms::others_exec);
+    for (const auto* part : {"lib", "libexec"}) {
+        if (!fs::exists(package / part, ec)) continue;
+        fs::copy(package / part, root / part,
+                 fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+    }
+    fs::copy_file(package / "mcpp-package.json", root / "mcpp-package.json",
+                  fs::copy_options::overwrite_existing);
 }
 
 RunResult Home::xlings(std::vector<std::string> args,

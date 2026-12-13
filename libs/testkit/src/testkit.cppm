@@ -99,6 +99,16 @@ RunResult run(const RunOptions& options);
 // The binary under test. Empty when there is none (the caller decides).
 fs::path xlings_binary();
 
+// The program under test is an ok package's launcher (`mcpp pack --pkg-format okb`): it runs its
+// package's image through the runner the lane puts on PATH (XLINGS_TEST_RUNNER_DIR), and it finds
+// the image from where it is (following links, not copies).
+bool xlings_is_package();
+
+// Make `dest` (<root>/bin/xlings) the program under test as a home's entry: a copy of a native
+// binary; for an ok package, the launcher there and the package's images and door under <root>,
+// as an installed package is laid out.
+void place_entry(const fs::path& dest);
+
 // This process's own environment, for tools (xdev) that run commands the way
 // a developer would. Tests use Home::env() instead.
 std::map<std::string, std::string> inherited_env();
