@@ -12,6 +12,6 @@ main = "src/main.cpp"
 
 [dependencies]
 luban.xbus = { path = ".." }
-openbus = { path = "../../../specs/openbus" }
+openbus.openbus = { path = "../../../specs/openbus" }
 luban.telemetry = { path = "../../../libs/telemetry" }
 nlohmann.json = "3.12.0"

@@ -12,7 +12,7 @@ version   = "0.1.0"
 kind = "lib"
 
 [dependencies]
-openbus   = { path = "../../specs/openbus" }
+openbus.openbus = { path = "../../specs/openbus" }
 luban.telemetry = { path = "../../libs/telemetry" }
 nlohmann.json = "3.12.0"
 
