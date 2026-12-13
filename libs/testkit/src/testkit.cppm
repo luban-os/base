@@ -229,6 +229,7 @@ inline const mcpplibs::mtest::capability qemu{"qemu", {.test = [] { return !prob
 inline const mcpplibs::mtest::capability kvm{"kvm", {.test = [] { return !probe("kvm"); }}};
 inline const mcpplibs::mtest::capability static_xlings{"static-xlings", {.test = [] { return !probe("static-xlings"); }}};
 inline const mcpplibs::mtest::capability other_volume{"other-volume", {.test = [] { return !probe("other-volume"); }}};
+inline const mcpplibs::mtest::capability native_xlings{"native-xlings", {.test = [] { return !probe("native-xlings"); }}};
 }  // namespace cap
 
 // ── Fixtures ─────────────────────────────────────────────────────────
