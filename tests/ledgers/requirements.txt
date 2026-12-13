@@ -398,3 +398,7 @@ ROOT-CHECK
 # boot.json names the default, fallback and trial entries and carries a schema; a file without one
 # is the first format, a newer one is refused with the program to upgrade
 ROOT-BOOT-JSON
+# an instance's owner file (config/subos/<n>/instance.json) carries a schema: a file without one is
+# the first format; a reader refuses a newer one and names itself as the program to upgrade; a file
+# that cannot be read is an error, never the empty object
+INSTANCE-SCHEMA
