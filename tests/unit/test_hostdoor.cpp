@@ -112,11 +112,11 @@ UTest HostDoor__OverAChannel{"HostDoor.OverAChannel", tag{"area:hostdoor"}, clau
 }};
 
 UTest HostDoor__NoProviderSaysWhy{"HostDoor.NoProviderSaysWhy", tag{"area:hostdoor"}, clause{"HOSTDOOR-UNAVAILABLE-SAYS-WHY"}, [] {
-    hostdoor::Client c{hostdoor::unreachable("no host door program (XLINGS_DOOR is not set)")};
+    hostdoor::Client c{hostdoor::unreachable("no host door program was given to this image")};
     auto a = c.call("identity");
     expect(a.kind == hostdoor::Answer::Kind::Unavailable);
-    expect(ne(a.reason.find("XLINGS_DOOR"), std::string::npos)) << a.reason;
-    expect(ne(c.unavailable("identity").value_or("").find("XLINGS_DOOR"), std::string::npos));
+    expect(ne(a.reason.find("no host door program"), std::string::npos)) << a.reason;
+    expect(ne(c.unavailable("identity").value_or("").find("no host door program"), std::string::npos));
     auto s = hostdoor::start("/nonexistent/door-program", {});
     hostdoor::Client d{std::move(s)};
     auto b = d.call("identity");

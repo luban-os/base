@@ -7,7 +7,7 @@ begins with `luban.` (a specification keeps its own name).
 
 | Directory | What |
 |---|---|
-| `specs/` | specifications: `opensubos` (an environment), `opencaps` (capabilities), `opensal` (a surface), `openbus` (the bus); all but opensubos go to openlifa once stable |
+| `specs/` | the specifications only Luban OS uses: `opensal` (a surface) and `openbus` (the bus), which go to openlifa once stable. `opensubos` (an environment) and `opencaps` (capabilities), the interfaces between xlings and Luban, are openlifa's (`openlifa/opensubos`, `openlifa/opencaps`) |
 | `subos/` | opensubos' implementation, `luban.subos`: an instance's places, declaration, policy and identity; a system root's format; the sandbox's description, network and tools; the one start into a sandbox (`luban.subos.confine`) and the confined worker; sessions; images and the carriers that run a root where the host has no Linux kernel |
 | `platform/` | `luban.platform`: what a program asks of its system beyond `mcpplibs.os` (files, processes and streams, isolation, networks), one unit per system chosen by the manifest |
 | `hostdoor/` | the host door's two ends: `client/` (`luban.hostdoor`) and `host/` (`luban.hostdoor.host`) |

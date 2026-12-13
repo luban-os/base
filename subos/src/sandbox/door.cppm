@@ -10,7 +10,8 @@ import luban.platform;
 
 // xlings' use of the host door (design 2026-12-12-host-door-design.md, HD7): the client this
 // program asks -- the host's provider in this process on a native build (luban.hostdoor.host),
-// the native program XLINGS_DOOR names over a channel in an image -- with the verbs the SubOS
+// in an image the native door program the program names at its start (use_program), over a
+// channel -- with the verbs the SubOS
 // environment adds to it (the external programs' table), and xlings' policy on whether a person
 // may be asked (never in agent mode). Callers use the typed calls; "unavailable" is answered as
 // the portable result.
@@ -21,8 +22,14 @@ namespace fs = std::filesystem;
 // The environment's verbs (`tool`, `tool_hint`) added to `provider'.
 void add_environment_verbs(luban::hostdoor::Provider& provider, const luban::subos::Ports& ports);
 
+// The door program an image starts when it first asks (design 2026-12-13 convergence D79): the
+// program states where its package keeps it, at its start and before the first call -- a
+// parameter of the program, never read back from its environment (D64). A native build answers in
+// this process and ignores it.
+void use_program(fs::path program);
+
 // The door this process asks: the host's provider (and, for the door program, the environment's
-// verbs) in a native build, XLINGS_DOOR over a channel in an image.
+// verbs) in a native build, the program use_program named over a channel in an image.
 luban::hostdoor::Client& client();
 
 struct Identity {

@@ -24,6 +24,14 @@ std::expected<void, std::string> validate(const nlohmann::json& j) {
             || (it->is_string() && valid_name(it->get<std::string>()));
     };
     if (!j.is_object()) return std::unexpected("expected a JSON object");
+    if (auto schema = j.find("schema"); schema != j.end()) {
+        if (!schema->is_number_integer() || *schema < 1)
+            return std::unexpected("schema must be a positive integer");
+        if (*schema > kSchema)
+            return std::unexpected(std::format(
+                "schema {} is newer than this reader's ({}): upgrade the program that boots it (luban)",
+                schema->get<int>(), kSchema));
+    }
     if (!name_field(j, "default") || !name_field(j, "fallback") || !name_field(j, "once", true))
         return std::unexpected("boot entries must be SubOS names (alphanumeric, underscore, dash)");
     if (auto tries = j.find("tries"); tries != j.end()) {
@@ -89,6 +97,7 @@ Config from_json(const nlohmann::json& j) {
 
 nlohmann::json to_json(const Config& c) {
     nlohmann::json j = c.document.is_object() ? c.document : nlohmann::json::object();
+    j["schema"] = kSchema;
     j["default"] = c.default_entry;
     j["fallback"] = c.fallback;
     j["once"] = c.once ? nlohmann::json(*c.once) : nlohmann::json(nullptr);

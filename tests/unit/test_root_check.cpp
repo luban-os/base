@@ -4,6 +4,7 @@ import luban.testkit;
 import std;
 import luban.platform;
 import luban.subos.root_check;
+import luban.subos.root_etc;
 
 import mcpplibs.mtest;
 
@@ -48,6 +49,38 @@ UTest RootCheck__AUsableRootPassesTheFastCheck{"RootCheck.AUsableRootPassesTheFa
     const auto kitty = rc::check(root, rc::Depth::Fast, {.term = "xterm-kitty", .run = false});
     expect(static_cast<bool>(kitty.ok())) << "a terminal it does not describe is not a reason to refuse it";
     expect(!static_cast<bool>(item(kitty, "terminfo")->ok));
+}};
+
+UTest RootCheck__WhatTheWriterWritesTheCheckJudges{"RootCheck.WhatTheWriterWritesTheCheckJudges", tag{"area:subos"}, clause{"ROOT-CHECK"}, [] {
+    if constexpr (!tk::is_posix) skip((std::ostringstream{} << "Luban roots are Linux").str());
+    auto home = tk::Home::isolated("root-check-writer");
+    const auto root = home.root() / "tree";
+    exe(root / "usr/bin/sh");
+    exe(root / "usr/bin/fish");
+    fs::create_directory_symlink("usr/bin", root / "bin");
+    tk::write_file(root / "usr/lib/sysusers.d/base.conf", "u daemon 2 \"daemon\" / /usr/bin/sh\n");
+    fs::create_directories(root / "etc");
+    // /etc is written by root_etc's rules alone: the users a root's packages declare, root with the
+    // best shell its /usr has.
+    auto added = luban::subos::root_etc::apply_sysusers(root / "etc", root / "usr");
+    expect(fatal(static_cast<bool>(added.has_value()))) << [&] { return added.error(); };
+    expect(eq(luban::subos::root_etc::login_shell(root), "/usr/bin/fish"));
+    // ... and judged by the one check.
+    auto r = rc::check(root, rc::Depth::Fast, {.run = false});
+    expect(fatal(ne(item(r, "passwd"), nullptr)));
+    expect(static_cast<bool>(item(r, "passwd")->ok)) << item(r, "passwd")->detail;
+    expect(fatal(ne(item(r, "shell"), nullptr)));
+    expect(static_cast<bool>(item(r, "shell")->ok)) << item(r, "shell")->detail;
+    // A change through the writer is what the check reads: the shell root logs in with.
+    expect(fatal(static_cast<bool>(luban::subos::root_etc::set_login_shell(root / "etc", "root", "/usr/bin/sh").has_value())));
+    r = rc::check(root, rc::Depth::Fast, {.run = false});
+    expect(ne(item(r, "shell")->what.find("/usr/bin/sh"), std::string::npos)) << item(r, "shell")->what;
+    // A named shell the root does not have is /bin/sh by the same rule; without one, the check says so.
+    expect(fatal(static_cast<bool>(luban::subos::root_etc::set_login_shell(root / "etc", "root", "/usr/bin/zsh").has_value())));
+    fs::remove(root / "usr/bin/sh");
+    r = rc::check(root, rc::Depth::Fast, {.run = false});
+    expect(ne(item(r, "shell")->what.find("/bin/sh"), std::string::npos)) << item(r, "shell")->what;
+    expect(!static_cast<bool>(item(r, "shell")->ok)) << "no shell to log in with";
 }};
 
 UTest RootCheck__NoUsrOrNoRootUserIsNotUsable{"RootCheck.NoUsrOrNoRootUserIsNotUsable", tag{"area:luban"}, clause{"LUBAN-SELF-CHECK"}, [] {

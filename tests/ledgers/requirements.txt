@@ -282,11 +282,6 @@ LUBAN-SHELL
 # a file in clear
 USER-PASSWORD
 
-# luban, the Luban OS app, a machine's agent, a system and a component declare what they provide
-# and need as named capabilities with integer levels (luban/specs/opencaps); a need is met by a
-# provision at that level or above, an unknown name is not met and is said so, and a mismatch
-# names which side is too old and its update
-LUBAN-CAPS
 
 # one tray process per home (luban-os __tray, no display), each window its own process; liveness
 # is a lock, never a pid; every behaviour of the tray before it (icon states, tooltip, menu,
@@ -395,3 +390,11 @@ LUBAN-BUS-DESKTOP
 # Xlib's input-method lines go to its log -- and hands its keys to a host's input method, the
 # content drawing what it composes (design 2026-10-24 §8.4, J70)
 LUBAN-OS-QUIET-TERMINAL
+
+# a root's /etc files are written by one set of rules (root_etc) and judged by one function
+# (root_check): what the writer writes is what the check reads
+ROOT-CHECK
+
+# boot.json names the default, fallback and trial entries and carries a schema; a file without one
+# is the first format, a newer one is refused with the program to upgrade
+ROOT-BOOT-JSON

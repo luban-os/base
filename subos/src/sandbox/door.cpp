@@ -44,16 +44,24 @@ void add_environment_verbs(hd::Provider& provider, const luban::subos::Ports& po
     });
 }
 
+namespace {
+fs::path& door_program() {
+    static fs::path program;
+    return program;
+}
+}  // namespace
+
+void use_program(fs::path program) { door_program() = std::move(program); }
+
 hd::Client& client() {
     static hd::Client c = [] {
         if constexpr (os::is_image) {
-            if (const char* door = std::getenv("XLINGS_DOOR"); door && *door)
-            {
-                std::vector<std::pair<std::string, std::string>> env;
-                for (auto& [k, v] : luban::platform::environment()) env.emplace_back(k, v);
-                return hd::Client{hd::start(fs::path(door), {"__door"}, std::move(env))};
-            }
-            return hd::Client{hd::unreachable("no host door program here (XLINGS_DOOR is not set)")};
+            const auto& door = door_program();
+            if (door.empty())
+                return hd::Client{hd::unreachable("no host door program was given to this image")};
+            std::vector<std::pair<std::string, std::string>> env;
+            for (auto& [k, v] : luban::platform::environment()) env.emplace_back(k, v);
+            return hd::Client{hd::start(door, {"__door"}, std::move(env))};
         } else {
             static const hd::Provider p = luban::hostdoor::host::provider();
             return hd::Client{hd::in_process(p)};

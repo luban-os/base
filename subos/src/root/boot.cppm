@@ -18,6 +18,11 @@ namespace fs = std::filesystem;
 // A boot that is not marked good this many times in a row stops being chosen.
 inline constexpr int kTries = 3;
 
+// The format of boot.json this reader writes and understands. A file without `schema` is the first
+// format (the files written before the field existed); a newer one is refused with the program to
+// upgrade, never read as the default configuration.
+inline constexpr int kSchema = 1;
+
 struct Config {
     std::string default_entry { "default" };
     std::string fallback { "default" };

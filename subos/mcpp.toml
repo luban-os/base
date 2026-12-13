@@ -1,4 +1,4 @@
-# The SubOS subsystem, opensubos' implementation (base/specs/opensubos): where an instance's things
+# The SubOS subsystem, opensubos' implementation (openlifa/opensubos): where an instance's things
 # live (the instance directory, chapter 2), what it declares (chapter 3), who it is to the outside,
 # the policy it is entered under (chapter 4) -- read and written by xlings (a light environment) and by
 # Luban (a system) alike (design D68, X9) -- and the one start into a sandbox (luban.subos.confine,

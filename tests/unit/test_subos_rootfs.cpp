@@ -9,6 +9,7 @@ import luban.platform;
 import luban.subos.rootfs;
 import luban.subos.boot;
 import luban.subos.roles;
+import nlohmann.json;
 
 import mcpplibs.mtest;
 
@@ -422,6 +423,35 @@ UTest SubosBoot__ATrialIsUsedOnceAndAnUnconfirmedDefaultFallsBack{"SubosBoot.ATr
     expect(eq(again.default_entry, "core"));
     expect(eq(again.tries, c.tries));
     expect(static_cast<bool>(again.good));
+}};
+
+UTest SubosBoot__TheFileNamesItsEntriesAndCarriesASchema{"SubosBoot.TheFileNamesItsEntriesAndCarriesASchema", tag{"area:subos"}, clause{"ROOT-BOOT-JSON"}, [] {
+    auto home = tk::Home::isolated("boot-schema");
+    const auto file = home.dir() / "boot.json";
+    bt::Config c;
+    c.default_entry = "core";
+    c.fallback = "tiny";
+    c.once = "trial";
+    expect(fatal(static_cast<bool>(bt::save(file, c).has_value())));
+    const auto written = nlohmann::json::parse(tk::read_file(file));
+    expect(eq(written.value("schema", 0), bt::kSchema)) << written.dump();
+    expect(eq(written.value("default", std::string()), "core"));
+    expect(eq(written.value("fallback", std::string()), "tiny"));
+    expect(eq(written.value("once", std::string()), "trial"));
+
+    // A file written before the field existed is the first format.
+    tk::write_file(file, R"({"default": "core", "fallback": "tiny"})");
+    auto old = bt::load(file);
+    expect(fatal(static_cast<bool>(old.has_value())));
+    expect(eq(old->default_entry, "core"));
+
+    // A newer format is refused, with what to upgrade; it is never read as the default configuration.
+    tk::write_file(file, std::format(R"({{"schema": {}, "default": "core"}})", bt::kSchema + 1));
+    auto newer = bt::load(file);
+    expect(fatal(!static_cast<bool>(newer.has_value())));
+    expect(ne(newer.error().find("newer"), std::string::npos)) << newer.error();
+    expect(ne(newer.error().find("upgrade"), std::string::npos)) << newer.error();
+    expect(!static_cast<bool>(bt::save(file, c).has_value())) << "a newer file is not overwritten";
 }};
 
 UTest SubosRoles__EveryOperationOnEveryKindAndRoleHasOneAnswer{"SubosRoles.EveryOperationOnEveryKindAndRoleHasOneAnswer", tag{"area:subos"}, clause{"ROOT-ROLE-TABLE"}, [] {
