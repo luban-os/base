@@ -164,6 +164,9 @@ std::vector<tools::Found> tool(std::string_view name, const luban::subos::HomeVi
         x.tool = f.value("tool", std::string());
         x.bin = f.value("bin", std::string());
         x.source = source_of(f.value("source", std::string())).value_or(tools::Source::Host);
+        // The door answers what needs the host (a file's owner); whether a host path is another
+        // home's xlings dispatcher is this program's to tell, from the file itself.
+        if (x.source == tools::Source::Host && ports.shim_owner && ports.shim_owner(x.bin)) continue;
         out.push_back(std::move(x));
     }
     return out;
