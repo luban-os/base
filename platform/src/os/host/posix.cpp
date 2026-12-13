@@ -1,4 +1,4 @@
-// xlings.platform:os on Linux and macOS: what the host door will answer (os.cppm), over POSIX.
+// luban.platform:os on Linux and macOS: what the host door will answer (os.cppm), over POSIX.
 // The manifest selects this unit for those two targets; host/linux.cpp and host/macos.cpp hold the
 // one verb they answer differently.
 module;
@@ -19,11 +19,11 @@ module;
 #include <time.h>
 #include <unistd.h>
 
-module xlings.platform;
+module luban.platform;
 
 import std;
 
-namespace xlings {
+namespace luban {
 
 namespace platform_impl {
 
@@ -239,11 +239,11 @@ std::optional<std::filesystem::path> dir_link_target(const std::filesystem::path
 
 }
 
- // namespace xlings
+ // namespace luban
 
 // ── out-of-line class members ──────────────────────────────────
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 FileLock::FileLock(FileLock&& other) noexcept : handle_(std::exchange(other.handle_, -1)) {}
 
@@ -333,11 +333,11 @@ void FileLock::release() {
     handle_ = -1;
 }
 
-} // namespace xlings::platform_impl
+} // namespace luban::platform_impl
 
-// ── xlings.platform: what platform.cpp asks of the system (descriptors, programs, files, time) ──
+// ── luban.platform: what platform.cpp asks of the system (descriptors, programs, files, time) ──
 
-namespace xlings::platform {
+namespace luban::platform {
 
 bool is_quota_exceeded(std::error_code ec) {
     return ec.category() == std::generic_category() && ec.value() == EDQUOT;
@@ -500,9 +500,9 @@ std::tm local_time(std::time_t t) {
     return tm;
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 int system_status_code(int raw) {
     if (WIFEXITED(raw)) return WEXITSTATUS(raw);
@@ -534,9 +534,9 @@ std::error_code replace_file(const std::filesystem::path& from, const std::files
     return ec;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform {
+namespace luban::platform {
 
 std::expected<bool, std::string> read_only_mount(const std::filesystem::path& path) {
     struct statvfs status {};
@@ -545,4 +545,4 @@ std::expected<bool, std::string> read_only_mount(const std::filesystem::path& pa
     return (status.f_flag & ST_RDONLY) != 0;
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

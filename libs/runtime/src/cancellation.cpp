@@ -1,11 +1,11 @@
-module xlings.runtime.cancellation;
+module luban.runtime.cancellation;
 
 import std;
 
 
 // ── out-of-line class members ──────────────────────────────────
 
-namespace xlings {
+namespace luban::runtime {
 
 CancelledException::CancelledException() : std::runtime_error("operation cancelled") {}
 
@@ -55,4 +55,4 @@ void CancellationToken::throw_if_cancelled() {
     if (s == 1) throw PausedException{};
 }
 
-} // namespace xlings
+} // namespace luban::runtime

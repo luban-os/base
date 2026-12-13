@@ -1,4 +1,4 @@
-// xlings.platform:isolation on Linux: namespaces, mounts, Landlock, seccomp (the manifest selects
+// luban.platform:isolation on Linux: namespaces, mounts, Landlock, seccomp (the manifest selects
 // this unit).
 module;
 
@@ -21,12 +21,12 @@ module;
 #include <unistd.h>
 #include "seccomp_abi.hpp"
 
-module xlings.platform;
+module luban.platform;
 
 import std;
 import mcpplibs.os;
 
-namespace xlings::platform {
+namespace luban::platform {
 
 namespace fs = std::filesystem;
 
@@ -636,4 +636,4 @@ void power_off() {
     ::_exit(0);
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

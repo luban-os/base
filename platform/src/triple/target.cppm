@@ -1,4 +1,4 @@
-export module xlings.platform.target;
+export module luban.platform.target;
 
 import std;
 import mcpplibs.os;
@@ -27,7 +27,7 @@ import mcpplibs.os;
 //
 // Naming them apart is the point. Every `#if` that answers this question in
 // its own file is a place the two can be confused again.
-export namespace xlings::platform {
+export namespace luban::platform {
 
 struct Target {
     std::string os;    // linux | macosx | windows
@@ -72,4 +72,4 @@ const Target& host();
 // switching to a native one is the user's call.
 bool is_emulated();
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

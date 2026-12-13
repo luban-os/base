@@ -1,14 +1,14 @@
-// xlings.platform.worker in an image (the manifest selects this unit for the openkal targets). The
+// luban.platform.worker in an image (the manifest selects this unit for the openkal targets). The
 // worker itself is the native program the host door runs (session family design S2c): its trace and
 // its captured output are never asked for here. The recipe logs an image reads and prepares are
 // held to their rule by status: a name, a directory that is not a link, a regular file that is not a
 // link -- checked before the file is opened, where the native units open without following a link.
-module xlings.platform.worker;
+module luban.platform.worker;
 import std;
 import mcpplibs.os;
-import xlings.platform;
+import luban.platform;
 
-namespace xlings::platform::worker {
+namespace luban::platform::worker {
 
 namespace {
 
@@ -48,4 +48,4 @@ bool prepare_log(const std::filesystem::path& path) {
     return static_cast<bool>(mcpplibs::os::fs::append(path, {}));
 }
 
-}  // namespace xlings::platform::worker
+}  // namespace luban::platform::worker

@@ -1,8 +1,8 @@
-export module xlings.platform:network;
+export module luban.platform:network;
 
 import std;
 
-export namespace xlings::platform::network {
+export namespace luban::platform::network {
 
 // Linux session sockets. Unlike :tcp's fixture API, only the supervisor may
 // use connect_to(): it takes the already resolved, declared proxy endpoint.
@@ -25,4 +25,4 @@ std::expected<std::optional<std::size_t>, std::string> receive(int fd, std::span
 std::expected<std::optional<std::size_t>, std::string> send(int fd, std::string_view bytes);
 bool shutdown_write(int fd);
 
-}  // namespace xlings::platform::network
+}  // namespace luban::platform::network

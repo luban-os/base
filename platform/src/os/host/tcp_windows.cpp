@@ -1,17 +1,17 @@
-// xlings.platform:tcp on Windows, over Winsock (the manifest selects this unit; ws2_32 is its ldflags').
+// luban.platform:tcp on Windows, over Winsock (the manifest selects this unit; ws2_32 is its ldflags').
 module;
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
 
-module xlings.platform;
+module luban.platform;
 
 import :tcp;
 
 import std;
 
-namespace xlings::platform {
+namespace luban::platform {
 
 namespace {
 
@@ -206,4 +206,4 @@ LoopbackListener::accept(std::chrono::milliseconds timeout) {
     }
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

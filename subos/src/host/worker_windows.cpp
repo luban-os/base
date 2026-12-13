@@ -1,4 +1,4 @@
-// xlings.platform.worker on Windows (the manifest selects this unit): the captured output and the
+// luban.platform.worker on Windows (the manifest selects this unit): the captured output and the
 // recipe logs. The start and the exchange are every target's (process/worker.cpp); there is no trace.
 module;
 #include <cstdio>
@@ -6,11 +6,11 @@ module;
 #include <io.h>
 #include <sys/stat.h>
 #include <windows.h>
-module xlings.platform.worker;
+module luban.platform.worker;
 import std;
 import mcpplibs.os;
-import xlings.platform;
-namespace xlings::platform::worker {
+import luban.platform;
+namespace luban::platform::worker {
 bool install_trace(mcpplibs::os::channel::endpoint&) { return false; }
 std::expected<std::string, std::string> read_log(const std::filesystem::path& root,
                                                  std::string_view name) {
@@ -100,4 +100,4 @@ OutputCapture::OutputCapture(const std::filesystem::path& path)
     SetStdHandle(STD_ERROR_HANDLE, reinterpret_cast<HANDLE>(::_get_osfhandle(2)));
 }
 OutputCapture::~OutputCapture() = default;
-} // namespace xlings::platform::worker
+} // namespace luban::platform::worker

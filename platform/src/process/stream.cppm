@@ -1,8 +1,8 @@
-export module xlings.platform.stream;
+export module luban.platform.stream;
 
 import std;
 
-export namespace xlings::platform::stream {
+export namespace luban::platform::stream {
 // Output callbacks receive byte chunks of at most 4096 bytes as they arrive, separately
 // for stdout and stderr. stdin is closed; the argv never passes through a shell.
 // The child runs in a unit of its own and, where the system can start one so,

@@ -6,12 +6,12 @@ module;
 #include <sys/sysmacros.h>
 #include <sys/vfs.h>
 #include <unistd.h>
-module xlings.platform;
+module luban.platform;
 import :fs_caps;
 import std;
 
 // Linux's side of fs_caps (fs/fs_caps.cppm).
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 int rename_no_replace_native(const std::filesystem::path& from, const std::filesystem::path& to) {
     constexpr unsigned NO_REPLACE = 1;   // renameat2 RENAME_NOREPLACE
@@ -37,7 +37,7 @@ std::string filesystem_type(const std::filesystem::path& dir) {
     if (::stat(dir.c_str(), &at) == 0) {
         std::ifstream in("/proc/self/mountinfo");
         const std::string table{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-        auto type = xlings::platform::mount_table_type(table, major(at.st_dev), minor(at.st_dev));
+        auto type = luban::platform::mount_table_type(table, major(at.st_dev), minor(at.st_dev));
         if (!type.empty()) return type;
     }
     struct statfs st {};
@@ -64,7 +64,7 @@ std::string filesystem_type(const std::filesystem::path& dir) {
     }
 }
 
-bool remote(const std::filesystem::path&, std::string_view type) { return xlings::platform::remote_type(type); }
+bool remote(const std::filesystem::path&, std::string_view type) { return luban::platform::remote_type(type); }
 
 bool owner_only_dir(const std::filesystem::path& dir) {
     struct stat st {};
@@ -80,4 +80,4 @@ std::vector<std::filesystem::path> runtime_dirs() {
     return dirs;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl

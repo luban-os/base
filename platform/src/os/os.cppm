@@ -8,13 +8,13 @@
 // takes -- is the host door's (§9.3) until it exists: declared here, defined by one unit per target
 // (host/posix.cpp, host/windows.cpp, host/openkal.cpp), which the manifest selects. A name of one
 // target used on another is a link error, never a branch at run time.
-export module xlings.platform:os;
+export module luban.platform:os;
 
 import std;
 import mcpplibs.os;
-import xlings.runtime.cancellation;
+import luban.runtime.cancellation;
 
-namespace xlings {
+namespace luban {
 namespace platform_impl {
 
     // ─── This program ───
@@ -56,7 +56,7 @@ namespace platform_impl {
     // its group (a request first, then by force after two seconds). The exit status and the output,
     // or -1 when it was ended or could not be waited for.
     export auto wait_or_kill(const ProcessHandle& h,
-                             CancellationToken* cancel,
+                             runtime::CancellationToken* cancel,
                              std::chrono::milliseconds timeout) -> std::pair<int, std::string>;
 
     // ─── The terminal ───
@@ -258,4 +258,4 @@ namespace platform_impl {
     export bool can_write(const std::filesystem::path& p);
 
 } // namespace platform_impl
-} // namespace xlings
+} // namespace luban

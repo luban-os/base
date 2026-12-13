@@ -1,11 +1,11 @@
-// xlings.platform:machine_etc where no POSIX descriptors anchor a machine's /etc (Windows, an image):
+// luban.platform:machine_etc where no POSIX descriptors anchor a machine's /etc (Windows, an image):
 // every write and read says so. The manifest selects this unit for those targets.
-module xlings.platform;
+module luban.platform;
 import std;
 import mcpplibs.os;
 import :machine_etc;
 
-namespace xlings::platform::machine_etc {
+namespace luban::platform::machine_etc {
 namespace {
 namespace fs = std::filesystem;
 }

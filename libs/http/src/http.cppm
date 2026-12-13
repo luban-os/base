@@ -1,9 +1,9 @@
-export module xlings.libs.tinyhttps;
+export module luban.http;
 
 import std;
 import mcpplibs.tinyhttps;
 
-export namespace xlings::tinyhttps {
+export namespace luban::http {
 
 // Consumer-owned deadlines also bound DNS, redirects and process startup.
 // These are socket caps, shared with the actual downloader's proxy/TLS client.
@@ -252,4 +252,4 @@ std::int64_t query_content_length(const std::string& url, int connectTimeoutSec)
 // The proxy the most recent request used, or empty. See tinyhttps.cpp.
 [[nodiscard]] std::string_view last_proxy();
 
-} // namespace xlings::tinyhttps
+} // namespace luban::http

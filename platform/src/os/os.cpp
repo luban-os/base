@@ -1,14 +1,14 @@
-// xlings.platform:os, what mcpplibs.os answers: one implementation for every target (os.cppm says
+// luban.platform:os, what mcpplibs.os answers: one implementation for every target (os.cppm says
 // which names are the host units').
-module xlings.platform;
+module luban.platform;
 
 import std;
 import mcpplibs.os;
-import xlings.runtime.cancellation;
+import luban.runtime.cancellation;
 
 namespace os = mcpplibs::os;
 
-namespace xlings::platform {
+namespace luban::platform {
 
 namespace {
 
@@ -143,7 +143,7 @@ int run_argv_with_timeout(const std::vector<std::string>& argv, std::chrono::mil
 
 // THE PROGRAM'S STOP WORD (reference architecture D36): one source of a request to end -- Ctrl-C,
 // the terminal closing, a caller's SIGTERM, a console's close -- taken over once for the whole
-// program. A request asks every long step to stop (xlings::request_stop, which they read at their
+// program. A request asks every long step to stop (luban::runtime::request_stop, which they read at their
 // safe points), and with a `grace' the program then ends as the request would have ended it when it
 // has not finished by itself within that time; without one the caller ends in its own order (the
 // interface returns its cancelled answer).
@@ -151,7 +151,7 @@ void take_over_stop(std::optional<std::chrono::milliseconds> grace) {
     static std::optional<std::chrono::milliseconds> g_grace;
     g_grace = grace;
     static std::stop_callback<std::function<void()>> on_request(os::interrupt::token(), std::function<void()>([] {
-        xlings::request_stop();
+        luban::runtime::request_stop();
         if (const auto g = g_grace) {
             std::thread([g = *g] {
                 std::this_thread::sleep_for(g);
@@ -330,9 +330,9 @@ int exec_replace_interactive_shell() {
     return 127;   // only reached when no candidate replaced it
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 // What a program xlings starts inherits: this process's environment now, set_env_variable's
 // changes included (os.cppm, live_environment).
@@ -349,7 +349,7 @@ void with_live_environment(os::process::spawn_options& o) {
 }
 
 std::optional<std::filesystem::path> program_on_path(const os::process::spawn_options& o, const std::string& name) {
-    return xlings::platform::program_on_path_(o, name);
+    return luban::platform::program_on_path_(o, name);
 }
 
 namespace {
@@ -427,7 +427,7 @@ auto spawn_command(const std::string& cmd) -> ProcessHandle {
 }
 
 auto wait_or_kill(const ProcessHandle& h,
-                  CancellationToken* cancel,
+                  runtime::CancellationToken* cancel,
                   std::chrono::milliseconds timeout) -> std::pair<int, std::string> {
     auto* child = static_cast<os::process::process*>(h.child.get());
     if (!child || !child->valid()) return {-1, ""};
@@ -514,9 +514,9 @@ void make_files_executable(const std::filesystem::path& dir) {
 
 bool can_write(const std::filesystem::path& p) { return os::fs::writable(p); }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform {
+namespace luban::platform {
 
 // On POSIX openkal's stream is the descriptor itself (openkal-linux, openkal-macos).
 mcpplibs::os::channel::stream stream_of_descriptor(int fd) {
@@ -529,4 +529,4 @@ int descriptor_of(const mcpplibs::os::channel::stream& s) {
     return s ? static_cast<int>(s.handle()) : -1;
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

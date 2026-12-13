@@ -1,8 +1,8 @@
-module xlings.platform;
+module luban.platform;
 import :asset_paths;
 import :fs_caps;
 import std;
-namespace xlings::platform {
+namespace luban::platform {
 std::expected<bool, std::string> exchange_paths(const std::filesystem::path& first,
                                                 const std::filesystem::path& second) {
     // Only where the filesystem has it (fs_caps); false: the caller's

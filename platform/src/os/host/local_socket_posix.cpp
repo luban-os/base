@@ -1,4 +1,4 @@
-// xlings.platform:local_socket on Linux and macOS, over POSIX sockets (the manifest selects this unit).
+// luban.platform:local_socket on Linux and macOS, over POSIX sockets (the manifest selects this unit).
 module;
 
 #include <cerrno>
@@ -10,13 +10,13 @@ module;
 #include <sys/un.h>
 #include <unistd.h>
 
-module xlings.platform;
+module luban.platform;
 
 import :local_socket;
 
 import std;
 
-namespace xlings::platform {
+namespace luban::platform {
 
 namespace {
 
@@ -31,7 +31,7 @@ bool configure(NativeSocket socket) {
     if (::fcntl(socket, F_SETFD, FD_CLOEXEC) < 0) return false;
     const auto flags = ::fcntl(socket, F_GETFL, 0);
     if (flags < 0 || ::fcntl(socket, F_SETFL, flags | O_NONBLOCK) < 0) return false;
-    if (!xlings::platform_impl::socket_without_sigpipe(socket)) return false;
+    if (!luban::platform_impl::socket_without_sigpipe(socket)) return false;
     return true;
 }
 void remove_file(const std::filesystem::path& path) { ::unlink(path.c_str()); }
@@ -138,7 +138,7 @@ std::expected<void, std::string> LocalStream::send_all(std::string_view bytes, s
         const auto ready = wait_socket(socket, true, deadline);
         if (!ready) return std::unexpected(ready.error());
         if (!*ready) return std::unexpected("the other end did not read in time");
-        const int flags = xlings::platform_impl::send_without_sigpipe();
+        const int flags = luban::platform_impl::send_without_sigpipe();
         const auto length = static_cast<int>(std::min<std::size_t>(bytes.size(), std::numeric_limits<int>::max()));
         const auto sent = ::send(socket, bytes.data(), length, flags);
         if (sent > 0) { bytes.remove_prefix(static_cast<std::size_t>(sent)); continue; }
@@ -215,4 +215,4 @@ std::vector<std::size_t> wait_readable(std::span<const std::intptr_t> handles, s
     return ready;
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

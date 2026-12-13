@@ -1,4 +1,4 @@
-// xlings.platform:tcp on Linux and macOS, over POSIX sockets (the manifest selects this unit).
+// luban.platform:tcp on Linux and macOS, over POSIX sockets (the manifest selects this unit).
 module;
 
 #include <cerrno>
@@ -9,13 +9,13 @@ module;
 #include <sys/socket.h>
 #include <unistd.h>
 
-module xlings.platform;
+module luban.platform;
 
 import :tcp;
 
 import std;
 
-namespace xlings::platform {
+namespace luban::platform {
 
 namespace {
 
@@ -30,7 +30,7 @@ bool configure(NativeSocket socket) {
     if (::fcntl(socket, F_SETFD, FD_CLOEXEC) < 0) return false;
     const auto flags = ::fcntl(socket, F_GETFL, 0);
     if (flags < 0 || ::fcntl(socket, F_SETFL, flags | O_NONBLOCK) < 0) return false;
-    if (!xlings::platform_impl::socket_without_sigpipe(socket)) return false;
+    if (!luban::platform_impl::socket_without_sigpipe(socket)) return false;
     return true;
 }
 
@@ -141,7 +141,7 @@ std::expected<void, std::string> TcpStream::send_all(std::string_view bytes,
         const auto ready = wait_socket(socket, true, deadline);
         if (!ready) return std::unexpected(ready.error());
         if (!*ready) return std::unexpected("loopback send timed out");
-        const int flags = xlings::platform_impl::send_without_sigpipe();
+        const int flags = luban::platform_impl::send_without_sigpipe();
         const auto length = static_cast<int>(std::min<std::size_t>(bytes.size(), std::numeric_limits<int>::max()));
         const auto sent = ::send(socket, bytes.data(), length, flags);
         if (sent > 0) { bytes.remove_prefix(static_cast<std::size_t>(sent)); continue; }
@@ -200,4 +200,4 @@ LoopbackListener::accept(std::chrono::milliseconds timeout) {
     }
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

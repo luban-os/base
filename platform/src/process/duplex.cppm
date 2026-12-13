@@ -1,14 +1,14 @@
-// xlings.platform.duplex: a conversation with a child process over its
+// luban.platform.duplex: a conversation with a child process over its
 // standard input and output -- what reaches a program that lives elsewhere
 // through one that relays (`wsl.exe ... luban __agent-stdio`, a socket
 // bridge). The same on POSIX and Windows: reads wait with a timeout (Windows
 // has no poll for pipes), writes are whole, its standard error goes to a log
 // (or nowhere), and the child ends with this object.
-export module xlings.platform.duplex;
+export module luban.platform.duplex;
 
 import std;
 
-export namespace xlings::platform::duplex {
+export namespace luban::platform::duplex {
 
 class Child {
 public:
@@ -37,4 +37,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace xlings::platform::duplex
+}  // namespace luban::platform::duplex

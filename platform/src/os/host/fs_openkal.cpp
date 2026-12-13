@@ -1,11 +1,11 @@
 // An image's side of fs_caps (fs/fs_caps.cppm), from mcpplibs.os alone: what openkal states of a
 // volume, and nothing of one system's. The manifest selects this unit for the openkal targets.
-module xlings.platform;
+module luban.platform;
 import :fs_caps;
 import std;
 import mcpplibs.os;
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 namespace {
 namespace os = mcpplibs::os;
@@ -45,4 +45,4 @@ std::vector<std::filesystem::path> runtime_dirs() {
     return {os::dirs::temp() / "xlings"};
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl

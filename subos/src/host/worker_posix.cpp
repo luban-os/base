@@ -1,4 +1,4 @@
-// xlings.platform.worker on Linux and macOS (the manifest selects this unit): the trace, the captured
+// luban.platform.worker on Linux and macOS (the manifest selects this unit): the trace, the captured
 // output and the recipe logs. The start and the exchange are every target's (process/worker.cpp).
 module;
 #include <cstdio>
@@ -6,11 +6,11 @@ module;
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-module xlings.platform.worker;
+module luban.platform.worker;
 import std;
 import mcpplibs.os;
-import xlings.platform;
-namespace xlings::platform::worker {
+import luban.platform;
+namespace luban::platform::worker {
 bool install_trace(mcpplibs::os::channel::endpoint& channel) {
     std::promise<int> listeners;
     auto ready = listeners.get_future();
@@ -111,4 +111,4 @@ OutputCapture::OutputCapture(const std::filesystem::path& path)
         throw std::runtime_error(std::format("cannot capture recipe output in {}: {}", path.string(), std::strerror(errno)));
 }
 OutputCapture::~OutputCapture() = default;
-} // namespace xlings::platform::worker
+} // namespace luban::platform::worker

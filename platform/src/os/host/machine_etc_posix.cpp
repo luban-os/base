@@ -1,4 +1,4 @@
-// xlings.platform:machine_etc on Linux and macOS: a machine's /etc written through descriptors
+// luban.platform:machine_etc on Linux and macOS: a machine's /etc written through descriptors
 // anchored at its root (the manifest selects this unit).
 module;
 #include <unistd.h>
@@ -6,12 +6,12 @@ module;
 #include <sys/stat.h>
 #include <sys/file.h>
 #include <errno.h>
-module xlings.platform;
+module luban.platform;
 import std;
 import mcpplibs.os;
 import :machine_etc;
 
-namespace xlings::platform::machine_etc {
+namespace luban::platform::machine_etc {
 namespace {
 namespace fs = std::filesystem;
 struct Fd {

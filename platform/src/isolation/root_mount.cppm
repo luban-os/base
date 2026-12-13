@@ -1,8 +1,8 @@
-export module xlings.platform.root_mount;
+export module luban.platform.root_mount;
 
 import std;
 
-export namespace xlings::platform::root_mount {
+export namespace luban::platform::root_mount {
 
 struct Binding {
     std::filesystem::path source;
@@ -27,4 +27,4 @@ std::expected<void, std::string> update(std::span<const int, 3> target,
                                         std::span<const Binding> add,
                                         std::span<const std::filesystem::path> remove);
 
-} // namespace xlings::platform::root_mount
+} // namespace luban::platform::root_mount

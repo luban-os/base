@@ -1,8 +1,8 @@
-export module xlings.runtime.cancellation;
+export module luban.runtime.cancellation;
 
 import std;
 
-namespace xlings {
+namespace luban::runtime {
 
 export struct CancelledException : std::runtime_error {
     CancelledException();
@@ -67,4 +67,4 @@ public:
 export void request_stop();
 export bool stop_requested();
 
-} // namespace xlings
+} // namespace luban::runtime

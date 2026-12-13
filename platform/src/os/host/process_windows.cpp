@@ -1,4 +1,4 @@
-// xlings.platform:process on Windows: no POSIX process model (the manifest selects this unit).
+// luban.platform:process on Windows: no POSIX process model (the manifest selects this unit).
 module;
 
 #include <cerrno>
@@ -10,12 +10,12 @@ module;
 #include <io.h>
 #include <windows.h>
 
-module xlings.platform;
+module luban.platform;
 
 import std;
 import mcpplibs.os;
 
-namespace xlings::platform {
+namespace luban::platform {
 
 namespace sig {
 extern const int interrupt = 2, quit = 3, terminate = 15, hangup = 1, pipe = 13, kill = 9, child = 17, user2 = 12;
@@ -142,4 +142,4 @@ std::optional<SharedMemory> create_shared_memory(std::size_t) { return std::null
 std::optional<SharedMemory> map_shared_file(const std::filesystem::path&, std::size_t) { return std::nullopt; }
 void release_shared_memory(SharedMemory& m) { m = SharedMemory{}; }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

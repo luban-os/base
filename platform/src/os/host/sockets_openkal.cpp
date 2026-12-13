@@ -1,13 +1,13 @@
-// xlings.platform:tcp and :local_socket in an image: not provided yet -- every call says so, and the
+// luban.platform:tcp and :local_socket in an image: not provided yet -- every call says so, and the
 // image line (design 2026-12-11 X5c) moves them to mcpplibs.os' net and ipc, which have no
 // multi-socket wait (U3). The manifest selects this unit for the openkal targets.
-module xlings.platform;
+module luban.platform;
 
 import :tcp;
 import :local_socket;
 import std;
 
-namespace xlings::platform {
+namespace luban::platform {
 
 namespace {
 constexpr std::string_view kAbsent = "sockets are not available in an image yet";
@@ -84,4 +84,4 @@ void LocalListener::close() noexcept { handle_ = -1; }
 std::vector<std::size_t> wait_readable(std::span<const std::intptr_t>, std::chrono::milliseconds) { return {}; }
 std::size_t local_socket_path_max() { return 0; }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

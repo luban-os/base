@@ -8,12 +8,12 @@
 //
 // Signal numbers and errno values cross process boundaries as plain ints
 // (in a JSON message, a wait status); the names below are this platform's.
-export module xlings.platform:process;
+export module luban.platform:process;
 
 import std;
 import mcpplibs.os;
 
-export namespace xlings::platform {
+export namespace luban::platform {
 
 // ── signals ──────────────────────────────────────────────────────────
 
@@ -98,7 +98,7 @@ int run_shell_unattended(const std::string& command,
 // The program's stop word (reference architecture D36): taken over once, for
 // the whole program. A request -- Ctrl-C, the terminal closing, a caller's
 // SIGTERM, a console's close -- asks every long step to stop
-// (xlings::request_stop); with a `grace' the program then ends as the request
+// (luban::runtime::request_stop); with a `grace' the program then ends as the request
 // would have ended it if it has not finished within that time. stop_token()
 // wakes a wait at once; end_as_requested() ends the program as asked where a
 // request came, and does nothing otherwise.
@@ -250,4 +250,4 @@ std::optional<SharedMemory> create_shared_memory(std::size_t size);
 std::optional<SharedMemory> map_shared_file(const std::filesystem::path& path, std::size_t size);
 void release_shared_memory(SharedMemory& m);
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

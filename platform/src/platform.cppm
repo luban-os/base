@@ -3,7 +3,7 @@ module;
 // The primary interface declares; it includes nothing. System headers live
 // in the implementation unit that calls them (AGENTS.md, "System headers").
 
-export module xlings.platform;
+export module luban.platform;
 
 import std;
 import mcpplibs.os;
@@ -23,7 +23,7 @@ export import :domain_mount;
 // The kernel's isolation mechanisms: namespaces, Landlock, seccomp, beneath.
 export import :isolation;
 
-namespace xlings {
+namespace luban {
 namespace platform {
 
     // The platform this binary was built for, as constants: `if constexpr` over mcpplibs.os',
@@ -345,4 +345,4 @@ namespace platform {
     }
 
 } // namespace platform
-} // namespace xlings
+} // namespace luban

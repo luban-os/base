@@ -1,6 +1,6 @@
-export module xlings.platform.loopback_http;
+export module luban.platform.loopback_http;
 import std;
-export namespace xlings::platform::loopback_http {
+export namespace luban::platform::loopback_http {
 enum class Failure { None, Source, Transfer, Local, Cancelled };
 struct Result {
     bool success { false };

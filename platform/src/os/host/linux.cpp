@@ -1,4 +1,4 @@
-// xlings.platform on Linux: what Linux answers apart from macOS (host/posix.cpp has the rest).
+// luban.platform on Linux: what Linux answers apart from macOS (host/posix.cpp has the rest).
 module;
 
 #include <cerrno>
@@ -15,11 +15,11 @@ module;
 #include <sys/syscall.h>
 #include <unistd.h>
 
-module xlings.platform;
+module luban.platform;
 
 import std;
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 // RENAME_EXCHANGE of <linux/fs.h>, whose other declarations clash with the C library's.
 constexpr unsigned int rename_exchange = 1u << 1;
@@ -35,9 +35,9 @@ bool atomic_swap_paths(const std::filesystem::path& a, const std::filesystem::pa
     return rc == 0;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform {
+namespace luban::platform {
 
 std::optional<ChangeStamp> change_stamp(const std::filesystem::path& path) {
     struct stat st {};
@@ -46,9 +46,9 @@ std::optional<ChangeStamp> change_stamp(const std::filesystem::path& path) {
                        static_cast<std::int64_t>(st.st_ctim.tv_nsec)};
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 bool clone_file(const std::filesystem::path& from, const std::filesystem::path& to) {
     const int in = ::open(from.c_str(), O_RDONLY | O_CLOEXEC);
@@ -62,27 +62,27 @@ bool clone_file(const std::filesystem::path& from, const std::filesystem::path& 
     return cloned;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 void close_descriptors_from(int first, long limit) {
     if (::syscall(kCloseRange, static_cast<unsigned>(first), ~0u, 0) == 0) return;
     for (int fd = first; fd < limit; ++fd) ::close(fd);
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 bool socket_without_sigpipe(int) { return true; }   // a send says so instead (MSG_NOSIGNAL)
 int send_without_sigpipe() { return MSG_NOSIGNAL; }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-// ── xlings.platform:process, what this system answers apart (host/process_posix.cpp has the rest) ──
+// ── luban.platform:process, what this system answers apart (host/process_posix.cpp has the rest) ──
 
-namespace xlings::platform {
+namespace luban::platform {
 
 bool send_message(int sock, std::string_view data, std::span<const int> fds) {
     iovec iov{ const_cast<char*>(data.data()), data.size() };
@@ -156,9 +156,9 @@ std::optional<SharedMemory> create_shared_memory(std::size_t size) {
     return SharedMemory{fd, static_cast<std::byte*>(at), size};
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 bool die_with_parent(int parent) {
     ::prctl(PR_SET_PDEATHSIG, SIGKILL);
@@ -172,9 +172,9 @@ bool short_socket_name(const std::filesystem::path& path, std::string& s, int& d
     return true;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 bool close_ranges_except(const std::vector<int>& keep) {
     unsigned next = 3;
@@ -196,9 +196,9 @@ int open_pidfd(int pid) { return static_cast<int>(::syscall(kPidfdOpen, pid, 0))
 
 bool signal_pidfd(int pidfd, int signal) { return ::syscall(kPidfdSendSignal, pidfd, signal, nullptr, 0) == 0; }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 // glibc and musl declare environ in <unistd.h> under _GNU_SOURCE.
 std::vector<std::string> live_environment() {
@@ -207,4 +207,4 @@ std::vector<std::string> live_environment() {
     return out;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl

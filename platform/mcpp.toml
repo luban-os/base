@@ -3,7 +3,7 @@
 # WHY IT COMES OUT CLEANLY DESPITE ITS SIZE
 #
 # 3230 lines and 81 importers, but its own dependency list is one entry:
-# `xlings.runtime.cancellation` (115 lines, itself a leaf). The breadth is all
+# `luban.runtime.cancellation` (115 lines, itself a leaf). The breadth is all
 # upstream. That makes it the easiest node in the graph to lift out, not the
 # hardest -- what matters for extraction is what a module DEPENDS ON, not what
 # depends on it.
@@ -28,7 +28,7 @@
 # Re-run that macro check before adding a source file here. The Windows
 # loopback TCP boundary now declares its Winsock link dependency below.
 [package]
-namespace = "xlings"
+namespace = "luban"
 name      = "platform"
 version   = "0.1.0"
 
@@ -36,7 +36,7 @@ version   = "0.1.0"
 kind = "lib"
 
 [dependencies]
-runtime = { path = "../runtime" }   # cancellation
+luban.runtime = { path = "../libs/runtime" }   # cancellation
 # The system below xlings (design 2026-12-11 §9): its platform constants and what it answers.
 # 0.4.11 (openkal 0.26.3: a channel that carries handles, a unit in the terminal's foreground,
 # a start without a controlling terminal; design O3, O4); 0.4.12 (openkal 0.26.4: output passed
@@ -44,7 +44,7 @@ runtime = { path = "../runtime" }   # cancellation
 # (a program started on streams handed over, a wait that leaves ending to another thread; S4).
 mcpplibs.os = "0.4.14"
 # One start into a sandbox (session family design C1): the hook worker is started through it.
-luban.subos = { path = "../../base/subos" }   # the SubOS subsystem: its model and the one start into a sandbox (luban.subos.confine)
+luban.subos = { path = "../subos" }   # the SubOS subsystem: its model and the one start into a sandbox (luban.subos.confine)
 
 # Every unit but the per-target ones below (design 2026-12-11, principle 20, D26: a target's own
 # code is chosen here, never by the preprocessor).
@@ -52,7 +52,7 @@ luban.subos = { path = "../../base/subos" }   # the SubOS subsystem: its model a
 sources = ["src/*.cppm", "src/*.cpp", "src/fs/*.cpp*", "src/isolation/*.cpp*", "src/net/*.cpp*",
            "src/os/*.cpp*", "src/process/*.cpp*", "src/triple/*.cpp*"]
 
-# What the host door will answer for xlings.platform:os (the system's conventions are mcpplibs.os', platform.cpp)
+# What the host door will answer for luban.platform:os (the system's conventions are mcpplibs.os', platform.cpp)
 # (src/os/host): one unit per target, the names declared once in src/os/os.cppm.
 [target.linux.build]
 sources = ["src/os/host/posix.cpp", "src/os/host/linux.cpp", "src/os/host/fs_linux.cpp",

@@ -1,9 +1,9 @@
-module xlings.libs.tinyhttps;
+module luban.http;
 
 import std;
 import mcpplibs.tinyhttps;
 
-namespace xlings::tinyhttps {
+namespace luban::http {
 
 int bounded_timeout_seconds(int configured, std::string_view overrideValue) {
     int cap = 0;
@@ -610,7 +610,7 @@ std::int64_t query_content_length(const std::string& url, int connectTimeoutSec)
 
 // ── out-of-line class members ──────────────────────────────────
 
-namespace xlings::tinyhttps {
+namespace luban::http {
 
 StallDetector::StallDetector(int limitBytes, int windowSec) : limit_(limitBytes), window_(windowSec) {}
 
@@ -642,4 +642,4 @@ bool StallDetector::update(double elapsedSec, double downloadedBytes) {
 
 [[nodiscard]] std::string_view last_proxy() { return detail_::gLastProxy_; }
 
-} // namespace xlings::tinyhttps
+} // namespace luban::http

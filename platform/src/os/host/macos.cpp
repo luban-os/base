@@ -1,4 +1,4 @@
-// xlings.platform on macOS: what macOS answers apart from Linux (host/posix.cpp has the rest).
+// luban.platform on macOS: what macOS answers apart from Linux (host/posix.cpp has the rest).
 module;
 
 #include <sys/stat.h>
@@ -12,19 +12,19 @@ module;
 #include <sys/socket.h>
 #include <unistd.h>
 
-module xlings.platform;
+module luban.platform;
 
 import std;
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 // macOS has renamex_np(.., RENAME_SWAP) but it is not wired up yet; false keeps the caller's
 // manual-swap fallback in charge.
 bool atomic_swap_paths(const std::filesystem::path&, const std::filesystem::path&) { return false; }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform {
+namespace luban::platform {
 
 std::optional<ChangeStamp> change_stamp(const std::filesystem::path& path) {
     struct stat st {};
@@ -33,25 +33,25 @@ std::optional<ChangeStamp> change_stamp(const std::filesystem::path& path) {
                        static_cast<std::int64_t>(st.st_ctimespec.tv_nsec)};
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 bool clone_file(const std::filesystem::path& from, const std::filesystem::path& to) {
     return ::clonefile(from.c_str(), to.c_str(), CLONE_NOFOLLOW) == 0;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 void close_descriptors_from(int first, long limit) {
     for (int fd = first; fd < limit; ++fd) ::close(fd);
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 bool socket_without_sigpipe(int socket) {
     const int enabled { 1 };
@@ -59,9 +59,9 @@ bool socket_without_sigpipe(int socket) {
 }
 int send_without_sigpipe() { return 0; }   // the socket says so (SO_NOSIGPIPE)
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform {
+namespace luban::platform {
 
 std::optional<FileOwnership> file_ownership(const std::filesystem::path& path) {
     struct stat st{};
@@ -74,11 +74,11 @@ std::string kernel_release() {
     return ::uname(&u) == 0 ? std::string(u.release) : std::string{};
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-// ── xlings.platform:process, what this system answers apart (host/process_posix.cpp has the rest) ──
+// ── luban.platform:process, what this system answers apart (host/process_posix.cpp has the rest) ──
 
-namespace xlings::platform {
+namespace luban::platform {
 
 bool send_message(int sock, std::string_view data, std::span<const int> fds) {
     const auto size = static_cast<std::uint32_t>(data.size());
@@ -192,9 +192,9 @@ std::optional<SharedMemory> create_shared_memory(std::size_t size) {
     return std::nullopt;
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 bool die_with_parent(int) { return true; }
 
@@ -220,17 +220,17 @@ bool short_socket_name(const std::filesystem::path& path, std::string& s, int& d
     return true;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 bool close_ranges_except(const std::vector<int>&) { return false; }
 int open_pidfd(int) { return -1; }
 bool signal_pidfd(int, int) { return false; }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 std::vector<std::string> live_environment() {
     std::vector<std::string> out;
@@ -238,4 +238,4 @@ std::vector<std::string> live_environment() {
     return out;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl

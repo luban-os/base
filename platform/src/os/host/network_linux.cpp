@@ -1,4 +1,4 @@
-// xlings.platform:network on Linux: the proxy network sessions' sockets (the manifest selects this
+// luban.platform:network on Linux: the proxy network sessions' sockets (the manifest selects this
 // unit for Linux; elsewhere host/network_none.cpp answers that they need Linux).
 module;
 
@@ -12,13 +12,13 @@ module;
 #include <sys/socket.h>
 #include <unistd.h>
 
-module xlings.platform;
+module luban.platform;
 
 import :network;
 
 import std;
 
-namespace xlings::platform::network {
+namespace luban::platform::network {
 namespace {
 std::string error_text_() { return std::strerror(errno); }
 bool retry_() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
@@ -123,4 +123,4 @@ std::expected<std::optional<std::size_t>, std::string> send(int fd, std::string_
     return std::unexpected(error_text_());
 }
 bool shutdown_write(int fd) { return ::shutdown(fd, SHUT_WR) == 0; }
-}  // namespace xlings::platform::network
+}  // namespace luban::platform::network

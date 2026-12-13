@@ -1,8 +1,8 @@
-export module xlings.platform:net_notify;
+export module luban.platform:net_notify;
 
 import std;
 
-export namespace xlings::platform::net_notify {
+export namespace luban::platform::net_notify {
 // Linux seccomp notification of outbound requests, including UDP sendto/sendmsg/sendmmsg.
 // This is attempted I/O: CONTINUE cannot observe the syscall's final result.
 struct Selection {
@@ -26,4 +26,4 @@ struct Notice {
 std::optional<Notice> next(int listener);
 // Audit must commit before CONTINUE. False returns EACCES to the blocked call.
 bool complete(int listener, std::uint64_t id, bool allow);
-}  // namespace xlings::platform::net_notify
+}  // namespace luban::platform::net_notify

@@ -1,9 +1,9 @@
-module xlings.platform.target;
+module luban.platform.target;
 
 import std;
 import mcpplibs.os;
 
-namespace xlings::platform {
+namespace luban::platform {
 
 const Target& build() {
     static const Target value{std::string(build_os()), std::string(build_arch())};
@@ -36,8 +36,8 @@ bool is_emulated() { return build().arch != host().arch; }
 
 // ── out-of-line class members ──────────────────────────────────
 
-namespace xlings::platform {
+namespace luban::platform {
 
 std::string Target::str() const { return os + "-" + arch; }
 
-} // namespace xlings::platform
+} // namespace luban::platform

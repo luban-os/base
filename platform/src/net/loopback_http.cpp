@@ -1,8 +1,8 @@
-module xlings.platform.loopback_http;
+module luban.platform.loopback_http;
 import std;
-import xlings.platform;
+import luban.platform;
 
-namespace xlings::platform::loopback_http {
+namespace luban::platform::loopback_http {
 Result download(std::string_view url, const std::filesystem::path& destination,
     std::chrono::seconds timeout, std::function<void(double, double)> progress,
     std::function<bool()> cancelled) {

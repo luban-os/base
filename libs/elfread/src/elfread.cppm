@@ -39,11 +39,11 @@
 // same files and requires them to agree. That inverts the old risk -- the tool
 // used to be something the audit needed installed to work at all, and its
 // absence silently produced an empty scan.
-export module xlings.libs.elfread;
+export module luban.elfread;
 
 import std;
 
-export namespace xlings::elfread {
+export namespace luban::elfread {
 
 // The fields the loader itself would read.
 struct DynamicInfo {
@@ -85,4 +85,4 @@ bool is_elf(const std::filesystem::path& file);
 // wants to report unreadable files can tell them apart.
 std::optional<DynamicInfo> read(const std::filesystem::path& file);
 
-}  // namespace xlings::elfread
+}  // namespace luban::elfread

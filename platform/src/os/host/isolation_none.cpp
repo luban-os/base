@@ -1,12 +1,12 @@
-// xlings.platform:isolation where the Linux kernel's mechanisms are not (macOS, Windows, an image):
+// luban.platform:isolation where the Linux kernel's mechanisms are not (macOS, Windows, an image):
 // the calls say they cannot, and copies stand in for the beneath-moves. The file's owner and the
 // kernel's release are each target's own unit's. The manifest selects this unit for those targets.
-module xlings.platform;
+module luban.platform;
 
 import std;
 import mcpplibs.os;
 
-namespace xlings::platform {
+namespace luban::platform {
 
 namespace fs = std::filesystem;
 
@@ -61,4 +61,4 @@ bool own_by_root(const fs::path&, unsigned) { return false; }
 void power_off() { std::exit(0); }
 bool set_hostname(std::string_view) { return false; }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

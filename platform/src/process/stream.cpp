@@ -1,12 +1,12 @@
-// xlings.platform.stream over mcpplibs.os' start, one implementation for every target (session
+// luban.platform.stream over mcpplibs.os' start, one implementation for every target (session
 // family design S3): the child in a unit of its own and, on a POSIX system that can start one so,
 // without a controlling terminal -- what it would ask a person fails at once instead of waiting.
-module xlings.platform.stream;
+module luban.platform.stream;
 import std;
 import mcpplibs.os;
-import xlings.platform;
+import luban.platform;
 
-namespace xlings::platform::stream {
+namespace luban::platform::stream {
 
 namespace os = mcpplibs::os;
 
@@ -25,9 +25,9 @@ int run(const std::vector<std::string>& argv,
     // console program it starts a console of its own -- a window on a desktop, and streams that never
     // reached this side's pipes (`interface subos_exec`, whose `subos exec` starts the command). There
     // the child shares this program's console, its input the null device, as before the os start.
-    o.no_terminal = !xlings::platform::is_windows;
-    xlings::platform_impl::with_live_environment(o);
-    const auto program = xlings::platform_impl::program_on_path(o, argv.front());
+    o.no_terminal = !luban::platform::is_windows;
+    luban::platform_impl::with_live_environment(o);
+    const auto program = luban::platform_impl::program_on_path(o, argv.front());
     if (!program) return 127;
     o.program = *program;
     auto started = os::process::process::spawn(o);
@@ -96,4 +96,4 @@ int run(const std::vector<std::string>& argv,
     return status->shell_code();
 }
 
-}  // namespace xlings::platform::stream
+}  // namespace luban::platform::stream

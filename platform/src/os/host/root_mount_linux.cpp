@@ -1,4 +1,4 @@
-// xlings.platform root_mount on Linux (the manifest selects this unit).
+// luban.platform root_mount on Linux (the manifest selects this unit).
 module;
 
 #include <cerrno>
@@ -14,11 +14,11 @@ module;
 #include <sys/wait.h>
 #include <unistd.h>
 
-module xlings.platform.root_mount;
+module luban.platform.root_mount;
 
 import std;
 
-namespace xlings::platform::root_mount {
+namespace luban::platform::root_mount {
 namespace {
 // Stable kernel ABIs; the static toolchain does not ship recent UAPI headers.
 struct OpenHow {
@@ -462,4 +462,4 @@ std::expected<void, std::string> update(std::span<const int, 3> target,
         return std::unexpected("root mount update helper did not complete; end the session");
     return {};
 }
-} // namespace xlings::platform::root_mount
+} // namespace luban::platform::root_mount

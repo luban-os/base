@@ -1,4 +1,4 @@
-// xlings.platform:os in an image (`<arch>-openkal`): what the host door will answer (os.cppm), here
+// luban.platform:os in an image (`<arch>-openkal`): what the host door will answer (os.cppm), here
 // from mcpplibs.os alone. An image runs on every system a loader runs upon, so nothing of one
 // system's is called: what openkal does not define (owners, the user database, the administrator
 // identity, the terminal's background) answers "not known", and the caller's portable path
@@ -10,14 +10,14 @@ module;
 #include <time.h>
 #include <unistd.h>
 
-module xlings.platform;
+module luban.platform;
 
 import std;
 import mcpplibs.os;
 
 namespace os = mcpplibs::os;
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 // The C library's own environment, which the image's C library keeps.
 void set_env_variable(const std::string& key, const std::string& value) {
@@ -159,13 +159,13 @@ void FileLock::release() {
     handle_ = -1;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-// ── xlings.platform: what platform.cpp asks of the system, in an image ──
+// ── luban.platform: what platform.cpp asks of the system, in an image ──
 // Programs and files through mcpplibs.os; descriptors of this process's own streams are not
 // openkal's, so a capture or a diversion of them does nothing here.
 
-namespace xlings::platform {
+namespace luban::platform {
 
 bool is_quota_exceeded(std::error_code) { return false; }
 
@@ -208,9 +208,9 @@ std::tm local_time(std::time_t t) {
     return tm;
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 int system_status_code(int raw) { return raw; }
 
@@ -229,30 +229,30 @@ std::error_code replace_file(const std::filesystem::path& from, const std::files
     return ec;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform {
+namespace luban::platform {
 
 std::expected<bool, std::string> read_only_mount(const std::filesystem::path& path) {
     return std::unexpected(path.string() + ": read-only namespace mount proof is not openkal's");
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 bool clone_file(const std::filesystem::path&, const std::filesystem::path&) { return false; }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform {
+namespace luban::platform {
 
 std::optional<FileOwnership> file_ownership(const std::filesystem::path&) { return std::nullopt; }
 std::string kernel_release() { return {}; }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 // The image's C library keeps the environment set_env_variable writes.
 std::vector<std::string> live_environment() {
@@ -261,4 +261,4 @@ std::vector<std::string> live_environment() {
     return out;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl

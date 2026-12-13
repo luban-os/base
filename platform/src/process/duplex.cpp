@@ -1,13 +1,13 @@
-// xlings.platform.duplex over mcpplibs.os' process: the same on every target (design 2026-12-11
+// luban.platform.duplex over mcpplibs.os' process: the same on every target (design 2026-12-11
 // §9.1, X2a). The child is a unit of its own, so it ends with this object together with whatever
 // it started; its standard error is copied to the log by a reader of its own.
-module xlings.platform.duplex;
+module luban.platform.duplex;
 
 import std;
 import mcpplibs.os;
-import xlings.platform;
+import luban.platform;
 
-namespace xlings::platform::duplex {
+namespace luban::platform::duplex {
 
 namespace os = mcpplibs::os;
 
@@ -38,7 +38,7 @@ std::unique_ptr<Child> Child::start(const std::vector<std::string>& argv, const 
     o.out = os::process::stdio::pipe;
     o.err = log.empty() ? os::process::stdio::null : os::process::stdio::pipe;
     o.own_unit = true;
-    xlings::platform_impl::with_live_environment(o);
+    luban::platform_impl::with_live_environment(o);
     auto started = os::process::process::spawn(o);
     if (!started) {
         error = "the child could not be started: " + started.error().message();
@@ -99,4 +99,4 @@ void Child::terminate() {
 Child::Child(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Child::~Child() = default;
 
-}  // namespace xlings::platform::duplex
+}  // namespace luban::platform::duplex

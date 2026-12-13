@@ -1,7 +1,7 @@
-export module xlings.platform:machine_etc;
+export module luban.platform:machine_etc;
 import std;
 
-export namespace xlings::platform::machine_etc {
+export namespace luban::platform::machine_etc {
 
 // All destination components are opened relative to an anchored directory,
 // without following symlinks. POSIX only; unsupported platforms fail closed.

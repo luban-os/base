@@ -1,4 +1,4 @@
-// xlings.platform:os on Windows: what the host door will answer (os.cppm), over Win32 and the C
+// luban.platform:os on Windows: what the host door will answer (os.cppm), over Win32 and the C
 // runtime. The manifest selects this unit for Windows.
 module;
 
@@ -12,12 +12,12 @@ module;
 #include <windows.h>
 #include <winioctl.h>
 
-module xlings.platform;
+module luban.platform;
 
 import std;
-import xlings.runtime.cancellation;
+import luban.runtime.cancellation;
 
-namespace xlings {
+namespace luban {
 
 namespace platform_impl {
 
@@ -349,7 +349,7 @@ bool atomic_swap_paths(const std::filesystem::path& a,
 
 // ── out-of-line class members ──────────────────────────────────
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 namespace {
 // A HANDLE as FileLock keeps it (os.cppm: -1, INVALID_HANDLE_VALUE's value, when none).
@@ -436,11 +436,11 @@ void FileLock::release() {
     handle_ = -1;
 }
 
-} // namespace xlings::platform_impl
+} // namespace luban::platform_impl
 
-// ── xlings.platform: what platform.cpp asks of the system (descriptors, programs, files, time) ──
+// ── luban.platform: what platform.cpp asks of the system (descriptors, programs, files, time) ──
 
-namespace xlings::platform {
+namespace luban::platform {
 
 namespace {
 
@@ -664,9 +664,9 @@ std::optional<ChangeStamp> change_stamp(const std::filesystem::path& path) {
     return std::nullopt;
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 int system_status_code(int raw) { return raw; }
 
@@ -690,36 +690,36 @@ std::FILE* create_new_file(const std::filesystem::path& path, bool& taken) {
 bool flush_to_disk(std::FILE* fp) { return ::_commit(::_fileno(fp)) == 0; }
 
 std::error_code replace_file(const std::filesystem::path& from, const std::filesystem::path& to) {
-    if (const DWORD err = xlings::platform::windows_replace_(from, to); err != ERROR_SUCCESS)
+    if (const DWORD err = luban::platform::windows_replace_(from, to); err != ERROR_SUCCESS)
         return std::error_code(static_cast<int>(err), std::system_category());
     return {};
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform {
+namespace luban::platform {
 
 std::expected<bool, std::string> read_only_mount(const std::filesystem::path& path) {
     return std::unexpected(path.string() + ": read-only namespace mount proof is unavailable on Windows");
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 // No block sharing through a plain call here (ReFS block cloning is an ioctl on open handles).
 bool clone_file(const std::filesystem::path&, const std::filesystem::path&) { return false; }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl
 
-namespace xlings::platform {
+namespace luban::platform {
 
 std::optional<FileOwnership> file_ownership(const std::filesystem::path&) { return std::nullopt; }
 std::string kernel_release() { return {}; }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 std::vector<std::string> live_environment() {
     std::vector<std::string> out;
@@ -735,4 +735,4 @@ std::vector<std::string> live_environment() {
     return out;
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl

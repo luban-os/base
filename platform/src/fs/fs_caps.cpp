@@ -1,12 +1,12 @@
-module xlings.platform;
+module luban.platform;
 import :fs_caps;
 import std;
 
-namespace xlings::platform {
+namespace luban::platform {
 
 namespace {
 namespace fs = std::filesystem;
-namespace native = xlings::platform_impl;
+namespace native = luban::platform_impl;
 }  // namespace
 
 FsCaps probe_fs_caps(const fs::path& dir) {
@@ -201,4 +201,4 @@ std::expected<void, std::string> publish_no_replace(const fs::path& from, const 
     return {};
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

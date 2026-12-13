@@ -1,11 +1,11 @@
 module;
 #include <windows.h>
-module xlings.platform;
+module luban.platform;
 import :fs_caps;
 import std;
 
 // Windows's side of fs_caps (fs/fs_caps.cppm).
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 // MoveFileExW without MOVEFILE_REPLACE_EXISTING refuses an existing name on
 // every Windows filesystem (NTFS, ReFS, FAT, SMB).
@@ -51,4 +51,4 @@ std::vector<std::filesystem::path> runtime_dirs() {
     return {std::filesystem::temp_directory_path(ec) / "xlings"};
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl

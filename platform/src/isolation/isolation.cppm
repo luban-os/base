@@ -8,11 +8,11 @@
 // implementation rather than taken from <linux/*.h>: the static musl
 // toolchains' kernel headers can predate them, and the numbers are the
 // kernel's stable interface.
-export module xlings.platform:isolation;
+export module luban.platform:isolation;
 
 import std;
 
-export namespace xlings::platform {
+export namespace luban::platform {
 
 // ── namespaces ───────────────────────────────────────────────────────
 
@@ -132,4 +132,4 @@ bool own_by_root(const std::filesystem::path& path, unsigned mode);
 [[noreturn]] void power_off();
 bool set_hostname(std::string_view name);
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

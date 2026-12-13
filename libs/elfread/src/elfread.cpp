@@ -1,10 +1,10 @@
 // The two loader fields, read in this process instead of by forking patchelf.
 // See elfread.cppm for why this exists and what it must stay equivalent to.
-module xlings.libs.elfread;
+module luban.elfread;
 
 import std;
 
-namespace xlings::elfread {
+namespace luban::elfread {
 
 namespace {
 
@@ -297,4 +297,4 @@ std::optional<DynamicInfo> read(const std::filesystem::path& file) {
     return info;
 }
 
-}  // namespace xlings::elfread
+}  // namespace luban::elfread

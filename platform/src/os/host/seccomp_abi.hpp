@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace xlings::platform::seccomp_abi {
+namespace luban::platform::seccomp_abi {
 // Stable notification ABI, including SDKs whose Linux headers predate it.
 struct Data { std::int32_t nr; std::uint32_t arch; std::uint64_t ip; std::uint64_t args[6]; };
 struct Request { std::uint64_t id; std::uint32_t pid; std::uint32_t flags; Data data; };

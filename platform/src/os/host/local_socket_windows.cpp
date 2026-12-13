@@ -1,17 +1,17 @@
-// xlings.platform:local_socket on Windows, over Winsock (the manifest selects this unit; ws2_32 is its ldflags').
+// luban.platform:local_socket on Windows, over Winsock (the manifest selects this unit; ws2_32 is its ldflags').
 module;
 
 #include <winsock2.h>
 #include <afunix.h>
 #include <windows.h>
 
-module xlings.platform;
+module luban.platform;
 
 import :local_socket;
 
 import std;
 
-namespace xlings::platform {
+namespace luban::platform {
 
 namespace {
 
@@ -215,4 +215,4 @@ std::vector<std::size_t> wait_readable(std::span<const std::intptr_t> handles, s
     return ready;
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

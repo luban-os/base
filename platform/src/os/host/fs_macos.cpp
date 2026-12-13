@@ -5,12 +5,12 @@ module;
 #include <sys/param.h>
 #include <sys/stat.h>
 #include <unistd.h>
-module xlings.platform;
+module luban.platform;
 import :fs_caps;
 import std;
 
 // macOS's side of fs_caps (fs/fs_caps.cppm).
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 
 int rename_no_replace_native(const std::filesystem::path& from, const std::filesystem::path& to) {
     return ::renamex_np(from.c_str(), to.c_str(), RENAME_EXCL) == 0 ? 0 : errno;
@@ -34,7 +34,7 @@ std::string filesystem_type(const std::filesystem::path& dir) {
 
 bool remote(const std::filesystem::path& dir, std::string_view type) {
     struct statfs st {};
-    return xlings::platform::remote_type(type) || (::statfs(dir.c_str(), &st) == 0 && (st.f_flags & MNT_LOCAL) == 0);
+    return luban::platform::remote_type(type) || (::statfs(dir.c_str(), &st) == 0 && (st.f_flags & MNT_LOCAL) == 0);
 }
 
 bool owner_only_dir(const std::filesystem::path& dir) {
@@ -48,4 +48,4 @@ std::vector<std::filesystem::path> runtime_dirs() {
     return {std::filesystem::temp_directory_path(ec) / std::format("xlings-{}", ::getuid())};
 }
 
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl

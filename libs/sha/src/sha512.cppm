@@ -1,4 +1,4 @@
-// xlings.libs.sha512 -- in-process SHA-512 (FIPS 180-4) and the SHA-512
+// luban.sha.sha512 -- in-process SHA-512 (FIPS 180-4) and the SHA-512
 // password hash ("$6$", Ulrich Drepper's SHA-crypt specification) that
 // /etc/shadow, login, su and sudo read on every libc a Luban system has.
 //
@@ -6,11 +6,11 @@
 // never handed to an external program (an argv is readable by any process,
 // and the tool would be a host dependency besides).
 
-export module xlings.libs.sha512;
+export module luban.sha.sha512;
 
 import std;
 
-export namespace xlings::sha512 {
+export namespace luban::sha512 {
 
 class Hasher {
 public:
@@ -37,4 +37,4 @@ std::string crypt(std::string_view password, std::string_view salt, unsigned rou
 // 16 salt characters from the system's randomness, in crypt's alphabet.
 std::string random_salt();
 
-}  // namespace xlings::sha512
+}  // namespace luban::sha512

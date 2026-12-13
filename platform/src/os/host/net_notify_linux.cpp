@@ -1,4 +1,4 @@
-// xlings.platform net_notify on Linux (the manifest selects this unit).
+// luban.platform net_notify on Linux (the manifest selects this unit).
 module;
 
 #include <arpa/inet.h>
@@ -16,14 +16,14 @@ module;
 #include <sys/uio.h>
 #include <unistd.h>
 
-module xlings.platform;
+module luban.platform;
 
 import :net_notify;
 
 import std;
 import mcpplibs.os;
 
-namespace xlings::platform::net_notify {
+namespace luban::platform::net_notify {
 namespace {
 bool remote_(int pid, std::uint64_t address, void* result, std::size_t size) {
     iovec local{result, size}, distant{reinterpret_cast<void*>(address), size};
@@ -149,4 +149,4 @@ bool complete(int listenerFd, std::uint64_t id, bool allow) {
     response.flags = allow ? seccomp_abi::kContinue : 0;
     return ::ioctl(listenerFd, seccomp_abi::kSend, &response) == 0;
 }
-}  // namespace xlings::platform::net_notify
+}  // namespace luban::platform::net_notify

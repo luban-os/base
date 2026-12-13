@@ -1,4 +1,4 @@
-export module xlings.platform:local_socket;
+export module luban.platform:local_socket;
 
 import std;
 
@@ -8,7 +8,7 @@ import std;
 // connects: the socket is made owner-only (umask 077; on Windows it is in the
 // user's own directory and takes its permissions). Every socket is
 // non-inheritable and released by its owning object.
-export namespace xlings::platform {
+export namespace luban::platform {
 
 class LocalStream {
 private:
@@ -68,4 +68,4 @@ std::vector<std::size_t> wait_readable(std::span<const std::intptr_t> handles, s
 // The longest path a local socket can be bound at (sockaddr_un's sun_path).
 std::size_t local_socket_path_max();
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

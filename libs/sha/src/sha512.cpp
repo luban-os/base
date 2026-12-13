@@ -1,8 +1,8 @@
-module xlings.libs.sha512;
+module luban.sha.sha512;
 
 import std;
 
-namespace xlings::sha512 {
+namespace luban::sha512 {
 
 namespace {
 
@@ -185,4 +185,4 @@ std::string random_salt() {
     return out;
 }
 
-}  // namespace xlings::sha512
+}  // namespace luban::sha512

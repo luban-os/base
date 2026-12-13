@@ -1,6 +1,6 @@
-export module xlings.platform:fs_caps;
+export module luban.platform:fs_caps;
 import std;
-export namespace xlings::platform {
+export namespace luban::platform {
 
 // What a filesystem does, measured where it is, not assumed from the platform
 // (design 2026-10-15-filesystem-capabilities). A home lands on whatever the
@@ -85,11 +85,11 @@ private:
     std::optional<FsCaps> previous_;
 };
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
 
 // What each system provides for the above (os/fs_linux.cpp, os/fs_macos.cpp,
 // os/fs_windows.cpp, one per system): the generic code has no platform branch.
-namespace xlings::platform_impl {
+namespace luban::platform_impl {
 int rename_no_replace_native(const std::filesystem::path& from, const std::filesystem::path& to);  // 0, or the error
 int exchange_native(const std::filesystem::path& a, const std::filesystem::path& b);               // 0, or the error
 bool unsupported(int error);    // the error says the filesystem lacks the operation
@@ -99,4 +99,4 @@ bool remote(const std::filesystem::path& dir, std::string_view type);
 // `dir` is a directory, not a link, this user's and only this user's.
 bool owner_only_dir(const std::filesystem::path& dir);
 std::vector<std::filesystem::path> runtime_dirs();   // this user's runtime directories, in order
-}  // namespace xlings::platform_impl
+}  // namespace luban::platform_impl

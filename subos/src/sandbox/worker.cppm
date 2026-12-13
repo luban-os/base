@@ -1,11 +1,11 @@
 // The hook worker: a program started confined (luban.subos.confine, session family design C1, S2b), spoken
 // to over two pipes its starter hands it as handles -- a request, then its answer, each framed by its
 // length. No descriptor is given to it by its number.
-export module xlings.platform.worker;
+export module luban.platform.worker;
 import std;
 import mcpplibs.os;
-import xlings.platform;
-export namespace xlings::platform::worker {
+import luban.platform;
+export namespace luban::platform::worker {
 
 // The worker's command-line word that asks it to put up the exec and network trace (Linux).
 inline constexpr std::string_view kTraceFlag = "--trace";
@@ -17,13 +17,13 @@ struct Network {
     // accepts to this side over a bridge (Linux), which relays it.
     bool proxy{false};
     std::function<bool(int)> accept_client;
-    std::function<std::vector<xlings::platform::PollFd>()> relay_fds;
+    std::function<std::vector<luban::platform::PollFd>()> relay_fds;
     std::function<void()> relay_tick;
 };
 struct Trace {
     bool enabled{false};
     std::function<bool(int, std::string_view)> audit;
-    std::function<bool(const xlings::platform::net_notify::Notice&)> net_audit;
+    std::function<bool(const luban::platform::net_notify::Notice&)> net_audit;
 };
 
 // The worker's side of the exchange, once its starter let it go on: the pipe requests come on and
@@ -74,4 +74,4 @@ class Process {
     // Whether the worker has ended (nothing of its unit runs).
     bool ended();
 };
-} // namespace xlings::platform::worker
+} // namespace luban::platform::worker

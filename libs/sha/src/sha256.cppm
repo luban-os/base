@@ -1,4 +1,4 @@
-// xlings.libs.sha256 — in-process SHA-256 (FIPS 180-4).
+// luban.sha.sha256 — in-process SHA-256 (FIPS 180-4).
 //
 // Exists because the downloader used to shell out to `sha256sum`, which
 // is a GNU coreutils tool: absent on stock macOS (which only ships
@@ -7,11 +7,11 @@
 // fresh-install lane caught this on the macos-14 runner image).
 // Hashing in-process removes the host-tool dependency on every platform.
 
-export module xlings.libs.sha256;
+export module luban.sha.sha256;
 
 import std;
 
-export namespace xlings::sha256 {
+export namespace luban::sha256 {
 
 // Streaming SHA-256 context.
 class Hasher {
@@ -43,4 +43,4 @@ std::string hex(std::string_view data);
 // Hex digest of a file's contents (streaming; empty optional on I/O error).
 std::optional<std::string> hex_file(const std::filesystem::path& path);
 
-} // namespace xlings::sha256
+} // namespace luban::sha256

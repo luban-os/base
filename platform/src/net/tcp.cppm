@@ -1,11 +1,11 @@
-export module xlings.platform:tcp;
+export module luban.platform:tcp;
 
 import std;
 
 // The bounded loopback TCP boundary, used by development fixtures. There is
 // deliberately no arbitrary host/address API: this cannot access an external
 // network. Every socket is noninheritable and released by its owning object.
-export namespace xlings::platform {
+export namespace luban::platform {
 
 class TcpStream {
 private:
@@ -55,4 +55,4 @@ public:
     void close() noexcept;
 };
 
-}  // namespace xlings::platform
+}  // namespace luban::platform

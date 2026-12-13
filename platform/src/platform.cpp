@@ -1,9 +1,9 @@
-module xlings.platform;
+module luban.platform;
 
 import std;
 import mcpplibs.os;
 
-namespace xlings {
+namespace luban {
 
 namespace platform {
 

@@ -1,4 +1,4 @@
-// xlings.platform:process on Linux and macOS (the manifest selects this unit); what the two answer
+// luban.platform:process on Linux and macOS (the manifest selects this unit); what the two answer
 // apart is in host/linux.cpp and host/macos.cpp.
 module;
 
@@ -22,12 +22,12 @@ module;
 #include <termios.h>
 #include <unistd.h>
 
-module xlings.platform;
+module luban.platform;
 
 import std;
 import mcpplibs.os;
 
-namespace xlings::platform {
+namespace luban::platform {
 
 namespace sig {
 extern const int interrupt = SIGINT, quit = SIGQUIT, terminate = SIGTERM, hangup = SIGHUP,
@@ -92,7 +92,7 @@ bool make_addr(const std::filesystem::path& path, UnixAddr& a) {
     a.addr.sun_family = AF_UNIX;
     auto s = path.string();
     if (s.size() >= sizeof(a.addr.sun_path)) {
-        if (!xlings::platform_impl::short_socket_name(path, s, a.dirfd)) return false;
+        if (!luban::platform_impl::short_socket_name(path, s, a.dirfd)) return false;
         if (s.size() >= sizeof(a.addr.sun_path)) return false;
     }
     std::memcpy(a.addr.sun_path, s.c_str(), s.size() + 1);
@@ -566,4 +566,4 @@ void release_shared_memory(SharedMemory& m) {
     m = SharedMemory{};
 }
 
-}  // namespace xlings::platform
+}  // namespace luban::platform
