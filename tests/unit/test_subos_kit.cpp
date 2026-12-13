@@ -35,7 +35,9 @@ UTest SubosKit__AnEnvironmentIsHeldToItsIntent{"SubosKit.AnEnvironmentIsHeldToIt
     luban::subos::caps::Caps caps{.platform = "linux"};
     caps.bwrap = luban::subos::caps::Backend{.name = "bwrap", .bin = "/usr/bin/bwrap", .source = "fixture", .usable = true};
     const kit::Environment environment{.name = "project", .state = project / ".xlings" / "isolation",
-                                       .intent = {.network = false, .write = {project}, .read = {sdk}}};
+                                       .intent = {.network = false, .write = {project}, .read = {sdk},
+                                                  .keep = {project / ".xlings"}}};
+    fs::create_directories(project / ".xlings");
     auto prepared = kit::prepare(environment, view, caps, {"make", "all"}, project.generic_string(),
                                  {{"PATH", "/usr/bin"}, {"PROJECT_VAR", "1"}});
     expect(fatal(static_cast<bool>(prepared))) << (prepared ? std::string() : prepared.error().missing.front().reason);
@@ -44,6 +46,7 @@ UTest SubosKit__AnEnvironmentIsHeldToItsIntent{"SubosKit.AnEnvironmentIsHeldToIt
     expect(has_(s, sp::MountKind::RoBind, home.dir(), home.dir())) << "the home, read-only";
     expect(has_(s, sp::MountKind::Bind, project, project)) << "what it writes";
     expect(has_(s, sp::MountKind::RoBind, sdk, sdk)) << "what it reads";
+    expect(has_(s, sp::MountKind::RoBind, project / ".xlings", project / ".xlings")) << "its state, kept";
     expect(has_(s, sp::MountKind::Bind, environment.state / "home", "/home")) << "a home of its own";
     expect(static_cast<bool>(s.unshare_net)) << "no network declared";
     expect(eq(s.cwd.generic_string(), project.generic_string()));

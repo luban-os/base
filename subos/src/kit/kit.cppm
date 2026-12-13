@@ -34,6 +34,9 @@ struct Intent {
     bool network { true };
     std::vector<fs::path> write;
     std::vector<fs::path> read;
+    // Read-only even beneath a written path: the scope's own state (what its install took), which
+    // its programs never change.
+    std::vector<fs::path> keep;
 };
 
 struct Environment {

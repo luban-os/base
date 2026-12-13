@@ -74,6 +74,8 @@ std::expected<Prepared, spec::Refusal> prepare(const Environment& environment, c
         p.mounts.push_back({.src = path.generic_string(), .dst = {}, .rw = true, .mode_given = true});
     for (const auto& path : environment.intent.read)
         p.mounts.push_back({.src = path.generic_string(), .dst = {}, .rw = false, .mode_given = true});
+    for (const auto& path : environment.intent.keep)
+        if (fs::exists(path, ec)) p.mounts.push_back({.src = path.generic_string(), .dst = {}, .rw = false, .mode_given = true});
 
     spec::Request request{.instance = environment.name,
                           .instance_dir = environment.state,
