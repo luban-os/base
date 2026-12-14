@@ -9,8 +9,8 @@ import luban.subos.spec;
 // The light environment's kit (design 2026-12-11 §5.8): a policy, the home, the host's capabilities
 // and a call in; the sandbox's specification and the command that starts it out, compiled by the one
 // backend table a recipe's hook and a session compile through too. An environment's run makes the policy
-// and the call from its declared intent (`[isolation]`: the directories it writes, the directories
-// it reads, whether it has the network) and starts the program confined, or says why nothing here
+// and the call from its declared intent (`[policy]`: its mounts, its network, the preset it extends,
+// its grants) and starts the program confined, or says why nothing here
 // can; it never starts it unconfined.
 export namespace luban::subos::kit {
 
@@ -29,14 +29,24 @@ std::expected<Prepared, spec::Refusal> prepare(const policy::Policy& policy, con
                                                const caps::Caps& caps, const spec::Request& request,
                                                const std::string& self = {});
 
-// What an environment declares (`[isolation]`): its paths absolute.
+// What an environment declares (`[policy]`): the network, the mounts (a write is `rw`, a read `ro`),
+// the preset it extends and the grants it asks for at every start (within the preset's
+// `grants_allowed`), and whether a grant the host cannot give refuses the start.
 struct Intent {
-    bool network { true };
-    std::vector<fs::path> write;
-    std::vector<fs::path> read;
+    policy::Net net { policy::Net::Host };
+    std::string proxy;                           // net = proxy
+    std::vector<policy::Mount> mounts;           // in the declaration's order
     // Read-only even beneath a written path: the scope's own state (what its install took), which
     // its programs never change.
     std::vector<fs::path> keep;
+    policy::Preset preset { policy::Preset::Dev };
+    std::set<std::string, std::less<>> grants;
+    bool no_degrade { false };
+    // The host door's answer for `gpu`, put here by the caller only when it is granted (the kit
+    // asks nothing of the host): the nodes and the views beside them, or why none is given.
+    std::vector<std::string> gpu_nodes;
+    std::vector<std::string> gpu_views;
+    std::string gpu_absent;
 };
 
 struct Environment {

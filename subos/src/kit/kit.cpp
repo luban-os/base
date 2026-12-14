@@ -42,7 +42,7 @@ std::expected<Prepared, spec::Refusal> prepare(const Environment& environment, c
     if (caps.platform != "linux")
         return refuse("backend", std::format("a declared isolation needs a kernel boundary, and {} has none here",
                                              caps.platform),
-                      "take [isolation] out of the declaration on this system, or run it on Linux");
+                      "take [policy] out of the declaration on this system, or run it on Linux");
     if (!caps.bwrap)
         return refuse("backend", "a declared isolation needs bwrap, and this host has none", "xlings install bwrap");
     if (!caps.bwrap->usable)
@@ -69,17 +69,20 @@ std::expected<Prepared, spec::Refusal> prepare(const Environment& environment, c
                                            (environment.state / "etc").string()),
                       "make it writable, or run `xlings install` in the scope again");
 
-    auto p = policy::preset(policy::Preset::Dev);
-    p.net = environment.intent.network ? policy::Net::Host : policy::Net::None;
+    const auto& intent = environment.intent;
+    auto p = policy::preset(intent.preset);
+    for (const auto& grant : intent.grants)
+        if (!p.grants_allowed.contains(grant))
+            return refuse("grant", std::format("{} is not a grant the {} preset allows", grant, policy::to_string(intent.preset)),
+                          "xlings subos info");
+    p.net = intent.net;
+    p.proxy = intent.proxy;
     p.env_inherit = true;
-    p.grants.clear();
-    p.grants_allowed.clear();
+    p.grants = intent.grants;
+    p.no_degrade = intent.no_degrade;
     for (const auto* dimension : {"fs", "pid", "net"}) p.needs[dimension] = policy::Need::Must;
-    for (const auto& path : environment.intent.write)
-        p.mounts.push_back({.src = path.generic_string(), .dst = {}, .rw = true, .mode_given = true});
-    for (const auto& path : environment.intent.read)
-        p.mounts.push_back({.src = path.generic_string(), .dst = {}, .rw = false, .mode_given = true});
-    for (const auto& path : environment.intent.keep)
+    p.mounts = intent.mounts;
+    for (const auto& path : intent.keep)
         if (fs::exists(path, ec)) p.mounts.push_back({.src = path.generic_string(), .dst = {}, .rw = false, .mode_given = true});
 
     spec::Request request{.instance = environment.name,
@@ -90,6 +93,10 @@ std::expected<Prepared, spec::Refusal> prepare(const Environment& environment, c
                           .cwd = std::move(cwd),
                           .environment = true};
     request.preferred = spec::Backend::Bwrap;
+    request.grants = intent.grants;
+    request.gpu_nodes = intent.gpu_nodes;
+    request.gpu_views = intent.gpu_views;
+    request.gpu_absent = intent.gpu_absent;
     return prepare(p, home, caps, request);
 }
 

@@ -6,6 +6,7 @@ import luban.subos.home_view;
 import luban.subos.caps;
 import luban.subos.spec;
 import luban.subos.kit;
+import luban.subos.policy;
 
 import mcpplibs.mtest;
 
@@ -35,7 +36,9 @@ UTest SubosKit__AnEnvironmentIsHeldToItsIntent{"SubosKit.AnEnvironmentIsHeldToIt
     luban::subos::caps::Caps caps{.platform = "linux"};
     caps.bwrap = luban::subos::caps::Backend{.name = "bwrap", .bin = "/usr/bin/bwrap", .source = "fixture", .usable = true};
     const kit::Environment environment{.name = "project", .state = project / ".xlings" / "isolation",
-                                       .intent = {.network = false, .write = {project}, .read = {sdk},
+                                       .intent = {.net = luban::subos::policy::Net::None,
+                                                  .mounts = {{.src = project.generic_string(), .rw = true, .mode_given = true},
+                                                             {.src = sdk.generic_string(), .rw = false, .mode_given = true}},
                                                   .keep = {project / ".xlings"}}};
     fs::create_directories(project / ".xlings");
     auto prepared = kit::prepare(environment, view, caps, {"make", "all"}, project.generic_string(),
@@ -81,4 +84,26 @@ UTest SubosKit__AnEnvironmentNothingHereCanHoldIsRefused{"SubosKit.AnEnvironment
     auto redirect = kit::prepare(environment, view, mac, {"true"}, {}, {});
     expect(fatal(!static_cast<bool>(redirect)));
     expect(ne(redirect.error().missing.front().reason.find("kernel boundary"), std::string::npos));
+}};
+
+UTest SubosKit__AGrantIsHeldToThePresetsLimit{"SubosKit.AGrantIsHeldToThePresetsLimit", tag{"area:subos"}, clause{"KIT-ENVIRONMENT"}, only{mcpplibs::mtest::platform::linux}, [] {
+    auto home = tk::Home::isolated("kit-grants");
+    const luban::subos::HomeView view{.home = home.dir()};
+    luban::subos::caps::Caps caps{.platform = "linux"};
+    caps.bwrap = luban::subos::caps::Backend{.name = "bwrap", .bin = "/usr/bin/bwrap", .source = "fixture", .usable = true};
+    using luban::subos::policy::Preset;
+    // A grant within the preset's limit opens exactly its capability: the host's GPU nodes, as the door gave them.
+    kit::Environment environment{.name = "gpu", .state = home.root() / "state",
+                                 .intent = {.preset = Preset::Dev, .grants = {"gpu"},
+                                            .gpu_nodes = {"/dev/dri/renderD128"}}};
+    auto prepared = kit::prepare(environment, view, caps, {"true"}, {}, {});
+    expect(fatal(static_cast<bool>(prepared))) << (prepared ? std::string() : prepared.error().missing.front().reason);
+    expect(has_(prepared->spec, sp::MountKind::DevBind, "/dev/dri/renderD128", "/dev/dri/renderD128")) << "the granted node";
+    // The locked preset allows no grant: the start is refused, naming the grant and the way to look.
+    environment.intent.preset = Preset::Locked;
+    auto refused = kit::prepare(environment, view, caps, {"true"}, {}, {});
+    expect(fatal(!static_cast<bool>(refused)));
+    expect(eq(refused.error().missing.front().dimension, "grant"));
+    expect(ne(refused.error().missing.front().reason.find("gpu"), std::string::npos));
+    expect(eq(refused.error().missing.front().fix, "xlings subos info"));
 }};
