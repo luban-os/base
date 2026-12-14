@@ -444,3 +444,15 @@ OKELF-OK-IMAGE
 OKELF-CHECKED
 # many files are edited at once and each has its own result
 OKELF-MANY
+
+# a root is presented in process by the program that changed its content: /usr's generation committed
+# from the content table, the tree laid out, /etc and the library cache made; no program of another
+# product is started for it
+PRESENT-IN-PROCESS
+
+# an instance has one writer at a time across the programs that change it; one that finds it taken is
+# told who holds it
+INSTANCE-LOCK
+
+# a presentation that fails leaves the root at the generation it had
+ROOT-PRESENT-FAIL
