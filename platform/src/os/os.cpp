@@ -179,7 +179,7 @@ int run_shell_unattended(const std::string& command, std::optional<std::chrono::
     std::cout.flush();
     std::cerr.flush();
     os::process::spawn_options o;
-    if constexpr (is_windows) {
+    if (on_windows()) {
         auto root = os::env::get("SystemRoot");
         if (!root || root->empty()) {
             say_not_started_("cmd.exe", "SystemRoot is not set: the system's cmd.exe is not known");
@@ -287,7 +287,7 @@ int run_shell_command(std::string_view command, bool interactive) {
         os::process::spawn_options o;
         o.argv0 = shell;
         o.args.assign(argv.begin() + 1, argv.end());
-        if constexpr (is_windows) {
+        if (on_windows()) {
             if (shell.find("cmd") != std::string::npos && !interactive) {
                 o.one_string = true;
                 o.args = {"/d /s /c \"" + std::string(command) + "\""};

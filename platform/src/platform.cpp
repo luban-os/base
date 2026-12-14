@@ -34,7 +34,7 @@ std::string gRundir = [] {
 
 
 std::string_view list_default(std::string_view var) {
-    if constexpr (is_windows) return {};
+    if (on_windows()) return {};
     if (var == "XDG_DATA_DIRS") return "/usr/local/share:/usr/share";
     if (var == "XDG_CONFIG_DIRS") return "/etc/xdg";
     return {};
@@ -154,7 +154,7 @@ std::vector<std::string> shell_command_argv(
         std::string_view shell, std::string_view command, bool interactive) {
         std::vector<std::string> argv{std::string(shell)};
         if (interactive) {
-            if constexpr (!is_windows) argv.push_back("-i");
+            if (!on_windows()) argv.push_back("-i");
         } else if (shell.find("powershell") != std::string_view::npos
                    || shell.find("pwsh") != std::string_view::npos) {
             argv.insert(argv.end(), {"-NoLogo", "-NonInteractive", "-Command",
@@ -172,9 +172,10 @@ std::vector<std::string> shell_candidates() {
             configured && *configured) {
             return {std::string(configured)};
         }
-        if constexpr (is_windows) {
+        // The system this program runs on now (an image's is the system that loaded it).
+        if (on_windows()) {
             return {"pwsh.exe", "powershell.exe", "cmd.exe"};
-        } else if constexpr (is_macos) {
+        } else if (on_macos()) {
             const auto* shell = std::getenv("SHELL");
             return {shell && *shell ? std::string(shell) : std::string("/bin/zsh"),
                     "/bin/zsh", "/bin/sh"};
@@ -252,7 +253,7 @@ int run_shell(std::string_view command, bool interactive) {
 }
 
 [[nodiscard]] std::string shell_quote(const std::string& arg) {
-    if constexpr (is_windows) {
+    if (on_windows()) {
         if (!arg.empty() && arg.find_first_of(" \t\n\"") == std::string::npos)
             return arg;
         // MSVC CRT argv quoting: wrap in double quotes, escape \ before " and trailing \.
