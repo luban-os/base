@@ -19,8 +19,25 @@ namespace os = mcpplibs::os;
 
 namespace luban::platform_impl {
 
-// The C library's own environment, which the image's C library keeps.
+// The C library's own environment, which the image's C library keeps. Windows' names have no
+// case; replacing one keeps its single entry there, as the native host does.
 void set_env_variable(const std::string& key, const std::string& value) {
+    if (os::host() == os::platform::windows) {
+        const auto upper = [](char c) {
+            return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+        };
+        std::string existing;
+        for (char** e = environ; e && *e; ++e) {
+            const std::string_view entry(*e);
+            const auto eq = entry.find('=');
+            if (eq == std::string_view::npos || eq != key.size()) continue;
+            bool same = true;
+            for (std::size_t i = 0; i < eq; ++i)
+                if (upper(entry[i]) != upper(key[i])) { same = false; break; }
+            if (same) { existing = std::string(entry.substr(0, eq)); break; }
+        }
+        if (!existing.empty() && existing != key) ::unsetenv(existing.c_str());
+    }
     ::setenv(key.c_str(), value.c_str(), 1);
 }
 
