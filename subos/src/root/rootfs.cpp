@@ -474,7 +474,9 @@ Plan plan(const Inputs& in) {
     // launcher was empty and it had no cursor theme.
     std::function<void(const fs::path&, const std::string&, const std::string&)> claim_share;
     claim_share = [&](const fs::path& dir, const std::string& under, const std::string& from) {
-        for (auto& e : sorted_entries(dir)) {
+        // The sysroot's hidden entries are a writer's staging, not the system's (as in its usr and lib).
+        const auto entries = from == "sysroot" ? visible_entries(dir) : sorted_entries(dir);
+        for (auto& e : entries) {
             const auto name = e.path().filename().string();
             const auto rel = under.empty() ? name : under + "/" + name;
             std::error_code ec;

@@ -587,14 +587,22 @@ UTest SubosRootfs__AHiddenStagingEntryInTheSysrootIsNotPartOfTheSystem{"SubosRoo
     tk::write_file(sysroot / "lib" / "dri" / "swrast_dri.so", "elf");
     fs::create_directories(sysroot / ".xlings-hidden");
     tk::write_file(sysroot / ".xlings-hidden" / "part", "p");
+    const auto shared = t.dir / "subos" / "share";
+    fs::create_directories(shared / "icons" / "hicolor");
+    tk::write_file(shared / "icons" / "hicolor" / "index.theme", "theme");
+    fs::create_directories(shared / ".xlings-materialize-fedcba9876543210" / "part");
+    tk::write_file(shared / ".xlings-materialize-fedcba9876543210" / "part" / "file", "elf");
     rf::Inputs in;
     in.sysroot_usr = sysroot;
     in.sysroot_lib = sysroot / "lib";
+    in.sysroot_share = shared;
     const auto p = rf::plan(in);
     expect(eq(target_of(p, "usr/lib/libc.so.6"), sysroot / "lib" / "libc.so.6"));
     expect(eq(target_of(p, "usr/lib/dri"), sysroot / "lib" / "dri"));
+    expect(eq(target_of(p, "usr/share/icons/hicolor/index.theme"), shared / "icons" / "hicolor" / "index.theme"));
     expect(eq(find(p, "usr/lib/.xlings-materialize-0123456789abcdef"), nullptr)) << "a hidden entry in lib is not mounted";
     expect(eq(find(p, "usr/.xlings-hidden"), nullptr)) << "a hidden entry in usr is not mounted";
+    expect(eq(find(p, "usr/share/.xlings-materialize-fedcba9876543210"), nullptr)) << "a hidden entry in share is not mounted";
 }};
 
 UTest SubosRootfs__ALinkNeverHasALinkAboveOrBelowIt{"SubosRootfs.ALinkNeverHasALinkAboveOrBelowIt", tag{"area:subos"}, clause{"LUBAN-SHARE-PROJECTION"}, [] {
