@@ -10,3 +10,4 @@ kind = "lib"
 
 [dependencies]
 mcpplibs.tinyhttps = "0.2.9"
+mcpplibs.os = "0.4.14"   # an image remembers which system loaded it (probe_latency)
