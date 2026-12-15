@@ -429,7 +429,7 @@ namespace fs = std::filesystem;
 namespace {
 
 // observe depends on nothing of xlings, luban.platform included: the platform is mcpplibs.os'.
-constexpr bool kLinux = mcpplibs::os::is_linux;
+const bool kLinux = mcpplibs::os::host() == mcpplibs::os::platform::linux;
 
 struct Identity {
     std::string version;
@@ -445,7 +445,7 @@ Identity& identity() {
 // a shell script or a person looks identical in argv; the parent's name is
 // the cheapest fact that tells them apart.
 std::string parent_name() {
-    if constexpr (!kLinux) return {};
+    if (!kLinux) return {};
     // Streamed, not read by size: every /proc file reports a size of 0.
     const auto slurp = [](const char* path) {
         std::ifstream in(path);

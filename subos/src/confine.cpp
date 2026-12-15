@@ -36,7 +36,7 @@ Started::~Started() {
 
 std::expected<Started, std::string> start(Start s) {
     if (s.argv.empty() || s.argv.front().empty()) return std::unexpected("nothing to start");
-    if (s.nat && !os::is_linux) return std::unexpected("a namespace's network is joined on Linux only");
+    if (s.nat && os::host() != os::platform::linux) return std::unexpected("a namespace's network is joined on Linux only");
     auto program = program_of(s.argv.front(), s.env);
     if (!program) return std::unexpected(std::format("{} is not found", s.argv.front()));
     auto ends = os::channel::endpoint::pair();

@@ -112,7 +112,7 @@ std::pair<int, std::string> run_command_capture(const std::string& cmd) {
     }
 
 [[nodiscard]] std::string host_glibc_version() {
-        if constexpr (!is_linux) return {};
+        if (!on_linux()) return {};
         auto [rc, out] = run_command_capture(
             "/usr/bin/getconf GNU_LIBC_VERSION 2>/dev/null");
         if (rc != 0) return {};
@@ -207,7 +207,7 @@ std::string resolve_shell() { return shell_candidates().front(); }
 
 
 int run_shell(std::string_view command, bool interactive) {
-        if constexpr (!is_windows) {
+        if (!on_windows()) {
             if (interactive) return exec_replace_interactive_shell();
         }
         return run_shell_command(command, interactive);
@@ -311,7 +311,7 @@ std::filesystem::path read_symlink(const std::filesystem::path& path, std::error
     namespace fs = std::filesystem;
     for (int attempt = 0; attempt < 64; ++attempt) {
         auto target = fs::read_symlink(path, error);
-        if (!error || !is_macos || error != std::errc::invalid_argument) return target;
+        if (!error || !on_macos() || error != std::errc::invalid_argument) return target;
         std::this_thread::yield();
     }
     return {};
