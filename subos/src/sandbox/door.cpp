@@ -61,7 +61,9 @@ hd::Client& client() {
                 return hd::Client{hd::unreachable("no host door program was given to this image")};
             std::vector<std::pair<std::string, std::string>> env;
             for (auto& [k, v] : luban::platform::environment()) env.emplace_back(k, v);
-            return hd::Client{hd::start(door, {}, std::move(env))};
+            // The entry's door role is started as `__door` (design 2026-12-14 E8): the native
+            // entry is also the shim dispatcher, so the door invocation names itself.
+            return hd::Client{hd::start(door, {"__door"}, std::move(env))};
         } else {
             static const hd::Provider p = luban::hostdoor::host::provider();
             return hd::Client{hd::in_process(p)};
