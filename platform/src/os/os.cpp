@@ -405,21 +405,13 @@ int code_of_(const os::process::exit_status& s) { return s.by_environment ? -1 :
 std::filesystem::path get_executable_path() {
     // An image is run by the program a person started (the entry, which is the host door and the
     // shim dispatcher too): that is the program this one starts to run itself again, and the one a
-    // stale shim hands its start to. A generic runner (`okrun`, `xlings-door` in its runner role)
-    // is not that program: for it the package's entry is derived from the image's path below.
-    const auto generic_runner = [](const std::filesystem::path& p) {
-        auto name = p.filename().string();
-        for (char& c : name)
-            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        return name == "okrun" || name == "okrun.exe" || name == "xlings-door"
-            || name == "xlings-door.exe";
-    };
+    // stale shim hands its start to.
     if constexpr (os::is_image) {
         if (auto loader = os::env::loader()) {
             std::error_code ec;
             auto real = std::filesystem::canonical(*loader, ec);
             if (ec) real = *loader;
-            if (!real.empty() && !generic_runner(real)) return real;
+            if (!real.empty()) return real;
         }
     }
     auto image = os::env::image();
