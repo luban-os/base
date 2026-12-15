@@ -100,6 +100,15 @@ std::vector<fs::directory_entry> sorted_entries(const fs::path& dir) {
     return out;
 }
 
+// The entries of a sysroot directory the system presents: a hidden one is a writer's staging (the
+// materializer's scratch directory is made beside what it publishes), never a library or a directory
+// of the system -- one listed there left a mount of a directory that was gone by the next start.
+std::vector<fs::directory_entry> visible_entries(const fs::path& dir) {
+    auto out = sorted_entries(dir);
+    std::erase_if(out, [](const fs::directory_entry& e) { return e.path().filename().string().starts_with('.'); });
+    return out;
+}
+
 std::string utc_now() {
     return std::format("{:%Y-%m-%dT%H:%M:%SZ}",
                        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
@@ -525,16 +534,16 @@ Plan plan(const Inputs& in) {
     }
 
     if (!in.sysroot_lib.empty()) {
-        for (auto& e : sorted_entries(in.sysroot_lib))
+        for (auto& e : visible_entries(in.sysroot_lib))
             claim("usr/lib/" + e.path().filename().string(), e.path(), "sysroot");
     }
     claim_share(in.sysroot_share, {}, "sysroot");
     if (!in.sysroot_usr.empty()) {
-        for (auto& e : sorted_entries(in.sysroot_usr)) {
+        for (auto& e : visible_entries(in.sysroot_usr)) {
             const auto name = e.path().filename().string();
             std::error_code ec;
             if (name == "lib" && e.is_directory(ec)) {
-                for (auto& l : sorted_entries(e.path()))
+                for (auto& l : visible_entries(e.path()))
                     claim("usr/lib/" + l.path().filename().string(), l.path(), "sysroot");
             } else if (name == "share" && e.is_directory(ec)) {
                 claim_share(e.path(), {}, "sysroot");
