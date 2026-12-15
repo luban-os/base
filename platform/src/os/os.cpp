@@ -403,6 +403,17 @@ int code_of_(const os::process::exit_status& s) { return s.by_environment ? -1 :
 }  // namespace
 
 std::filesystem::path get_executable_path() {
+    // An image is run by the program a person started (the entry, which is the host door and the
+    // shim dispatcher too): that is the program this one starts to run itself again, and the one a
+    // stale shim hands its start to.
+    if constexpr (os::is_image) {
+        if (auto loader = os::env::loader()) {
+            std::error_code ec;
+            auto real = std::filesystem::canonical(*loader, ec);
+            if (ec) real = *loader;
+            if (!real.empty()) return real;
+        }
+    }
     auto image = os::env::image();
     if (!image) return {};
     std::error_code ec;
