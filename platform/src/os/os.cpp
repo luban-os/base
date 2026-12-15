@@ -299,6 +299,29 @@ int run_shell_command(std::string_view command, bool interactive) {
     return 127;
 }
 
+// The system's own shell running one command line, with this process's streams and live
+// environment. Unlike std::system, it starts the host through one process API on every target.
+int run_system_command(std::string_view command) {
+    std::cout.flush();
+    std::cerr.flush();
+    os::process::spawn_options o;
+    std::string shell_name;
+    if (on_windows()) {
+        auto comspec = os::env::get("ComSpec");
+        o.program = comspec && !comspec->empty() ? std::filesystem::path(*comspec)
+                                                 : std::filesystem::path("cmd.exe");
+        shell_name = o.program.string();
+        o.one_string = true;
+        o.args = {"/d /s /c \"" + std::string(command) + "\""};
+    } else {
+        o.program = "/bin/sh";
+        shell_name = "/bin/sh";
+        o.args = {"-c", std::string(command)};
+    }
+    auto status = run_inherited_(std::move(o), shell_name);
+    return status ? *status : status.error();
+}
+
 // This program becomes argv's: its image replaced where the system replaces images (Linux,
 // macOS), keeping its identity, its terminal and its place among the processes waiting for it,
 // with SIGPIPE at its default as a shell starts a program (mcpplibs.os process::exec). Returns

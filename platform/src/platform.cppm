@@ -227,6 +227,11 @@ namespace platform {
     // `--cmd` on every platform, and for interactive entry on Windows.
     export int run_shell_command(std::string_view command, bool interactive);
 
+    // Run one command line through the system's own shell (`/bin/sh`, `ComSpec`), with this
+    // process's streams and live environment: the one implementation on every target, also where
+    // the image's host runtime differs from the one that compiled the caller.
+    export int run_system_command(std::string_view command);
+
     // Entry point for `subos use`: interactive entry replaces this process on
     // POSIX, everything else spawns and waits.
     export int run_shell(std::string_view command, bool interactive);

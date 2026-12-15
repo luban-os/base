@@ -147,7 +147,7 @@ int exec(const std::string& cmd) {
         if (tui_mode_.load(std::memory_order_relaxed)) {
             actual_cmd += std::format(" >{} 2>&1", null_device());
         }
-        return platform_impl::system_status_code(std::system(actual_cmd.c_str()));
+        return run_system_command(actual_cmd);
     }
 
 std::vector<std::string> shell_command_argv(
