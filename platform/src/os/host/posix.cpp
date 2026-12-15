@@ -528,6 +528,21 @@ std::FILE* create_new_file(const std::filesystem::path& path, bool& taken) {
 
 bool flush_to_disk(std::FILE* fp) { return ::fsync(::fileno(fp)) == 0; }
 
+bool file_is_executable(const std::filesystem::path& path) {
+    struct stat st {};
+    if (::stat(path.c_str(), &st) != 0) return false;
+    return (st.st_mode & 0111) != 0;
+}
+
+bool set_file_executable(const std::filesystem::path& path, bool executable) {
+    struct stat st {};
+    if (::stat(path.c_str(), &st) != 0) return false;
+    const unsigned mode = static_cast<unsigned>(st.st_mode) & 07777u;
+    const unsigned next = executable ? (mode | ((mode & 0444u) >> 2)) : (mode & ~0111u);
+    if (next == mode) return true;
+    return ::chmod(path.c_str(), static_cast<mode_t>(next)) == 0;
+}
+
 std::error_code replace_file(const std::filesystem::path& from, const std::filesystem::path& to) {
     std::error_code ec;
     std::filesystem::rename(from, to, ec);

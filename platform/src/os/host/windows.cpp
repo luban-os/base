@@ -21,6 +21,9 @@ namespace luban {
 
 namespace platform_impl {
 
+bool file_is_executable(const std::filesystem::path&) { return true; }
+bool set_file_executable(const std::filesystem::path&, bool) { return true; }
+
 std::string user_ui_language() {
         wchar_t buf[LOCALE_NAME_MAX_LENGTH] {};
         const int n = ::GetUserDefaultLocaleName(buf, LOCALE_NAME_MAX_LENGTH);

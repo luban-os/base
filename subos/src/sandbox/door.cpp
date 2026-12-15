@@ -51,7 +51,10 @@ fs::path& door_program() {
 }
 }  // namespace
 
-void use_program(fs::path program) { door_program() = std::move(program); }
+void use_program(fs::path program) {
+    luban::platform::set_host_door_program(program);
+    door_program() = std::move(program);
+}
 
 fs::path program() {
     if constexpr (os::is_image) return door_program();

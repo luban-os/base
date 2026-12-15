@@ -108,6 +108,11 @@ namespace platform_impl {
     // Every regular file directly in `dir` made executable (nothing to do where files carry no
     // executable bit).
     export void make_files_executable(const std::filesystem::path& dir);
+    // Whether the node may be started. A native build asks the system; an image asks its volume's
+    // executable property, and where the volume records none (NFS, NTFS) the native entry.
+    export bool file_is_executable(const std::filesystem::path& path);
+    // Set or clear the executable property; false when the system could not change it.
+    export bool set_file_executable(const std::filesystem::path& path, bool executable);
 
     // `link` made to name the directory `target`, replacing what was there: relative where it can
     // be. False when it could not be made.

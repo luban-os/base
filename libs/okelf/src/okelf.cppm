@@ -34,6 +34,7 @@ export import :layout;
 export import :verify;
 
 import std;
+import luban.platform;
 
 export namespace luban::okelf {
 
@@ -121,6 +122,7 @@ std::expected<Outcome, Error> edit(const std::filesystem::path& file, const Edit
     if (patch->way == Way::unchanged) return Outcome{Way::unchanged};
 
     const auto permissions = fs::status(real, ec).permissions();
+    const bool executable = luban::platform::file_is_executable(real);
     const auto copy = detail::write_copy(real, *patch);
     if (!copy) return std::unexpected(Error{file, copy.error().reason});
     const auto discard = [&] { std::error_code ignored; fs::remove(*copy, ignored); };
@@ -129,6 +131,11 @@ std::expected<Outcome, Error> edit(const std::filesystem::path& file, const Edit
         return std::unexpected(checked.error());
     }
     fs::permissions(*copy, permissions, ec);
+    if (!luban::platform::set_file_executable(*copy, executable)) {
+        discard();
+        return std::unexpected(Error{file, "cannot preserve the executable property"});
+    }
+    ec.clear();
     fs::rename(*copy, real, ec);
     if (ec) {
         discard();

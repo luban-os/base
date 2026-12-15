@@ -571,7 +571,7 @@ void make_files_executable(const std::filesystem::path& dir) {
     if (!std::filesystem::exists(dir, ec)) return;
     for (auto it = std::filesystem::directory_iterator(dir, ec);
          !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-        if (it->is_regular_file(ec)) (void)os::fs::set_executable(it->path(), true);
+        if (it->is_regular_file(ec)) (void)set_file_executable(it->path(), true);
     }
 }
 

@@ -15,6 +15,8 @@ std::filesystem::path home_of(std::string_view) { return {}; }
 std::optional<std::uint32_t> owner(const std::filesystem::path&) { return std::nullopt; }
 std::optional<std::string> own(const std::filesystem::path&, std::uint32_t, std::uint32_t, bool) { return std::string(kWhy); }
 bool writable(const std::filesystem::path&) { return false; }
+bool file_executable(const std::filesystem::path&) { return false; }
+std::optional<std::string> set_executable(const std::filesystem::path&, bool) { return std::string(kWhy); }
 bool rights_without_question() { return false; }
 int run_with_rights(const std::vector<std::string>&) { return 126; }
 bool end_program(std::uint64_t, std::chrono::milliseconds) { return false; }

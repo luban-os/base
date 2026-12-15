@@ -72,6 +72,11 @@ namespace platform {
     export using platform_impl::get_executable_path;
     export using platform_impl::set_env_variable;
     export using platform_impl::make_files_executable;
+    export using platform_impl::file_is_executable;
+    export using platform_impl::set_file_executable;
+    // The native entry that answers the host door for this image (luban.subos.door sets it).
+    export void set_host_door_program(std::filesystem::path program);
+    export const std::filesystem::path& host_door_program();
     export using platform_impl::create_directory_link;
     export using platform_impl::init_console_output;
     export using platform_impl::supports_rewrite_output;

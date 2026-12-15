@@ -33,6 +33,17 @@ std::string gRundir = [] {
 }();
 
 
+namespace {
+std::filesystem::path& host_door_program_() {
+    static std::filesystem::path program;
+    return program;
+}
+}  // namespace
+
+void set_host_door_program(std::filesystem::path program) { host_door_program_() = std::move(program); }
+
+const std::filesystem::path& host_door_program() { return host_door_program_(); }
+
 std::string_view list_default(std::string_view var) {
     if (on_windows()) return {};
     if (var == "XDG_DATA_DIRS") return "/usr/local/share:/usr/share";

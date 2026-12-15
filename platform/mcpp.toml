@@ -37,6 +37,7 @@ kind = "lib"
 
 [dependencies]
 luban.runtime = { path = "../libs/runtime" }   # cancellation
+luban.hostdoor = { path = "../hostdoor/client" }   # a host question an image cannot answer itself
 # The system below xlings (design 2026-12-11 §9): its platform constants and what it answers.
 # 0.4.11 (openkal 0.26.3: a channel that carries handles, a unit in the terminal's foreground,
 # a start without a controlling terminal; design O3, O4); 0.4.12 (openkal 0.26.4: output passed

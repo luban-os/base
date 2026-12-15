@@ -10,3 +10,6 @@ version   = "0.1.0"
 
 [targets.okelf]
 kind = "lib"
+
+[dependencies]
+luban.platform = { path = "../../platform" }   # executable property on an image's volume

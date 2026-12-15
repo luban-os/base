@@ -14,6 +14,7 @@ module luban.platform;
 
 import std;
 import mcpplibs.os;
+import luban.hostdoor;
 
 namespace os = mcpplibs::os;
 
@@ -93,6 +94,43 @@ bool displace_locked_file(const std::filesystem::path& path) {
     return false;
 }
 
+namespace {
+// The native entry's door, started once for a host question the image's volume cannot answer.
+luban::hostdoor::Client* host_door_client() {
+    static luban::hostdoor::Client client = [] {
+        const auto program = luban::platform::host_door_program();
+        if (program.empty())
+            return luban::hostdoor::Client{
+                luban::hostdoor::unreachable("no host door program was given to this image")};
+        std::vector<std::pair<std::string, std::string>> env;
+        for (const auto& [name, value] : luban::platform::environment()) env.emplace_back(name, value);
+        return luban::hostdoor::Client{luban::hostdoor::start(program, {"__door"}, std::move(env))};
+    }();
+    return &client;
+}
+}  // namespace
+
+bool file_is_executable(const std::filesystem::path& path) {
+    const auto caps = os::fs::caps(path.parent_path());
+    if (caps && caps->executable) {
+        std::error_code ec;
+        const auto perms = std::filesystem::status(path, ec).permissions();
+        if (ec) return false;
+        return (perms & (std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec
+                         | std::filesystem::perms::others_exec)) != std::filesystem::perms::none;
+    }
+    auto answer = host_door_client()->call("file_executable", luban::hostdoor::json{{"path", path.string()}});
+    if (!answer) return false;
+    return answer.value.value("executable", false);
+}
+
+bool set_file_executable(const std::filesystem::path& path, bool executable) {
+    if (os::fs::set_executable(path, executable)) return true;
+    auto answer = host_door_client()->call("set_executable",
+        luban::hostdoor::json{{"path", path.string()}, {"executable", executable}});
+    return static_cast<bool>(answer);
+}
+
 bool atomic_replace_executable(const std::filesystem::path& src, const std::filesystem::path& dst) {
     namespace fs = std::filesystem;
     std::error_code ec;
@@ -103,10 +141,9 @@ bool atomic_replace_executable(const std::filesystem::path& src, const std::file
     fs::remove(tmp, ec);
     ec.clear();
     fs::copy_file(src, tmp, fs::copy_options::overwrite_existing, ec);
-    // Marked where the volume records that a file starts; one that records nothing of it (NTFS
-    // under the loader) starts it by its name.
-    const auto caps = os::fs::caps(tmp.parent_path());
-    if (ec || (caps && caps->executable && !os::fs::set_executable(tmp, true))) {
+    // Marked where a file starts: an executable on a POSIX host, whichever volume the image saw;
+    // on Windows a program is started by its name.
+    if (ec || (luban::platform::on_posix() && !set_file_executable(tmp, true))) {
         fs::remove(tmp, ec);
         return false;
     }
