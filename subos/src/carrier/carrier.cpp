@@ -3,6 +3,7 @@ module luban.subos.carrier;
 import std;
 import nlohmann.json;
 import luban.platform;
+import mcpplibs.os;
 import luban.platform.stream;
 import luban.platform.target;
 import luban.subos.home_view;
@@ -209,8 +210,15 @@ int guest_adopt(std::span<const std::string> args) {
         const auto staged = bin / ("." + name + ".adopt");
         fs::remove(staged, ec);
         fs::copy_file(from, staged, fs::copy_options::overwrite_existing, ec);
-        if (!ec) fs::permissions(staged, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
-                                             fs::perms::others_read | fs::perms::others_exec, ec);
+        if (!ec) {
+            if constexpr (mcpplibs::os::is_image) {
+                if (!luban::platform::set_file_executable(staged, true))
+                    ec = std::make_error_code(std::errc::operation_not_supported);
+            } else {
+                fs::permissions(staged, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
+                                                 fs::perms::others_read | fs::perms::others_exec, ec);
+            }
+        }
         if (!ec) fs::rename(staged, bin / name, ec);
         if (ec) {
             std::println(std::cerr, "cannot replace {}: {}", (bin / name).string(), ec.message());

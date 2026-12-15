@@ -377,11 +377,20 @@ void write_file_atomic(const std::string& filepath, const std::string& content) 
 
         ec.clear();
         if (auto st = fs::status(target, ec); !ec && fs::exists(st)) {
-            std::error_code permEc;
-            fs::permissions(staging, st.permissions(), fs::perm_options::replace, permEc);
-            if (permEc) {
-                fs::remove(staging, ec);
-                throw std::runtime_error("Failed to preserve file permissions: " + filepath);
+            if constexpr (mcpplibs::os::is_image) {
+                // An image's volume records the executable property, not mode words.
+                if (file_is_executable(target) && !set_file_executable(staging, true)) {
+                    std::error_code rmEc;
+                    fs::remove(staging, rmEc);
+                    throw std::runtime_error("Failed to preserve the executable property: " + filepath);
+                }
+            } else {
+                std::error_code permEc;
+                fs::permissions(staging, st.permissions(), fs::perm_options::replace, permEc);
+                if (permEc) {
+                    fs::remove(staging, ec);
+                    throw std::runtime_error("Failed to preserve file permissions: " + filepath);
+                }
             }
         }
 

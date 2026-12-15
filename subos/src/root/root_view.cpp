@@ -2,6 +2,7 @@ module luban.subos.root_view;
 
 import std;
 import luban.platform;
+import mcpplibs.os;
 import nlohmann.json;
 import luban.subos.rootfs;
 
@@ -307,7 +308,8 @@ class PrivateView final : public View {
         }
         if (stage_.empty())
             throw std::runtime_error("cannot reserve a private root view");
-        fs::permissions(stage_, fs::perms::owner_all, fs::perm_options::replace);
+        if constexpr (!mcpplibs::os::is_image)
+            fs::permissions(stage_, fs::perms::owner_all, fs::perm_options::replace);
 
         for (const auto& guest : plan.at("homes")) {
             auto skeleton = stage_ / "homes" / std::to_string(skeletons_.size());
