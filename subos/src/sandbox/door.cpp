@@ -53,6 +53,11 @@ fs::path& door_program() {
 
 void use_program(fs::path program) { door_program() = std::move(program); }
 
+fs::path program() {
+    if constexpr (os::is_image) return door_program();
+    return luban::platform::get_executable_path();
+}
+
 hd::Client& client() {
     static hd::Client c = [] {
         if constexpr (os::is_image) {

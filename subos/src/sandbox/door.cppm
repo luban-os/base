@@ -27,6 +27,9 @@ void add_environment_verbs(luban::hostdoor::Provider& provider, const luban::sub
 // parameter of the program, never read back from its environment (D64). A native build answers in
 // this process and ignores it.
 void use_program(fs::path program);
+// The native entry an image names at its start; empty where none was named. A native build answers
+// with this program.
+fs::path program();
 
 // The door this process asks: the host's provider (and, for the door program, the environment's
 // verbs) in a native build, the program use_program named over a channel in an image.

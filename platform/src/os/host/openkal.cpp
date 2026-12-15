@@ -310,7 +310,14 @@ bool clone_file(const std::filesystem::path&, const std::filesystem::path&) { re
 namespace luban::platform {
 
 std::optional<FileOwnership> file_ownership(const std::filesystem::path&) { return std::nullopt; }
-std::string kernel_release() { return {}; }
+
+std::string kernel_release() {
+    std::ifstream in("/proc/sys/kernel/osrelease");
+    std::string line;
+    if (!std::getline(in, line)) return {};
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    return line;
+}
 
 }  // namespace luban::platform
 

@@ -19,6 +19,7 @@ import luban.subos.policy;
 import luban.subos.broker;
 import luban.subos.network;
 import luban.subos.session.wire;
+import luban.subos.door;
 
 namespace luban::subos::session {
 
@@ -167,6 +168,10 @@ struct Brokered {
 }  // namespace
 
 int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const std::function<void(bool)>& ready) {
+    if constexpr (os::is_openkal) {
+        (void)home; (void)L; (void)info; (void)ready;
+        return kExitSetup;
+    } else {
     auto shared = std::make_shared<Shared>();
     // The name joiners reach, before anything is started: a second session of the instance is
     // refused here.
@@ -806,6 +811,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
                   std::chrono::steady_clock::now() - started).count();
     audit({{"event", "session-end"}, {"session", info.id}, {"exit", code}, {"ms", ms}});
     return code;
+    }
 }
 
 namespace {
@@ -832,7 +838,75 @@ std::optional<Info> prepared_(const luban::subos::HomeView& home, Launch& L) {
 
 }  // namespace
 
+// An image runs the session through the native entry's session host role: the supervisor needs
+// the host's POSIX process and network facilities, which the image does not have. The Launch is
+// handed over as a file in the instance's run directory; the helper is this native program.
+int host_via_door(const luban::subos::HomeView& home, Launch L) {
+    std::error_code ec;
+    auto prepared = prepared_(home, L);
+    if (!prepared) return kExitSetup;
+    const auto door = luban::subos::door::program();
+    if (door.empty()) {
+        report("no native door program is named for the session supervisor");
+        return kExitSetup;
+    }
+    const auto launch_file = home.run_dir(L.instance)
+        / std::format("launch-{}.json", luban::platform::get_pid());
+    {
+        std::ofstream out(launch_file, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            report(std::format("cannot write the session's launch: {}", launch_file.string()));
+            return kExitSetup;
+        }
+        out << to_json(L).dump();
+        if (!out) {
+            report(std::format("cannot write the session's launch: {}", launch_file.string()));
+            return kExitSetup;
+        }
+    }
+    os::process::spawn_options o;
+    o.program = door;
+    o.args = {"__session-host", home.home.string(), launch_file.string()};
+    luban::platform_impl::with_live_environment(o);
+    if (L.detached) {
+        o.in = o.out = o.err = os::process::stdio::null;
+        o.no_terminal = true;
+    } else {
+        o.in = o.out = o.err = os::process::stdio::inherit;
+    }
+    auto started = os::process::process::spawn(o);
+    if (!started) {
+        fs::remove(launch_file, ec);
+        report(std::format("cannot start the session's native host: {}", started.error().message()));
+        return kExitSetup;
+    }
+    if (L.detached) {
+        const auto info_file = wire::info_path(home, L.instance);
+        for (int i = 0; i < 400 && !fs::exists(info_file, ec); ++i) {
+            if (auto ended = started->try_wait(); ended && *ended) {
+                fs::remove(launch_file, ec);
+                return kExitSetup;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        if (!fs::exists(info_file, ec)) {
+            started->kill();
+            (void)started->wait();
+            fs::remove(launch_file, ec);
+            return kExitSetup;
+        }
+        started->detach();
+        return 0;
+    }
+    auto ended = started->wait();
+    return ended ? ended->shell_code() : kExitSetup;
+}
+
 int supervise_here(const luban::subos::HomeView& home, Launch L, std::function<void(bool)> ready) {
+    if constexpr (os::is_openkal) {
+        (void)home; (void)L; (void)ready;
+        return kExitSetup;
+    } else {
     if constexpr (!kSessions) return kExitSetup;
     auto info = prepared_(home, L);
     if (!info) {
@@ -840,9 +914,14 @@ int supervise_here(const luban::subos::HomeView& home, Launch L, std::function<v
         return kExitSetup;
     }
     return supervise(home, L, *info, ready);
+    }
 }
 
 int host(const luban::subos::HomeView& home, Launch L) {
+    if constexpr (os::is_openkal) {
+        if (!luban::platform::on_posix()) return kExitSetup;
+        return host_via_door(home, std::move(L));
+    } else {
     if constexpr (!kSessions) return kExitSetup;
     std::error_code ec;
     auto prepared = prepared_(home, L);
@@ -908,10 +987,15 @@ int host(const luban::subos::HomeView& home, Launch L) {
     }
     supervisor.detach();
     return 0;
+    }
 }
 
 int supervise_started(const luban::subos::HomeView& home,
                       const std::function<std::expected<void, std::string>(Launch&)>& take_over) {
+    if constexpr (os::is_openkal) {
+        (void)home; (void)take_over;
+        return kExitSetup;
+    } else {
     if constexpr (!kSessions) return kExitSetup;
     auto in = ch::endpoint::from_input();
     if (!in) {
@@ -936,6 +1020,7 @@ int supervise_started(const luban::subos::HomeView& home,
         (void)wire::send(*caller, {{"ready", ok}});
         caller->close();
     });
+    }
 }
 
 }  // namespace luban::subos::session

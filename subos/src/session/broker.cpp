@@ -220,7 +220,10 @@ int answered(const nlohmann::json& j, bool quiet_refusal) {
 // on a local socket and take the request with descriptors attached.
 int forward_compat(const std::filesystem::path& path, const nlohmann::json& req,
                    std::span<const ch::stream* const> given, bool quiet_refusal) {
-    if constexpr (mcpplibs::os::is_openkal) return kExitPermission;
+    if constexpr (mcpplibs::os::is_openkal) {
+        (void)path; (void)req; (void)given; (void)quiet_refusal;
+        return kExitPermission;
+    } else {
     const int fd = luban::platform::unix_connect(path);
     if (fd < 0) {
         std::println(std::cerr, "xlings: the broker is not reachable at {} ({})", path.string(),
@@ -244,6 +247,7 @@ int forward_compat(const std::filesystem::path& path, const nlohmann::json& req,
     }
     luban::platform::close_fd(fd);
     return code;
+    }
 }
 
 }  // namespace
