@@ -16,7 +16,7 @@ namespace {
 // the seam the tests use to run this carrier's lifecycle against a stand-in.
 std::optional<fs::path> wsl_exe() {
     if (const char* seam = std::getenv("XLINGS_WSL_EXE"); seam && *seam) return fs::path(seam);
-    if constexpr (!luban::platform::is_windows) return std::nullopt;
+    if (!luban::platform::on_windows()) return std::nullopt;
     const char* root = std::getenv("SystemRoot");
     const fs::path exe = fs::path(root && *root ? root : "C:\\Windows") / "System32" / "wsl.exe";
     std::error_code ec;
@@ -57,7 +57,7 @@ const std::string kInstall = std::string(kSetupCommand) + "   (once: WSL from th
 Probe probe(const luban::subos::HomeView&) {
     const auto wsl = wsl_exe();
     if (!wsl) {
-        if constexpr (!luban::platform::is_windows)
+        if (!luban::platform::on_windows())
             return {.supported = false, .reason = "the wsl2 carrier exists on Windows", .route = "--carrier local"};
         return {.supported = false, .reason = "WSL is not installed", .route = std::string(kInstall)};
     }
