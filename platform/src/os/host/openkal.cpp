@@ -55,11 +55,25 @@ std::optional<std::filesystem::path> dir_link_target(const std::filesystem::path
     return named.lexically_normal();
 }
 
+// A name that cannot be removed because another process holds it (a running executable on
+// Windows) can still be renamed aside; the caller rewrites the freed name and the displaced copy
+// is swept once nothing maps it.
 bool displace_locked_file(const std::filesystem::path& path) {
+    namespace fs = std::filesystem;
     std::error_code ec;
-    if (!std::filesystem::exists(std::filesystem::symlink_status(path, ec))) return true;
-    std::filesystem::remove(path, ec);
-    return !std::filesystem::exists(std::filesystem::symlink_status(path, ec));
+    if (!fs::exists(fs::symlink_status(path, ec))) return true;
+    fs::remove(path, ec);
+    if (!fs::exists(fs::symlink_status(path, ec))) return true;
+    ec.clear();
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        auto aside = path;
+        aside += attempt == 0 ? std::string(".xlings.old")
+                              : ".xlings.old" + std::to_string(attempt);
+        if (fs::exists(fs::symlink_status(aside, ec))) { ec.clear(); continue; }
+        ec.clear();
+        if (os::fs::rename(path, aside, true).has_value()) return true;
+    }
+    return false;
 }
 
 bool atomic_replace_executable(const std::filesystem::path& src, const std::filesystem::path& dst) {
@@ -80,8 +94,36 @@ bool atomic_replace_executable(const std::filesystem::path& src, const std::file
         return false;
     }
     fs::rename(tmp, dst, ec);
-    if (ec) fs::remove(tmp, ec);
-    return !ec;
+    if (!ec) return true;
+    // Replacing a running executable (Windows) cannot be done by a rename over it; displace the
+    // occupant aside, rename the new file into the freed name, and restore on failure.
+    if (!fs::exists(fs::symlink_status(dst, ec))) {
+        fs::remove(tmp, ec);
+        return false;
+    }
+    ec.clear();
+    fs::path aside;
+    bool displaced = false;
+    for (int attempt = 0; attempt < 16 && !displaced; ++attempt) {
+        aside = dst;
+        aside += attempt == 0 ? std::string(".xlings.old")
+                              : ".xlings.old" + std::to_string(attempt);
+        if (fs::exists(fs::symlink_status(aside, ec))) { ec.clear(); continue; }
+        ec.clear();
+        displaced = os::fs::rename(dst, aside, true).has_value();
+    }
+    if (!displaced) {
+        fs::remove(tmp, ec);
+        return false;
+    }
+    ec.clear();
+    fs::rename(tmp, dst, ec);
+    if (ec) {
+        (void)os::fs::rename(aside, dst, true);
+        fs::remove(tmp, ec);
+        return false;
+    }
+    return true;
 }
 
 bool atomic_swap_paths(const std::filesystem::path&, const std::filesystem::path&) { return false; }
