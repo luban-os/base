@@ -10,6 +10,7 @@ module luban.platform;
 import std;
 import mcpplibs.os;
 import :machine_etc;
+import luban.hostdoor;
 
 namespace luban::platform::machine_etc {
 namespace {
@@ -204,5 +205,132 @@ Directory::append_named(const fs::path& relative, std::span<const std::pair<std:
         if (!written) return std::unexpected(written.error());
     }
     return added;
+}
+namespace {
+std::string to_hex(std::string_view bytes) {
+    static constexpr char digits[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(bytes.size() * 2);
+    for (const unsigned char byte : bytes) {
+        out.push_back(digits[byte >> 4]);
+        out.push_back(digits[byte & 0x0f]);
+    }
+    return out;
+}
+std::optional<std::string> from_hex(std::string_view text) {
+    if (text.size() % 2 != 0) return std::nullopt;
+    auto nibble = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    std::string out;
+    out.reserve(text.size() / 2);
+    for (std::size_t i = 0; i < text.size(); i += 2) {
+        const int high = nibble(text[i]), low = nibble(text[i + 1]);
+        if (high < 0 || low < 0) return std::nullopt;
+        out.push_back(static_cast<char>((high << 4) | low));
+    }
+    return out;
+}
+}  // namespace
+}  // namespace luban::platform::machine_etc
+
+namespace luban::platform {
+
+void offer_machine_etc_verbs(luban::hostdoor::Provider& provider) {
+    namespace fs = std::filesystem;
+    using luban::hostdoor::Answer;
+    using luban::hostdoor::json;
+    using machine_etc::Directory;
+    using machine_etc::from_hex;
+    using machine_etc::to_hex;
+    struct State {
+        std::mutex lock;
+        int next { 1 };
+        std::map<int, Directory> directories;
+    };
+    auto state = std::make_shared<State>();
+    provider.offer("machine_etc_open", [state](luban::hostdoor::Request& r) {
+        auto directory = Directory::open(fs::path(r.args.value("root", std::string())),
+                                         r.args.value("create", false));
+        if (!directory) return Answer::failed(directory.error());
+        std::lock_guard guard(state->lock);
+        const int handle = state->next++;
+        state->directories.emplace(handle, std::move(*directory));
+        return Answer::ok(json{{"handle", handle}});
+    });
+    provider.offer("machine_etc_close", [state](luban::hostdoor::Request& r) {
+        const auto handle = r.args.value("handle", 0);
+        std::lock_guard guard(state->lock);
+        state->directories.erase(handle);
+        return Answer::ok();
+    });
+    provider.offer("machine_etc_ensure_directory", [state](luban::hostdoor::Request& r) {
+        const auto handle = r.args.value("handle", 0);
+        const fs::path relative(r.args.value("relative", std::string()));
+        std::optional<unsigned> mode;
+        if (r.args.contains("mode") && r.args["mode"].is_number_unsigned())
+            mode = r.args["mode"].get<unsigned>();
+        std::lock_guard guard(state->lock);
+        const auto it = state->directories.find(handle);
+        if (it == state->directories.end()) return Answer::failed("unknown machine directory handle");
+        auto result = it->second.ensure_directory(relative, mode);
+        if (!result) return Answer::failed(result.error());
+        return Answer::ok(json{{"created", *result}});
+    });
+    provider.offer("machine_etc_link_missing", [state](luban::hostdoor::Request& r) {
+        const auto handle = r.args.value("handle", 0);
+        const fs::path relative(r.args.value("relative", std::string()));
+        const fs::path target(r.args.value("target", std::string()));
+        std::lock_guard guard(state->lock);
+        const auto it = state->directories.find(handle);
+        if (it == state->directories.end()) return Answer::failed("unknown machine directory handle");
+        auto result = it->second.link_missing(relative, target);
+        if (!result) return Answer::failed(result.error());
+        return Answer::ok(json{{"created", *result}});
+    });
+    provider.offer("machine_etc_write_missing", [state](luban::hostdoor::Request& r) {
+        const auto handle = r.args.value("handle", 0);
+        const fs::path relative(r.args.value("relative", std::string()));
+        auto bytes = from_hex(r.args.value("bytes", std::string()));
+        if (!bytes) return Answer::failed("machine file bytes are not hexadecimal");
+        std::lock_guard guard(state->lock);
+        const auto it = state->directories.find(handle);
+        if (it == state->directories.end()) return Answer::failed("unknown machine directory handle");
+        auto result = it->second.write_missing(relative, *bytes);
+        if (!result) return Answer::failed(result.error());
+        return Answer::ok(json{{"created", *result}});
+    });
+    provider.offer("machine_etc_read_regular", [state](luban::hostdoor::Request& r) {
+        const auto handle = r.args.value("handle", 0);
+        const fs::path relative(r.args.value("relative", std::string()));
+        const bool singleLink = r.args.value("single_link", false);
+        std::lock_guard guard(state->lock);
+        const auto it = state->directories.find(handle);
+        if (it == state->directories.end()) return Answer::failed("unknown machine directory handle");
+        auto result = it->second.read_regular(relative, singleLink);
+        if (!result) return Answer::failed(result.error());
+        if (!*result) return Answer::ok(json{{"present", false}});
+        return Answer::ok(json{{"present", true}, {"bytes", to_hex(**result)}});
+    });
+    provider.offer("machine_etc_append_named", [state](luban::hostdoor::Request& r) {
+        const auto handle = r.args.value("handle", 0);
+        const fs::path relative(r.args.value("relative", std::string()));
+        std::vector<std::pair<std::string, std::string>> rows;
+        if (r.args.contains("rows") && r.args["rows"].is_array()) {
+            for (const auto& row : r.args["rows"]) {
+                if (!row.is_object()) continue;
+                rows.emplace_back(row.value("name", std::string()), row.value("text", std::string()));
+            }
+        }
+        std::lock_guard guard(state->lock);
+        const auto it = state->directories.find(handle);
+        if (it == state->directories.end()) return Answer::failed("unknown machine directory handle");
+        auto result = it->second.append_named(relative, rows);
+        if (!result) return Answer::failed(result.error());
+        return Answer::ok(json{{"added", *result}});
+    });
 }
 }

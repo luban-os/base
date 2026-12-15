@@ -7,6 +7,7 @@ export module luban.platform;
 
 import std;
 import mcpplibs.os;
+import luban.hostdoor;
 
 // What the program asks of the system it runs on (os.cppm), and what this build is for.
 export import :os;
@@ -74,6 +75,8 @@ namespace platform {
     export using platform_impl::make_files_executable;
     export using platform_impl::file_is_executable;
     export using platform_impl::set_file_executable;
+    // The anchored machine /etc verbs of the host door (an image asks its native entry for them).
+    export void offer_machine_etc_verbs(luban::hostdoor::Provider& provider);
     // The native entry that answers the host door for this image (luban.subos.door sets it).
     export void set_host_door_program(std::filesystem::path program);
     export const std::filesystem::path& host_door_program();

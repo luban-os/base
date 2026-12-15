@@ -94,9 +94,8 @@ bool displace_locked_file(const std::filesystem::path& path) {
     return false;
 }
 
-namespace {
-// The native entry's door, started once for a host question the image's volume cannot answer.
-luban::hostdoor::Client* host_door_client() {
+luban::hostdoor::Client* image_host_door_client() {
+    // The native entry's door, started once for a host question the image's volume cannot answer.
     static luban::hostdoor::Client client = [] {
         const auto program = luban::platform::host_door_program();
         if (program.empty())
@@ -108,7 +107,6 @@ luban::hostdoor::Client* host_door_client() {
     }();
     return &client;
 }
-}  // namespace
 
 bool file_is_executable(const std::filesystem::path& path) {
     const auto caps = os::fs::caps(path.parent_path());
@@ -119,14 +117,14 @@ bool file_is_executable(const std::filesystem::path& path) {
         return (perms & (std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec
                          | std::filesystem::perms::others_exec)) != std::filesystem::perms::none;
     }
-    auto answer = host_door_client()->call("file_executable", luban::hostdoor::json{{"path", path.string()}});
+    auto answer = image_host_door_client()->call("file_executable", luban::hostdoor::json{{"path", path.string()}});
     if (!answer) return false;
     return answer.value.value("executable", false);
 }
 
 bool set_file_executable(const std::filesystem::path& path, bool executable) {
     if (os::fs::set_executable(path, executable)) return true;
-    auto answer = host_door_client()->call("set_executable",
+    auto answer = image_host_door_client()->call("set_executable",
         luban::hostdoor::json{{"path", path.string()}, {"executable", executable}});
     return static_cast<bool>(answer);
 }
@@ -333,7 +331,65 @@ std::error_code replace_file(const std::filesystem::path& from, const std::files
 namespace luban::platform {
 
 std::expected<bool, std::string> read_only_mount(const std::filesystem::path& path) {
-    return std::unexpected(path.string() + ": read-only namespace mount proof is not openkal's");
+    // The kernel's mount table (the same source fs_openkal reads a volume's type from): the
+    // longest mount point that covers the path says whether it is mounted read-only.
+    auto unescape = [](std::string_view field) {
+        std::string out;
+        for (std::size_t i = 0; i < field.size(); ++i) {
+            if (field[i] != '\\' || i + 3 >= field.size()) {
+                out.push_back(field[i]);
+                continue;
+            }
+            unsigned value = 0;
+            for (std::size_t k = 1; k <= 3; ++k) {
+                const char c = field[i + k];
+                if (c < '0' || c > '7') { value = 0; break; }
+                value = value * 8 + static_cast<unsigned>(c - '0');
+            }
+            if (value == 0 || value > 0xff) {
+                out.push_back(field[i]);
+                continue;
+            }
+            out.push_back(static_cast<char>(value));
+            i += 3;
+        }
+        return out;
+    };
+    auto has_option = [](std::string_view options, std::string_view wanted) {
+        for (auto part : std::views::split(options, ','))
+            if (std::string_view(part.begin(), std::ranges::distance(part)) == wanted) return true;
+        return false;
+    };
+    std::error_code ec;
+    const auto canonical = std::filesystem::weakly_canonical(path, ec);
+    const auto text = ec ? path.generic_string() : canonical.generic_string();
+    std::ifstream in("/proc/self/mountinfo");
+    if (!in) return std::unexpected(path.string() + ": cannot read the mount table (/proc/self/mountinfo)");
+    std::string best;
+    bool bestReadOnly = false;
+    bool found = false;
+    for (std::string line; std::getline(in, line);) {
+        std::vector<std::string_view> fields;
+        const std::string_view view(line);
+        for (auto part : std::views::split(view, ' '))
+            if (!part.empty()) fields.emplace_back(&*part.begin(), std::ranges::distance(part));
+        if (fields.size() < 7) continue;
+        const auto dash = std::ranges::find(fields.begin() + 6, fields.end(), std::string_view("-"));
+        if (dash == fields.end() || dash + 1 == fields.end()) continue;
+        const std::string mount = unescape(fields[4]);
+        const bool covers = text == mount || text.starts_with(mount == "/" ? "/" : mount + "/");
+        if (!covers || (found && mount.size() < best.size())) continue;
+        bool readOnly = has_option(fields[5], "ro");
+        if (!readOnly && !has_option(fields[5], "rw")) {
+            const auto super = dash + 3;
+            readOnly = super != fields.end() && has_option(*super, "ro");
+        }
+        best = mount;
+        bestReadOnly = readOnly;
+        found = true;
+    }
+    if (!found) return std::unexpected(path.string() + ": no mount in the mount table covers it");
+    return bestReadOnly;
 }
 
 }  // namespace luban::platform

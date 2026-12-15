@@ -13,6 +13,7 @@ export module luban.platform:os;
 import std;
 import mcpplibs.os;
 import luban.runtime.cancellation;
+import luban.hostdoor;
 
 namespace luban {
 namespace platform_impl {
@@ -113,6 +114,9 @@ namespace platform_impl {
     export bool file_is_executable(const std::filesystem::path& path);
     // Set or clear the executable property; false when the system could not change it.
     export bool set_file_executable(const std::filesystem::path& path, bool executable);
+    // The native door an image asks for a host answer its own filesystem cannot give (one per
+    // image process; openkal.cpp).
+    export luban::hostdoor::Client* image_host_door_client();
 
     // `link` made to name the directory `target`, replacing what was there: relative where it can
     // be. False when it could not be made.
