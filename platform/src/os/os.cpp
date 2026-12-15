@@ -403,32 +403,51 @@ int code_of_(const os::process::exit_status& s) { return s.by_environment ? -1 :
 }  // namespace
 
 std::filesystem::path get_executable_path() {
+    std::error_code ec;
+    const auto image = os::env::image();
+    std::filesystem::path image_real;
+    if (image) {
+        image_real = std::filesystem::canonical(*image, ec);
+        if (ec) {
+            ec.clear();
+            image_real = *image;
+        }
+    }
     // An image is run by the program a person started (the entry, which is the host door and the
     // shim dispatcher too): that is the program this one starts to run itself again, and the one a
-    // stale shim hands its start to.
+    // stale shim hands its start to. The starter passes it as the image's argv[0] (a package
+    // launcher, entry or shim path), also when the process that loaded the image is a runner; the
+    // loader names it otherwise. A file that is the image itself is not the program.
     if constexpr (os::is_image) {
+        const auto args = os::env::arguments();
+        if (!args.empty() && !args.front().empty()) {
+            const std::filesystem::path invoked{args.front()};
+            if (invoked.has_parent_path()) {
+                ec.clear();
+                auto real = std::filesystem::canonical(invoked, ec);
+                if (!ec && std::filesystem::is_regular_file(real, ec) && !ec
+                    && (image_real.empty() || real != image_real))
+                    return real;
+            }
+        }
         if (auto loader = os::env::loader()) {
-            std::error_code ec;
+            ec.clear();
             auto real = std::filesystem::canonical(*loader, ec);
             if (ec) real = *loader;
             if (!real.empty()) return real;
         }
     }
-    auto image = os::env::image();
-    if (!image) return {};
-    std::error_code ec;
-    auto real = std::filesystem::canonical(*image, ec);
-    if (ec) real = *image;
+    if (!image || image_real.empty()) return {};
     // An ok package's image, <package>/lib/<arch>/<name>.oke, is started by the package's entry,
     // <package>/bin/<name>: the program a person runs, and the one this program starts to run
     // itself again (the image itself is no program the host starts).
     if constexpr (os::is_image) {
-        const auto package = real.parent_path().parent_path().parent_path();
+        const auto package = image_real.parent_path().parent_path().parent_path();
         const bool windows = os::host() == os::platform::windows;
-        const auto entry = package / "bin" / (real.stem().string() + (windows ? ".exe" : ""));
+        const auto entry = package / "bin" / (image_real.stem().string() + (windows ? ".exe" : ""));
         if (std::filesystem::is_regular_file(entry, ec)) return entry;
     }
-    return real;
+    return image_real;
 }
 
 int get_pid() {
