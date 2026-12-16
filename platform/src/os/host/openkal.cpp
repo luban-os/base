@@ -267,6 +267,7 @@ namespace luban::platform {
 bool is_quota_exceeded(std::error_code) { return false; }
 
 int dup_stdout_fd() { return -1; }
+int duplicate_descriptor(int) { return -1; }
 int open_null() { return -1; }   // no descriptor; the stream made of it is none
 bool write_fd(int fd, std::string_view data) {
     if (fd != 1 && fd != 2) return false;

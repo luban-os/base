@@ -31,7 +31,7 @@ struct Trace {
 struct Exchange {
     mcpplibs::os::channel::endpoint channel;
     mcpplibs::os::channel::stream requests, answers;
-    std::optional<mcpplibs::os::channel::stream> bridge;
+    std::optional<mcpplibs::os::channel::endpoint> bridge;
 };
 std::expected<Exchange, std::string> arrive();
 std::expected<std::string, std::string> receive(Exchange& exchange);

@@ -164,6 +164,8 @@ namespace platform {
     export bool write_fd(int fd, std::string_view data);
 
     export void close_fd(int fd);
+    // A copy of `fd` for a new owner: a carried stream whose descriptor the receiver keeps.
+    export int duplicate_descriptor(int fd);
 
     // RAII: while alive, redirects the real fd 1 into an internal pipe and
     // delivers whatever is written there to `onLine`, one line at a time --

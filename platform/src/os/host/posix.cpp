@@ -347,6 +347,10 @@ int dup_stdout_fd() {
         return ::dup(1);
     }
 
+int duplicate_descriptor(int fd) {
+        return fd < 0 ? -1 : ::dup(fd);
+    }
+
 bool write_fd(int fd, std::string_view data) {
         if (fd < 0) return false;
         const char* p = data.data();
