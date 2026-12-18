@@ -357,8 +357,6 @@ int exec_replace_interactive_shell() {
 
 namespace luban::platform_impl {
 
-// What a program xlings starts inherits: this process's environment now, set_env_variable's
-// changes included (os.cppm, live_environment).
 namespace {
 struct ChildOverlay {
     std::mutex lock;
@@ -398,6 +396,8 @@ std::optional<std::string> child_environment(const std::string& key) {
     return std::nullopt;
 }
 
+// What a program xlings starts inherits: this process's environment now, set_env_variable's
+// changes included (os.cppm, live_environment), and the children's overlay over it.
 void with_live_environment(os::process::spawn_options& o) {
     o.clear_env = true;
     for (const auto& entry : live_environment()) {
