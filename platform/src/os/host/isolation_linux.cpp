@@ -383,7 +383,7 @@ Fd open_beneath(int root, const fs::path& rel, int flags, unsigned mode = 0) {
 
     Fd cur(::fcntl(root, F_DUPFD_CLOEXEC, 0));
     std::vector<std::string> parts;
-    for (auto& c : r) if (c != "." && !c.empty()) parts.push_back(c.string());
+    for (const auto& c : r) if (c != "." && !c.empty()) parts.push_back(c.string());
     if (parts.empty()) return Fd(::openat(cur.fd, ".", flags | O_CLOEXEC | O_NOFOLLOW, mode));
     for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
         if (parts[i] == "..") { errno = EXDEV; return {}; }
@@ -398,7 +398,7 @@ Fd open_beneath(int root, const fs::path& rel, int flags, unsigned mode = 0) {
 // Every directory of `rel` beneath `root`, made where missing.
 std::expected<void, std::string> mkdirs_beneath(int root, const fs::path& rel) {
     fs::path sofar;
-    for (auto& c : rel.relative_path().lexically_normal()) {
+    for (const auto& c : rel.relative_path().lexically_normal()) {
         if (c == "." || c.empty()) continue;
         Fd parent = open_beneath(root, sofar, O_PATH | O_DIRECTORY);
         if (!parent) return std::unexpected(err("cannot open", sofar));
