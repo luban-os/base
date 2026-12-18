@@ -180,6 +180,9 @@ PLATFORM-FS-TYPE
 # its streams) inherits xlings' environment as it is when it starts -- with what xlings set since
 # its own start -- and a captured command's error stream is in its output
 PLATFORM-SPAWN-LIVE-ENV
+# the children's overlay reaches every program this layer starts and leaves this process's own environment as
+# it is; a name it removes is not the children's (xlings design 2026-12-18 D7)
+PLATFORM-CHILD-ENV
 
 # a directory put in front of an unset or empty XDG_DATA_DIRS / XDG_CONFIG_DIRS keeps what the
 # empty list meant (/usr/local/share:/usr/share, /etc/xdg) -- in a program's shim, a SubOS's

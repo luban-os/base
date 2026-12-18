@@ -72,6 +72,8 @@ namespace platform {
     export using platform_impl::get_home_dir;
     export using platform_impl::get_executable_path;
     export using platform_impl::set_env_variable;
+    export using platform_impl::set_child_environment;
+    export using platform_impl::child_environment;
     export using platform_impl::make_files_executable;
     export using platform_impl::file_is_executable;
     export using platform_impl::set_file_executable;
