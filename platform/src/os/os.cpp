@@ -359,6 +359,45 @@ namespace luban::platform_impl {
 
 // What a program xlings starts inherits: this process's environment now, set_env_variable's
 // changes included (os.cppm, live_environment).
+namespace {
+struct ChildOverlay {
+    std::mutex lock;
+    std::vector<std::pair<std::string, std::optional<std::string>>> entries;
+};
+ChildOverlay& child_overlay_() {
+    static ChildOverlay overlay;
+    return overlay;
+}
+// Windows' names have no case.
+bool same_name_(std::string_view a, std::string_view b) {
+    if (os::host() != os::platform::windows) return a == b;
+    const auto upper = [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; };
+    return a.size() == b.size() && std::ranges::equal(a, b, [&](char x, char y) { return upper(x) == upper(y); });
+}
+}  // namespace
+
+void set_child_environment(const std::string& key, std::optional<std::string> value) {
+    auto& overlay = child_overlay_();
+    std::lock_guard guard(overlay.lock);
+    std::erase_if(overlay.entries, [&](const auto& e) { return same_name_(e.first, key); });
+    overlay.entries.emplace_back(key, std::move(value));
+}
+
+std::optional<std::string> child_environment(const std::string& key) {
+    {
+        auto& overlay = child_overlay_();
+        std::lock_guard guard(overlay.lock);
+        for (const auto& [name, value] : overlay.entries)
+            if (same_name_(name, key)) return value;
+    }
+    for (const auto& entry : live_environment()) {
+        const auto eq = entry.find('=', 1);
+        if (eq != std::string::npos && same_name_(std::string_view(entry).substr(0, eq), key))
+            return entry.substr(eq + 1);
+    }
+    return std::nullopt;
+}
+
 void with_live_environment(os::process::spawn_options& o) {
     o.clear_env = true;
     for (const auto& entry : live_environment()) {
@@ -368,6 +407,12 @@ void with_live_environment(os::process::spawn_options& o) {
         const auto eq = entry.find('=', 1);
         if (eq == std::string::npos) continue;
         o.env.emplace_back(entry.substr(0, eq), entry.substr(eq + 1));
+    }
+    auto& overlay = child_overlay_();
+    std::lock_guard guard(overlay.lock);
+    for (const auto& [name, value] : overlay.entries) {
+        std::erase_if(o.env, [&](const auto& e) { return same_name_(e.first, name); });
+        if (value) o.env.emplace_back(name, *value);
     }
 }
 

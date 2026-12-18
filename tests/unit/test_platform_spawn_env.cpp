@@ -48,6 +48,31 @@ UTest PlatformSpawnEnv__CancellableCommandSeesWhatWasSetSinceStart{"PlatformSpaw
     expect(ne(out.find("[set-after-start]"), std::string::npos)) << out;
 }};
 
+// The children's overlay (xlings design 2026-12-18 D7): a library tells the programs it starts a
+// variable without writing it into the environment of the program that links it.
+UTest PlatformSpawnEnv__TheChildrensOverlayReachesThemAndLeavesThisProcess{"PlatformSpawnEnv.TheChildrensOverlayReachesThemAndLeavesThisProcess", tag{"area:platform"}, clause{"PLATFORM-CHILD-ENV"}, [] {
+    luban::platform::set_child_environment("XLINGS_TEST_CHILD_ENV", "for-the-children");
+    expect(eq(std::getenv("XLINGS_TEST_CHILD_ENV"), static_cast<const char*>(nullptr)))
+        << "this process's environment changed";
+    expect(eq(luban::platform::child_environment("XLINGS_TEST_CHILD_ENV").value_or("<none>"),
+              std::string("for-the-children")));
+    const auto [code, out] = luban::platform::run_command_capture(print_variable("XLINGS_TEST_CHILD_ENV"));
+    expect(eq(code, 0)) << out;
+    expect(ne(out.find("[for-the-children]"), std::string::npos)) << out;
+
+    // A variable of this process the overlay removes is not the children's, and stays its own.
+    luban::platform::set_env_variable("XLINGS_TEST_CHILD_HIDDEN", "own");
+    luban::platform::set_child_environment("XLINGS_TEST_CHILD_HIDDEN", std::nullopt);
+    const auto [code2, hidden] = luban::platform::run_command_capture(print_variable("XLINGS_TEST_CHILD_HIDDEN"));
+    expect(eq(code2, 0)) << hidden;
+    expect(eq(hidden.find("[own]"), std::string::npos)) << hidden;
+    expect(eq(std::string(std::getenv("XLINGS_TEST_CHILD_HIDDEN") ? std::getenv("XLINGS_TEST_CHILD_HIDDEN") : ""),
+              std::string("own")));
+    expect(!static_cast<bool>(luban::platform::child_environment("XLINGS_TEST_CHILD_HIDDEN")));
+    luban::platform::set_child_environment("XLINGS_TEST_CHILD_ENV", std::nullopt);
+    luban::platform::unset_env_variable("XLINGS_TEST_CHILD_HIDDEN");
+}};
+
 // A program named without a place is found on PATH as it is now, which Windows spells `Path' (the
 // doctor's entry probe, `cmd /c exit 0', read as not found there), with and without a deadline.
 UTest PlatformSpawnEnv__AProgramNamedWithoutAPlaceIsFoundOnPath{"PlatformSpawnEnv.AProgramNamedWithoutAPlaceIsFoundOnPath", tag{"area:platform"}, clause{"PROCESS-RUN-BY-NAME"}, [] {

@@ -34,6 +34,14 @@ namespace platform_impl {
     // Set a variable of this process's own environment (seen by the processes it starts after).
     export void set_env_variable(const std::string& key, const std::string& value);
 
+    // What the processes this one starts receive on top of its environment, which stays as it is
+    // (xlings design 2026-12-18 D7: a library tells the programs it starts the home it opened, and
+    // the program that links it keeps its own environment). A value sets the variable for them,
+    // none removes it from theirs. Every start through this layer applies it (with_live_environment).
+    export void set_child_environment(const std::string& key, std::optional<std::string> value);
+    // What `key` is for those children: the overlay's when it names it, else this process's own.
+    export std::optional<std::string> child_environment(const std::string& key);
+
     // The UI language as a BCP-47 tag ("zh-CN", "en-US"), or empty. Windows has no LANG/LC_* to
     // read; elsewhere the environment answers and this is empty.
     export std::string user_ui_language();
@@ -254,7 +262,7 @@ namespace platform_impl {
     // since the start is in it. mcpplibs.os' view (and so the default environment of what it starts)
     // is the one the program was started with, so a program xlings starts is given this one.
     export std::vector<std::string> live_environment();
-    // `o` given that environment (clear_env and every variable).
+    // `o` given that environment and the children's overlay over it (clear_env and every variable).
     export void with_live_environment(mcpplibs::os::process::spawn_options& o);
     // The program `name` names for a start given `o`: a place as it is, a bare name looked for on the
     // PATH of the environment `o` gives (Windows' names have no case); nothing when there is none.
