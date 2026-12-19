@@ -30,4 +30,4 @@ sources = ["src/none.cpp"]
 
 [dependencies]
 luban.hostdoor = { path = "../client" }
-mcpplibs.os = "0.4.14"
+mcpplibs.os = "0.4.15"
