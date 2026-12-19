@@ -3,7 +3,7 @@ import std;
 import luban.subos.library_cache;
 import luban.subos.caps;
 import luban.platform.root_mount;
-import luban.elfread;
+import luban.okelf;
 
 import mcpplibs.mtest;
 
@@ -55,7 +55,7 @@ UTest RootLibraryCache__ActualGeneratorUsesPrivateRunAndPreservesMachineState{"R
     fs::path generator;
     for (const auto* path : {"/usr/sbin/ldconfig.real", "/sbin/ldconfig.real",
                              "/usr/sbin/ldconfig", "/sbin/ldconfig"}) {
-        const auto elf = luban::elfread::read(path);
+        const auto elf = luban::okelf::read(path);
         if (elf && elf->interpreter.empty()) { generator = fs::canonical(path); break; }
     }
     expect(fatal(!static_cast<bool>(generator.empty()))) << "this Linux namespace lane needs its static glibc ldconfig";

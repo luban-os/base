@@ -63,6 +63,11 @@ struct Inputs {
 };
 inline constexpr std::string_view kRuntimeDir = "usr/lib/xlings-abi";
 
+// `Inputs` as the content table's `links` (opensubos content table): what the content owner hands
+// the root's presenter. Reading refuses a table that is not that shape, naming the field.
+nlohmann::json to_json(const Inputs& in);
+std::expected<Inputs, std::string> inputs_from_json(const nlohmann::json& links);
+
 struct Link {
     std::string rel;         // "usr/bin/sh"
     fs::path target;         // absolute

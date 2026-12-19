@@ -12,7 +12,7 @@ begins with `luban.` (a specification keeps its own name).
 | `platform/` | `luban.platform`: what a program asks of its system beyond `mcpplibs.os` (files, processes and streams, isolation, networks), one unit per system chosen by the manifest |
 | `hostdoor/` | the host door's two ends: `client/` (`luban.hostdoor`) and `host/` (`luban.hostdoor.host`) |
 | `services/` | `xbus`, openbus' implementation (`luban.xbus.*`) and its program |
-| `libs/` | libraries that know no SubOS, package or machine: `sha`, `elfread`, `http`, `runtime` (cancellation), `guard`, `climodel`, `journal`, `i18n`, `diag`, `term`, `telemetry`, and `testkit` (the tests' support) |
+| `libs/` | libraries that know no SubOS, package or machine: `sha`, `okelf`, `http`, `runtime` (cancellation), `guard`, `climodel`, `journal`, `i18n`, `diag`, `term`, `telemetry`, and `testkit` (the tests' support) |
 
 Admission: two or more of the repositories above use it, and it knows neither "package",
 "machine" nor a desktop's policy. Nothing here imports `xlings.*` or what is Luban's, the

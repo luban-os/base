@@ -7,6 +7,7 @@ export module luban.platform;
 
 import std;
 import mcpplibs.os;
+import luban.hostdoor;
 
 // What the program asks of the system it runs on (os.cppm), and what this build is for.
 export import :os;
@@ -71,7 +72,16 @@ namespace platform {
     export using platform_impl::get_home_dir;
     export using platform_impl::get_executable_path;
     export using platform_impl::set_env_variable;
+    export using platform_impl::set_child_environment;
+    export using platform_impl::child_environment;
     export using platform_impl::make_files_executable;
+    export using platform_impl::file_is_executable;
+    export using platform_impl::set_file_executable;
+    // The anchored machine /etc verbs of the host door (an image asks its native entry for them).
+    export void offer_machine_etc_verbs(luban::hostdoor::Provider& provider);
+    // The native entry that answers the host door for this image (luban.subos.door sets it).
+    export void set_host_door_program(std::filesystem::path program);
+    export const std::filesystem::path& host_door_program();
     export using platform_impl::create_directory_link;
     export using platform_impl::init_console_output;
     export using platform_impl::supports_rewrite_output;
@@ -156,6 +166,8 @@ namespace platform {
     export bool write_fd(int fd, std::string_view data);
 
     export void close_fd(int fd);
+    // A copy of `fd` for a new owner: a carried stream whose descriptor the receiver keeps.
+    export int duplicate_descriptor(int fd);
 
     // RAII: while alive, redirects the real fd 1 into an internal pipe and
     // delivers whatever is written there to `onLine`, one line at a time --
@@ -226,6 +238,11 @@ namespace platform {
     // Run one command through a shell and return its exit code. Used for
     // `--cmd` on every platform, and for interactive entry on Windows.
     export int run_shell_command(std::string_view command, bool interactive);
+
+    // Run one command line through the system's own shell (`/bin/sh`, `ComSpec`), with this
+    // process's streams and live environment: the one implementation on every target, also where
+    // the image's host runtime differs from the one that compiled the caller.
+    export int run_system_command(std::string_view command);
 
     // Entry point for `subos use`: interactive entry replaces this process on
     // POSIX, everything else spawns and waits.

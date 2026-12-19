@@ -2,7 +2,7 @@ module luban.subos.root_check;
 
 import std;
 import nlohmann.json;
-import luban.elfread;
+import luban.okelf;
 import mcpplibs.os;
 import luban.platform;
 import luban.subos.door;
@@ -211,8 +211,8 @@ std::pair<Item, Item> closure_(const fs::path& usrBin) {
         std::error_code cec;
         const auto real = fs::canonical(entry, cec);
         if (cec || !seen.insert(real).second || !fs::is_regular_file(real, cec)) continue;
-        if (!luban::elfread::is_elf(real)) continue;
-        const auto info = luban::elfread::read(real);
+        if (!luban::okelf::is_elf(real)) continue;
+        const auto info = luban::okelf::read(real);
         if (!info) continue;
         ++elfs;
         if (!info->interpreter.empty() && !exists_(info->interpreter)) {

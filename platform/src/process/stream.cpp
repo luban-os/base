@@ -25,7 +25,7 @@ int run(const std::vector<std::string>& argv,
     // console program it starts a console of its own -- a window on a desktop, and streams that never
     // reached this side's pipes (`interface subos_exec`, whose `subos exec` starts the command). There
     // the child shares this program's console, its input the null device, as before the os start.
-    o.no_terminal = !luban::platform::is_windows;
+    o.no_terminal = !luban::platform::on_windows();
     luban::platform_impl::with_live_environment(o);
     const auto program = luban::platform_impl::program_on_path(o, argv.front());
     if (!program) return 127;

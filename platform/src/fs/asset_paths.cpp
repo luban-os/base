@@ -2,6 +2,7 @@ module luban.platform;
 import :asset_paths;
 import :fs_caps;
 import std;
+import mcpplibs.os;
 namespace luban::platform {
 std::expected<bool, std::string> exchange_paths(const std::filesystem::path& first,
                                                 const std::filesystem::path& second) {
@@ -60,11 +61,17 @@ std::expected<std::size_t, std::string> copy_tree(const std::filesystem::path& f
         } else if (!fs::copy_file(entry.path(), target, fs::copy_options::overwrite_existing, ec) || ec) {
             return fail(entry.path(), ec);
         }
-        fs::permissions(target, status.permissions(), ec);
+        if constexpr (mcpplibs::os::is_image) {
+            if (file_is_executable(entry.path()) && !set_file_executable(target, true))
+                return std::unexpected("cannot set the executable property of " + target.string());
+        } else {
+            fs::permissions(target, status.permissions(), ec);
+        }
         if (auto t = fs::last_write_time(entry.path(), ec); !ec) fs::last_write_time(target, t, ec);
     }
     if (ec) return std::unexpected("cannot read " + from.string() + ": " + ec.message());
-    for (auto d = dirs.rbegin(); d != dirs.rend(); ++d) fs::permissions(d->first, d->second, ec);
+    if constexpr (!mcpplibs::os::is_image)
+        for (auto d = dirs.rbegin(); d != dirs.rend(); ++d) fs::permissions(d->first, d->second, ec);
     return cloned;
 }
 }

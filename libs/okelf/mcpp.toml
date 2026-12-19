@@ -1,0 +1,15 @@
+# okelf: an ELF read and written in this process -- the loader's fields (interpreter, search paths,
+# soname, needed libraries) and an ok image's notes read; the interpreter, the search path, the
+# soname and the needed libraries written, in place or beyond the file's last segment, checked
+# before the file is replaced. What xlings and libxpkg asked of patchelf (design
+# 2026-12-14, E13). A library of base: the standard library only.
+[package]
+namespace = "luban"
+name      = "okelf"
+version   = "0.1.0"
+
+[targets.okelf]
+kind = "lib"
+
+[dependencies]
+luban.platform = { path = "../../platform" }   # executable property on an image's volume

@@ -2,6 +2,7 @@ module luban.subos.library_cache;
 
 import std;
 import luban.platform;
+import mcpplibs.os;
 import nlohmann.json;
 import luban.sha.sha256;
 import luban.subos.caps;
@@ -145,7 +146,8 @@ std::expected<bool, std::string> refresh(const fs::path& root, const luban::subo
         }
         if (directory.empty()) return std::unexpected("cannot reserve library cache staging");
         Staging staging{directory};
-        fs::permissions(directory, fs::perms::owner_all, fs::perm_options::replace);
+        if constexpr (!mcpplibs::os::is_image)
+            fs::permissions(directory, fs::perms::owner_all, fs::perm_options::replace);
         const auto argv = command(root, home, directory, backend, bindings);
         const auto exit = luban::platform::run_argv_with_timeout(argv, std::chrono::minutes(2));
         if (exit != 0) return std::unexpected(std::format("root ldconfig failed (exit {})", exit));

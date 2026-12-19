@@ -62,6 +62,11 @@ std::optional<std::uint32_t> owner(const std::filesystem::path& p);
 // path that could not be, with its reason.
 std::optional<std::string> own(const std::filesystem::path& p, std::uint32_t uid, std::uint32_t gid, bool tree);
 bool writable(const std::filesystem::path& p);
+// Whether the node may be started (POSIX's execute bits); on Windows a program is named by its
+// extension, so a regular file answers true. The host's own mode, not an image's capability word.
+bool file_executable(const std::filesystem::path& p);
+// Set or clear the execute property of `p` (adds x where read is; clears x), the reason when not.
+std::optional<std::string> set_executable(const std::filesystem::path& p, bool executable);
 // Administrator rights this process holds, or that the system grants without a question.
 bool rights_without_question();
 // `argv' with administrator rights: as it is when held, else through the system's way of

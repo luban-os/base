@@ -8,6 +8,7 @@ import luban.platform.stream;
 import luban.subos.home_view;
 import luban.subos.ports;
 import luban.subos.tools;
+import luban.subos.door;
 
 namespace luban::subos::carrier::vz {
 
@@ -27,7 +28,7 @@ struct Helper {
 std::optional<Helper> helper(const luban::subos::HomeView&) {
     if (const char* seam = std::getenv("XLINGS_VZ_HELPER"); seam && *seam) return Helper{{seam}};
     std::error_code ec;
-    const auto luban = luban::platform::get_executable_path().parent_path() / "luban";
+    const auto luban = luban::subos::door::program().parent_path() / "luban";
     if (fs::is_regular_file(luban, ec)) return Helper{{luban.string(), "__vm"}};
     return std::nullopt;
 }
@@ -52,7 +53,7 @@ std::string trimmed(std::string s) {
 
 Probe probe(const luban::subos::HomeView& home) {
     const bool seam = std::getenv("XLINGS_VZ_HELPER") != nullptr;
-    if (!seam && !luban::platform::is_macos)
+    if (!seam && !luban::platform::on_macos())
         return {.supported = false, .reason = "the vz carrier exists on macOS", .route = "--carrier local"};
     const auto h = helper(home);
     if (!h)

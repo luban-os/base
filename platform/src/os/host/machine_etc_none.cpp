@@ -4,6 +4,7 @@ module luban.platform;
 import std;
 import mcpplibs.os;
 import :machine_etc;
+import luban.hostdoor;
 
 namespace luban::platform::machine_etc {
 namespace {
@@ -40,5 +41,15 @@ Directory::read_regular(const fs::path& relative, bool singleLink) const {
 std::expected<std::vector<std::string>, std::string>
 Directory::append_named(const fs::path& relative, std::span<const std::pair<std::string, std::string>> rows) {
     return std::unexpected("anchored machine /etc writes are unsupported here (POSIX descriptors anchor them)");
+}
+}  // namespace luban::platform::machine_etc
+
+namespace luban::platform {
+
+void offer_machine_etc_verbs(luban::hostdoor::Provider& provider) {
+    for (const auto* verb : {"machine_etc_open", "machine_etc_close", "machine_etc_ensure_directory",
+                             "machine_etc_link_missing", "machine_etc_write_missing",
+                             "machine_etc_read_regular", "machine_etc_append_named"})
+        provider.decline(verb, "anchored machine /etc is not supported on this system");
 }
 }

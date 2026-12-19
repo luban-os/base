@@ -110,6 +110,15 @@ hostdoor::Provider provider() {
     p.offer("writable", [](hostdoor::Request& r) {
         return Answer::ok(json{{"writable", os::fs::writable(path_arg(r, "path"))}});
     });
+    offer(p, "file_executable", [](hostdoor::Request& r) {
+        return Answer::ok(json{{"executable", system::file_executable(path_arg(r, "path"))}});
+    });
+    offer(p, "set_executable", [](hostdoor::Request& r) {
+        const auto path = path_arg(r, "path");
+        if (auto why = system::set_executable(path, r.args.value("executable", true)))
+            return Answer::failed(*why);
+        return Answer::ok();
+    });
     // Whether a person can be asked here, and whether rights are held or granted without asking.
     p.offer("can_ask", [](hostdoor::Request&) {
         return Answer::ok(json{{"can_ask", terminal_can_ask()}, {"without_question", system::rights_without_question()}});

@@ -51,7 +51,7 @@ std::expected<Exchange, std::string> arrive() {
     if (!arrived) return std::unexpected(arrived.error());
     if (arrived->streams.size() < 2) return std::unexpected("the worker was not handed its exchange");
     Exchange e{std::move(arrived->channel), std::move(arrived->streams[0]), std::move(arrived->streams[1]), std::nullopt};
-    if (arrived->streams.size() > 2) e.bridge = std::move(arrived->streams[2]);
+    if (!arrived->channels.empty()) e.bridge = std::move(arrived->channels.front());
     return e;
 }
 
@@ -63,16 +63,22 @@ struct Process::State {
     std::optional<luban::subos::confine::Started> started;
     os::channel::stream requests, answers;   // this side's ends: written, read
     std::optional<os::channel::stream> listener;   // the trace the worker handed back
-    int proxy_bridge{-1};
+    std::optional<os::channel::endpoint> proxy_bridge;
     std::atomic<bool> stopping{false};
     std::thread observer;
+    std::thread bridge_reader;
+    std::mutex pending_lock;
+    std::vector<int> pending_clients;
     ~State() {
         stopping.store(true);
-        if (observer.joinable()) observer.join();
         requests.close();
         answers.close();
-        platform::close_fd(proxy_bridge);
+        if (observer.joinable()) observer.join();
         started.reset();   // the worker's unit ends
+        if (bridge_reader.joinable()) bridge_reader.join();
+        proxy_bridge.reset();
+        std::lock_guard guard(pending_lock);
+        for (int fd : pending_clients) platform::close_fd(fd);
     }
 };
 
@@ -100,10 +106,10 @@ std::expected<Process, std::string> Process::launch(const std::vector<std::strin
         if (network.proxy) {
             if (!network.accept_client || !network.relay_tick || !network.relay_fds)
                 return std::unexpected("proxy worker relay is unavailable");
-            auto bridge = platform::unix_pair();
+            auto bridge = os::channel::endpoint::pair();
             if (!bridge) return std::unexpected("proxy worker relay is unavailable");
-            state->proxy_bridge = (*bridge)[0];
-            s.carry_streams.push_back(os::channel::stream::adopt(static_cast<std::uintptr_t>((*bridge)[1])));
+            state->proxy_bridge = std::move(bridge->first);
+            s.carry_channels.push_back(std::move(bridge->second));
         }
     } else if (network.proxy) {
         return std::unexpected("proxy worker relay is unavailable");
@@ -119,14 +125,36 @@ std::expected<Process, std::string> Process::launch(const std::vector<std::strin
                 return std::unexpected("Lua worker could not install its required exec audit filter");
             state->listener = std::move(handed->streams.front());
         }
-        if (state->listener || state->proxy_bridge >= 0) {
+        if (state->proxy_bridge) {
+            auto* owned = state.get();
+            owned->bridge_reader = std::thread([owned] {
+                while (!owned->stopping.load()) {
+                    auto message = owned->proxy_bridge->receive();
+                    if (!message) break;
+                    if (message->bytes != "proxy-client" || message->streams.size() != 1) continue;
+                    const int fd = platform::descriptor_of(message->streams.front());
+                    const int copy = fd >= 0 ? platform::duplicate_descriptor(fd) : -1;
+                    if (copy < 0) continue;
+                    std::lock_guard guard(owned->pending_lock);
+                    owned->pending_clients.push_back(copy);
+                }
+            });
+        }
+        if (state->listener || state->proxy_bridge) {
             auto* owned = state.get();
             owned->observer = std::thread([owned, audit = trace.audit, net_audit = trace.net_audit, network] {
                 const int listener = owned->listener ? static_cast<int>(owned->listener->handle()) : -1;
                 while (!owned->stopping.load()) {
+                    {
+                        std::vector<int> clients;
+                        {
+                            std::lock_guard guard(owned->pending_lock);
+                            clients.swap(owned->pending_clients);
+                        }
+                        for (int fd : clients) (void)network.accept_client(fd);
+                    }
                     std::vector<platform::PollFd> pending;
                     if (listener >= 0) pending.push_back({listener});
-                    if (owned->proxy_bridge >= 0) pending.push_back({owned->proxy_bridge});
                     if (network.proxy) {
                         auto relay = network.relay_fds();
                         pending.insert(pending.end(), relay.begin(), relay.end());
@@ -152,13 +180,6 @@ std::expected<Process, std::string> Process::launch(const std::vector<std::strin
                                 owned->stopping.store(true);
                                 break;
                             }
-                        } else if (event.fd == owned->proxy_bridge) {
-                            auto client = platform::receive_message(owned->proxy_bridge);
-                            if (!client) continue;
-                            if (client->data == "proxy-client" && client->fds.size() == 1)
-                                (void)network.accept_client(client->fds.front());
-                            else
-                                for (int fd : client->fds) platform::close_fd(fd);
                         }
                     }
                     if (network.proxy) network.relay_tick();

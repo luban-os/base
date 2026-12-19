@@ -179,7 +179,7 @@ int run_shell_unattended(const std::string& command, std::optional<std::chrono::
     std::cout.flush();
     std::cerr.flush();
     os::process::spawn_options o;
-    if constexpr (is_windows) {
+    if (on_windows()) {
         auto root = os::env::get("SystemRoot");
         if (!root || root->empty()) {
             say_not_started_("cmd.exe", "SystemRoot is not set: the system's cmd.exe is not known");
@@ -287,7 +287,7 @@ int run_shell_command(std::string_view command, bool interactive) {
         os::process::spawn_options o;
         o.argv0 = shell;
         o.args.assign(argv.begin() + 1, argv.end());
-        if constexpr (is_windows) {
+        if (on_windows()) {
             if (shell.find("cmd") != std::string::npos && !interactive) {
                 o.one_string = true;
                 o.args = {"/d /s /c \"" + std::string(command) + "\""};
@@ -297,6 +297,29 @@ int run_shell_command(std::string_view command, bool interactive) {
     }
     say_not_started_("a shell", "none of the candidates started (XLINGS_SHELL, the user's, the system's)");
     return 127;
+}
+
+// The system's own shell running one command line, with this process's streams and live
+// environment. Unlike std::system, it starts the host through one process API on every target.
+int run_system_command(std::string_view command) {
+    std::cout.flush();
+    std::cerr.flush();
+    os::process::spawn_options o;
+    std::string shell_name;
+    if (on_windows()) {
+        auto comspec = os::env::get("ComSpec");
+        o.program = comspec && !comspec->empty() ? std::filesystem::path(*comspec)
+                                                 : std::filesystem::path("cmd.exe");
+        shell_name = o.program.string();
+        o.one_string = true;
+        o.args = {"/d /s /c \"" + std::string(command) + "\""};
+    } else {
+        o.program = "/bin/sh";
+        shell_name = "/bin/sh";
+        o.args = {"-c", std::string(command)};
+    }
+    auto status = run_inherited_(std::move(o), shell_name);
+    return status ? *status : status.error();
 }
 
 // This program becomes argv's: its image replaced where the system replaces images (Linux,
@@ -334,8 +357,47 @@ int exec_replace_interactive_shell() {
 
 namespace luban::platform_impl {
 
+namespace {
+struct ChildOverlay {
+    std::mutex lock;
+    std::vector<std::pair<std::string, std::optional<std::string>>> entries;
+};
+ChildOverlay& child_overlay_() {
+    static ChildOverlay overlay;
+    return overlay;
+}
+// Windows' names have no case.
+bool same_name_(std::string_view a, std::string_view b) {
+    if (os::host() != os::platform::windows) return a == b;
+    const auto upper = [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; };
+    return a.size() == b.size() && std::ranges::equal(a, b, [&](char x, char y) { return upper(x) == upper(y); });
+}
+}  // namespace
+
+void set_child_environment(const std::string& key, std::optional<std::string> value) {
+    auto& overlay = child_overlay_();
+    std::lock_guard guard(overlay.lock);
+    std::erase_if(overlay.entries, [&](const auto& e) { return same_name_(e.first, key); });
+    overlay.entries.emplace_back(key, std::move(value));
+}
+
+std::optional<std::string> child_environment(const std::string& key) {
+    {
+        auto& overlay = child_overlay_();
+        std::lock_guard guard(overlay.lock);
+        for (const auto& [name, value] : overlay.entries)
+            if (same_name_(name, key)) return value;
+    }
+    for (const auto& entry : live_environment()) {
+        const auto eq = entry.find('=', 1);
+        if (eq != std::string::npos && same_name_(std::string_view(entry).substr(0, eq), key))
+            return entry.substr(eq + 1);
+    }
+    return std::nullopt;
+}
+
 // What a program xlings starts inherits: this process's environment now, set_env_variable's
-// changes included (os.cppm, live_environment).
+// changes included (os.cppm, live_environment), and the children's overlay over it.
 void with_live_environment(os::process::spawn_options& o) {
     o.clear_env = true;
     for (const auto& entry : live_environment()) {
@@ -345,6 +407,12 @@ void with_live_environment(os::process::spawn_options& o) {
         const auto eq = entry.find('=', 1);
         if (eq == std::string::npos) continue;
         o.env.emplace_back(entry.substr(0, eq), entry.substr(eq + 1));
+    }
+    auto& overlay = child_overlay_();
+    std::lock_guard guard(overlay.lock);
+    for (const auto& [name, value] : overlay.entries) {
+        std::erase_if(o.env, [&](const auto& e) { return same_name_(e.first, name); });
+        if (value) o.env.emplace_back(name, *value);
     }
 }
 
@@ -380,21 +448,51 @@ int code_of_(const os::process::exit_status& s) { return s.by_environment ? -1 :
 }  // namespace
 
 std::filesystem::path get_executable_path() {
-    auto image = os::env::image();
-    if (!image) return {};
     std::error_code ec;
-    auto real = std::filesystem::canonical(*image, ec);
-    if (ec) real = *image;
+    const auto image = os::env::image();
+    std::filesystem::path image_real;
+    if (image) {
+        image_real = std::filesystem::canonical(*image, ec);
+        if (ec) {
+            ec.clear();
+            image_real = *image;
+        }
+    }
+    // An image is run by the program a person started (the entry, which is the host door and the
+    // shim dispatcher too): that is the program this one starts to run itself again, and the one a
+    // stale shim hands its start to. The starter passes it as the image's argv[0] (a package
+    // launcher, entry or shim path), also when the process that loaded the image is a runner; the
+    // loader names it otherwise. A file that is the image itself is not the program.
+    if constexpr (os::is_image) {
+        const auto args = os::env::arguments();
+        if (!args.empty() && !args.front().empty()) {
+            const std::filesystem::path invoked{args.front()};
+            if (invoked.has_parent_path()) {
+                ec.clear();
+                auto real = std::filesystem::canonical(invoked, ec);
+                if (!ec && std::filesystem::is_regular_file(real, ec) && !ec
+                    && (image_real.empty() || real != image_real))
+                    return real;
+            }
+        }
+        if (auto loader = os::env::loader()) {
+            ec.clear();
+            auto real = std::filesystem::canonical(*loader, ec);
+            if (ec) real = *loader;
+            if (!real.empty()) return real;
+        }
+    }
+    if (!image || image_real.empty()) return {};
     // An ok package's image, <package>/lib/<arch>/<name>.oke, is started by the package's entry,
     // <package>/bin/<name>: the program a person runs, and the one this program starts to run
     // itself again (the image itself is no program the host starts).
     if constexpr (os::is_image) {
-        const auto package = real.parent_path().parent_path().parent_path();
+        const auto package = image_real.parent_path().parent_path().parent_path();
         const bool windows = os::host() == os::platform::windows;
-        const auto entry = package / "bin" / (real.stem().string() + (windows ? ".exe" : ""));
+        const auto entry = package / "bin" / (image_real.stem().string() + (windows ? ".exe" : ""));
         if (std::filesystem::is_regular_file(entry, ec)) return entry;
     }
-    return real;
+    return image_real;
 }
 
 int get_pid() {
@@ -518,7 +616,7 @@ void make_files_executable(const std::filesystem::path& dir) {
     if (!std::filesystem::exists(dir, ec)) return;
     for (auto it = std::filesystem::directory_iterator(dir, ec);
          !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-        if (it->is_regular_file(ec)) (void)os::fs::set_executable(it->path(), true);
+        if (it->is_regular_file(ec)) (void)set_file_executable(it->path(), true);
     }
 }
 

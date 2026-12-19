@@ -133,7 +133,9 @@ std::expected<PlacedFile, std::string> place_file(const fs::path& source, const 
     }
     PlacedFile placed{.copied = true};
     std::error_code ec;
-    if constexpr (is_windows) {
+    // The system this program runs on now: an image on Windows links as Windows does (a hard link,
+    // else a copy), not with the symbolic link a build for a POSIX system makes.
+    if (on_windows()) {
         const auto from = native::device_of(source.parent_path()), to = native::device_of(dir);
         if (known && !known->hard_links) placed.why = "the filesystem of " + dir.string() + " takes no hard links";
         else if (from != 0 && to != 0 && from != to)

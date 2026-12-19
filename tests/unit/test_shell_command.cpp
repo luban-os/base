@@ -37,6 +37,25 @@ UTest ShellCommand__XlingsShellOverridesOnEveryPlatform{"ShellCommand.XlingsShel
     }
 }};
 
+// The shells are those of the system the program runs on now: an image's is the system that loaded
+// it, which no build decides. Where the program runs on Windows its first candidate is a Windows
+// shell and its quoting is the C runtime's, on any other system a POSIX shell's.
+UTest ShellCommand__TheShellsAreTheSystemsTheProgramRunsOn{"ShellCommand.TheShellsAreTheSystemsTheProgramRunsOn", [] {
+    const auto* previous = std::getenv("XLINGS_SHELL");
+    const std::string saved = previous ? previous : "";
+    luban::platform::set_env_variable("XLINGS_SHELL", "");
+    const auto candidates = luban::platform::shell_candidates();
+    expect(!static_cast<bool>(candidates.empty()));
+    if (luban::platform::on_windows()) {
+        expect(eq(candidates.back(), "cmd.exe"));
+        expect(eq(luban::platform::shell_quote("two words"), "\"two words\""));
+    } else {
+        expect(eq(candidates.back(), "/bin/sh"));
+        expect(eq(luban::platform::shell_quote("two words"), "'two words'"));
+    }
+    if (!saved.empty()) luban::platform::set_env_variable("XLINGS_SHELL", saved);
+}};
+
 // Luban design §A4: a shim's alias that is plain words runs without a shell.
 UTest ShellCommand__PlainWordsSplitAndShellSyntaxDoesNot{"ShellCommand.PlainWordsSplitAndShellSyntaxDoesNot", [] {
     using V = std::vector<std::string>;

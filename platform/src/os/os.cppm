@@ -13,6 +13,7 @@ export module luban.platform:os;
 import std;
 import mcpplibs.os;
 import luban.runtime.cancellation;
+import luban.hostdoor;
 
 namespace luban {
 namespace platform_impl {
@@ -32,6 +33,14 @@ namespace platform_impl {
 
     // Set a variable of this process's own environment (seen by the processes it starts after).
     export void set_env_variable(const std::string& key, const std::string& value);
+
+    // What the processes this one starts receive on top of its environment, which stays as it is
+    // (xlings design 2026-12-18 D7: a library tells the programs it starts the home it opened, and
+    // the program that links it keeps its own environment). A value sets the variable for them,
+    // none removes it from theirs. Every start through this layer applies it (with_live_environment).
+    export void set_child_environment(const std::string& key, std::optional<std::string> value);
+    // What `key` is for those children: the overlay's when it names it, else this process's own.
+    export std::optional<std::string> child_environment(const std::string& key);
 
     // The UI language as a BCP-47 tag ("zh-CN", "en-US"), or empty. Windows has no LANG/LC_* to
     // read; elsewhere the environment answers and this is empty.
@@ -108,6 +117,14 @@ namespace platform_impl {
     // Every regular file directly in `dir` made executable (nothing to do where files carry no
     // executable bit).
     export void make_files_executable(const std::filesystem::path& dir);
+    // Whether the node may be started. A native build asks the system; an image asks its volume's
+    // executable property, and where the volume records none (NFS, NTFS) the native entry.
+    export bool file_is_executable(const std::filesystem::path& path);
+    // Set or clear the executable property; false when the system could not change it.
+    export bool set_file_executable(const std::filesystem::path& path, bool executable);
+    // The native door an image asks for a host answer its own filesystem cannot give (one per
+    // image process; openkal.cpp).
+    export luban::hostdoor::Client* image_host_door_client();
 
     // `link` made to name the directory `target`, replacing what was there: relative where it can
     // be. False when it could not be made.
@@ -245,7 +262,7 @@ namespace platform_impl {
     // since the start is in it. mcpplibs.os' view (and so the default environment of what it starts)
     // is the one the program was started with, so a program xlings starts is given this one.
     export std::vector<std::string> live_environment();
-    // `o` given that environment (clear_env and every variable).
+    // `o` given that environment and the children's overlay over it (clear_env and every variable).
     export void with_live_environment(mcpplibs::os::process::spawn_options& o);
     // The program `name` names for a start given `o`: a place as it is, a bare name looked for on the
     // PATH of the environment `o` gives (Windows' names have no case); nothing when there is none.

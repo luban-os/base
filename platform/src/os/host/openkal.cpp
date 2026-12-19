@@ -14,13 +14,31 @@ module luban.platform;
 
 import std;
 import mcpplibs.os;
+import luban.hostdoor;
 
 namespace os = mcpplibs::os;
 
 namespace luban::platform_impl {
 
-// The C library's own environment, which the image's C library keeps.
+// The C library's own environment, which the image's C library keeps. Windows' names have no
+// case; replacing one keeps its single entry there, as the native host does.
 void set_env_variable(const std::string& key, const std::string& value) {
+    if (os::host() == os::platform::windows) {
+        const auto upper = [](char c) {
+            return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+        };
+        std::string existing;
+        for (char** e = environ; e && *e; ++e) {
+            const std::string_view entry(*e);
+            const auto eq = entry.find('=');
+            if (eq == std::string_view::npos || eq != key.size()) continue;
+            bool same = true;
+            for (std::size_t i = 0; i < eq; ++i)
+                if (upper(entry[i]) != upper(key[i])) { same = false; break; }
+            if (same) { existing = std::string(entry.substr(0, eq)); break; }
+        }
+        if (!existing.empty() && existing != key) ::unsetenv(existing.c_str());
+    }
     ::setenv(key.c_str(), value.c_str(), 1);
 }
 
@@ -55,11 +73,60 @@ std::optional<std::filesystem::path> dir_link_target(const std::filesystem::path
     return named.lexically_normal();
 }
 
+// A name that cannot be removed because another process holds it (a running executable on
+// Windows) can still be renamed aside; the caller rewrites the freed name and the displaced copy
+// is swept once nothing maps it.
 bool displace_locked_file(const std::filesystem::path& path) {
+    namespace fs = std::filesystem;
     std::error_code ec;
-    if (!std::filesystem::exists(std::filesystem::symlink_status(path, ec))) return true;
-    std::filesystem::remove(path, ec);
-    return !std::filesystem::exists(std::filesystem::symlink_status(path, ec));
+    if (!fs::exists(fs::symlink_status(path, ec))) return true;
+    fs::remove(path, ec);
+    if (!fs::exists(fs::symlink_status(path, ec))) return true;
+    ec.clear();
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        auto aside = path;
+        aside += attempt == 0 ? std::string(".xlings.old")
+                              : ".xlings.old" + std::to_string(attempt);
+        if (fs::exists(fs::symlink_status(aside, ec))) { ec.clear(); continue; }
+        ec.clear();
+        if (os::fs::rename(path, aside, true).has_value()) return true;
+    }
+    return false;
+}
+
+luban::hostdoor::Client* image_host_door_client() {
+    // The native entry's door, started once for a host question the image's volume cannot answer.
+    static luban::hostdoor::Client client = [] {
+        const auto program = luban::platform::host_door_program();
+        if (program.empty())
+            return luban::hostdoor::Client{
+                luban::hostdoor::unreachable("no host door program was given to this image")};
+        std::vector<std::pair<std::string, std::string>> env;
+        for (const auto& [name, value] : luban::platform::environment()) env.emplace_back(name, value);
+        return luban::hostdoor::Client{luban::hostdoor::start(program, {"__door"}, std::move(env))};
+    }();
+    return &client;
+}
+
+bool file_is_executable(const std::filesystem::path& path) {
+    const auto caps = os::fs::caps(path.parent_path());
+    if (caps && caps->executable) {
+        std::error_code ec;
+        const auto perms = std::filesystem::status(path, ec).permissions();
+        if (ec) return false;
+        return (perms & (std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec
+                         | std::filesystem::perms::others_exec)) != std::filesystem::perms::none;
+    }
+    auto answer = image_host_door_client()->call("file_executable", luban::hostdoor::json{{"path", path.string()}});
+    if (!answer) return false;
+    return answer.value.value("executable", false);
+}
+
+bool set_file_executable(const std::filesystem::path& path, bool executable) {
+    if (os::fs::set_executable(path, executable)) return true;
+    auto answer = image_host_door_client()->call("set_executable",
+        luban::hostdoor::json{{"path", path.string()}, {"executable", executable}});
+    return static_cast<bool>(answer);
 }
 
 bool atomic_replace_executable(const std::filesystem::path& src, const std::filesystem::path& dst) {
@@ -72,13 +139,43 @@ bool atomic_replace_executable(const std::filesystem::path& src, const std::file
     fs::remove(tmp, ec);
     ec.clear();
     fs::copy_file(src, tmp, fs::copy_options::overwrite_existing, ec);
-    if (ec || !os::fs::set_executable(tmp, true)) {
+    // Marked where a file starts: an executable on a POSIX host, whichever volume the image saw;
+    // on Windows a program is started by its name.
+    if (ec || (luban::platform::on_posix() && !set_file_executable(tmp, true))) {
         fs::remove(tmp, ec);
         return false;
     }
     fs::rename(tmp, dst, ec);
-    if (ec) fs::remove(tmp, ec);
-    return !ec;
+    if (!ec) return true;
+    // Replacing a running executable (Windows) cannot be done by a rename over it; displace the
+    // occupant aside, rename the new file into the freed name, and restore on failure.
+    if (!fs::exists(fs::symlink_status(dst, ec))) {
+        fs::remove(tmp, ec);
+        return false;
+    }
+    ec.clear();
+    fs::path aside;
+    bool displaced = false;
+    for (int attempt = 0; attempt < 16 && !displaced; ++attempt) {
+        aside = dst;
+        aside += attempt == 0 ? std::string(".xlings.old")
+                              : ".xlings.old" + std::to_string(attempt);
+        if (fs::exists(fs::symlink_status(aside, ec))) { ec.clear(); continue; }
+        ec.clear();
+        displaced = os::fs::rename(dst, aside, true).has_value();
+    }
+    if (!displaced) {
+        fs::remove(tmp, ec);
+        return false;
+    }
+    ec.clear();
+    fs::rename(tmp, dst, ec);
+    if (ec) {
+        (void)os::fs::rename(aside, dst, true);
+        fs::remove(tmp, ec);
+        return false;
+    }
+    return true;
 }
 
 bool atomic_swap_paths(const std::filesystem::path&, const std::filesystem::path&) { return false; }
@@ -170,6 +267,7 @@ namespace luban::platform {
 bool is_quota_exceeded(std::error_code) { return false; }
 
 int dup_stdout_fd() { return -1; }
+int duplicate_descriptor(int) { return -1; }
 int open_null() { return -1; }   // no descriptor; the stream made of it is none
 bool write_fd(int fd, std::string_view data) {
     if (fd != 1 && fd != 2) return false;
@@ -234,7 +332,65 @@ std::error_code replace_file(const std::filesystem::path& from, const std::files
 namespace luban::platform {
 
 std::expected<bool, std::string> read_only_mount(const std::filesystem::path& path) {
-    return std::unexpected(path.string() + ": read-only namespace mount proof is not openkal's");
+    // The kernel's mount table (the same source fs_openkal reads a volume's type from): the
+    // longest mount point that covers the path says whether it is mounted read-only.
+    auto unescape = [](std::string_view field) {
+        std::string out;
+        for (std::size_t i = 0; i < field.size(); ++i) {
+            if (field[i] != '\\' || i + 3 >= field.size()) {
+                out.push_back(field[i]);
+                continue;
+            }
+            unsigned value = 0;
+            for (std::size_t k = 1; k <= 3; ++k) {
+                const char c = field[i + k];
+                if (c < '0' || c > '7') { value = 0; break; }
+                value = value * 8 + static_cast<unsigned>(c - '0');
+            }
+            if (value == 0 || value > 0xff) {
+                out.push_back(field[i]);
+                continue;
+            }
+            out.push_back(static_cast<char>(value));
+            i += 3;
+        }
+        return out;
+    };
+    auto has_option = [](std::string_view options, std::string_view wanted) {
+        for (auto part : std::views::split(options, ','))
+            if (std::string_view(part.begin(), std::ranges::distance(part)) == wanted) return true;
+        return false;
+    };
+    std::error_code ec;
+    const auto canonical = std::filesystem::weakly_canonical(path, ec);
+    const auto text = ec ? path.generic_string() : canonical.generic_string();
+    std::ifstream in("/proc/self/mountinfo");
+    if (!in) return std::unexpected(path.string() + ": cannot read the mount table (/proc/self/mountinfo)");
+    std::string best;
+    bool bestReadOnly = false;
+    bool found = false;
+    for (std::string line; std::getline(in, line);) {
+        std::vector<std::string_view> fields;
+        const std::string_view view(line);
+        for (auto part : std::views::split(view, ' '))
+            if (!part.empty()) fields.emplace_back(&*part.begin(), std::ranges::distance(part));
+        if (fields.size() < 7) continue;
+        const auto dash = std::ranges::find(fields.begin() + 6, fields.end(), std::string_view("-"));
+        if (dash == fields.end() || dash + 1 == fields.end()) continue;
+        const std::string mount = unescape(fields[4]);
+        const bool covers = text == mount || text.starts_with(mount == "/" ? "/" : mount + "/");
+        if (!covers || (found && mount.size() < best.size())) continue;
+        bool readOnly = has_option(fields[5], "ro");
+        if (!readOnly && !has_option(fields[5], "rw")) {
+            const auto super = dash + 3;
+            readOnly = super != fields.end() && has_option(*super, "ro");
+        }
+        best = mount;
+        bestReadOnly = readOnly;
+        found = true;
+    }
+    if (!found) return std::unexpected(path.string() + ": no mount in the mount table covers it");
+    return bestReadOnly;
 }
 
 }  // namespace luban::platform
@@ -248,7 +404,14 @@ bool clone_file(const std::filesystem::path&, const std::filesystem::path&) { re
 namespace luban::platform {
 
 std::optional<FileOwnership> file_ownership(const std::filesystem::path&) { return std::nullopt; }
-std::string kernel_release() { return {}; }
+
+std::string kernel_release() {
+    std::ifstream in("/proc/sys/kernel/osrelease");
+    std::string line;
+    if (!std::getline(in, line)) return {};
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    return line;
+}
 
 }  // namespace luban::platform
 

@@ -12,7 +12,8 @@ members = [
     "services/xbus",
     "services/xbus/tool",
     "libs/sha",
-    "libs/elfread",
+    "libs/archive",
+    "libs/okelf",
     "libs/http",
     "libs/runtime",
     "libs/testkit",
@@ -50,7 +51,7 @@ discover = ["!tests/unit/test_process_terminal.cpp", "!tests/unit/test_terminal_
 [dev-dependencies]
 mcpplibs.mtest      = "0.11.6"
 mcpplibs.os         = "0.4.14"
-mcpplibs.mwrap.libc = "17.0.0.1"
+mcpplibs.mwrap      = { version = "2026.12.17.1", features = ["libc"] }
 nlohmann.json       = "3.12.0"
 opensal.opensal = { path = "specs/opensal" }
 openbus.openbus = { path = "specs/openbus" }
@@ -60,7 +61,8 @@ luban.hostdoor  = { path = "hostdoor/client" }
 luban.hostdoor-host = { path = "hostdoor/host" }
 luban.xbus      = { path = "services/xbus" }
 luban.sha       = { path = "libs/sha" }
-luban.elfread   = { path = "libs/elfread" }
+luban.archive   = { path = "libs/archive" }
+luban.okelf      = { path = "libs/okelf" }
 luban.http      = { path = "libs/http" }
 luban.runtime   = { path = "libs/runtime" }
 luban.testkit   = { path = "libs/testkit" }

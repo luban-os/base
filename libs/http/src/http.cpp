@@ -1,6 +1,7 @@
 module luban.http;
 
 import std;
+import mcpplibs.os;
 import mcpplibs.tinyhttps;
 
 namespace luban::http {
@@ -501,6 +502,15 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
 }
 
 double probe_latency(const std::string& url, int timeoutMs) {
+    // A proxy carries every request: probing the origin directly would both
+    // bypass it and measure a path of its own. 0 is the neutral answer
+    // (the declaration's order is kept).
+    if (!resolve_proxy(url).empty()) return 0.0;
+    // An image's connect completes before it returns (openkal has no
+    // non-blocking connect), so a bound cannot cut a probe short; without a
+    // probe the URL stays in the order its declaration gave, to be tried by
+    // the request itself.
+    if constexpr (mcpplibs::os::is_image) return 0.0;
     global_init();
     mcpplibs::tinyhttps::Socket sock;
     // Extract host and port from URL

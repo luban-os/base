@@ -23,6 +23,13 @@ namespace sig = luban::platform::sig;
 
 constexpr bool kSessions = luban::platform::is_linux || luban::platform::is_macos;
 
+// Linux or macOS: a native build, or an image loaded on one of them (its supervisor is the native
+// entry, reached through `luban.subos.door::program()').
+bool sessions_here() {
+    if constexpr (os::is_openkal) return luban::platform::on_posix();
+    else return kSessions;
+}
+
 bool env_allowed(std::string_view name, const std::vector<std::string>& pass) {
     for (const auto& p : pass) {
         if (!p.empty() && p.back() == '*') {
@@ -56,79 +63,101 @@ struct Msg {
 };
 
 bool send_msg(int sock, const nlohmann::json& j, std::span<const int> fds = {}) {
-    return luban::platform::send_message(sock, j.dump(), fds);
+    if constexpr (os::is_openkal) {
+        (void)sock; (void)j; (void)fds;
+        return false;
+    } else {
+        return luban::platform::send_message(sock, j.dump(), fds);
+    }
 }
 
 std::optional<Msg> recv_msg(int sock) {
-    auto m = luban::platform::receive_message(sock);
-    if (!m) return std::nullopt;
-    Msg out{nlohmann::json::parse(m->data, nullptr, false), std::move(m->fds)};
-    if (out.json.is_discarded() || !out.json.is_object()) {
-        luban::platform::close_fds(out.fds);
-        out.json = nlohmann::json::object();
+    if constexpr (os::is_openkal) {
+        (void)sock;
+        return std::nullopt;
+    } else {
+        auto m = luban::platform::receive_message(sock);
+        if (!m) return std::nullopt;
+        Msg out{nlohmann::json::parse(m->data, nullptr, false), std::move(m->fds)};
+        if (out.json.is_discarded() || !out.json.is_object()) {
+            luban::platform::close_fds(out.fds);
+            out.json = nlohmann::json::object();
+        }
+        return out;
     }
-    return out;
 }
 
 bool answers(const luban::subos::HomeView& home, std::string_view instance) {
-    if constexpr (os::is_openkal) return false;
-    const int fd = luban::platform::unix_connect(wire::compat_socket(home, instance));
-    if (fd < 0) return false;
-    luban::platform::close_fd(fd);
-    return true;
+    if constexpr (os::is_openkal) {
+        (void)home; (void)instance;
+        return false;
+    } else {
+        const int fd = luban::platform::unix_connect(wire::compat_socket(home, instance));
+        if (fd < 0) return false;
+        luban::platform::close_fd(fd);
+        return true;
+    }
 }
 
 ExecResult join(const luban::subos::HomeView& home, std::string_view instance, const ExecRequest& r) {
-    if constexpr (os::is_openkal) return {kExitSetup, "setup", "no running session for '" + std::string(instance) + "'"};
-    const int fd = luban::platform::unix_connect(wire::compat_socket(home, instance));
-    if (fd < 0) return {kExitSetup, "setup", "no running session for '" + std::string(instance) + "'"};
-    std::optional<os::terminal::raw_mode> raw;
-    if (r.tty)
-        if (auto entered = os::terminal::raw_mode::enter({.pass_output = true})) raw.emplace(std::move(*entered));
-    nlohmann::json req{{"op", "exec"}, {"argv", r.argv}, {"env", r.env}, {"cwd", r.cwd}, {"tty", r.tty}};
-    if (!r.shell.empty()) req["shell"] = r.shell;
-    if (r.timeout) req["timeout_ms"] = r.timeout->count();
-    const int stdio[3] = {0, 1, 2};
-    if (!send_msg(fd, req, stdio)) {
-        luban::platform::close_fd(fd);
-        return {kExitSetup, "setup", "could not reach the session"};
-    }
-    // Ctrl-C and friends belong to the command, not to this client.
-    const int signal_fd = luban::platform::route_signals({sig::interrupt, sig::terminate, sig::hangup, sig::quit}, {sig::pipe});
-    ExecResult result{kExitSetup, "setup", "the session ended"};
-    while (true) {
-        luban::platform::PollFd p[2] = {{fd}, {signal_fd}};
-        luban::platform::poll_fds(p, -1);
-        for (int s : luban::platform::pending_signals()) send_msg(fd, {{"op", "signal"}, {"sig", s}});
-        if (!p[0].readable && !p[0].closed) continue;
-        auto m = recv_msg(fd);
-        if (!m) break;
-        luban::platform::close_fds(m->fds);
-        const auto& j = m->json;
-        if (j.contains("started")) continue;
-        if (j.contains("exit")) {
-            result = {j["exit"].get<int>(), "", ""};
-        } else if (j.contains("signal")) {
-            result = {128 + j["signal"].get<int>(), "", ""};
-        } else if (j.contains("error")) {
-            const int e = j.value("errno", 0);
-            const int code = luban::platform::is_not_found(e) ? kExitNotFound
-                           : luban::platform::is_not_executable(e) ? kExitCannotRun : kExitSetup;
-            result = {code, code == kExitSetup ? "setup" : "exec", j.value("error", "")};
+    if constexpr (os::is_openkal) {
+        (void)home; (void)instance; (void)r;
+        return {kExitSetup, "setup", "no running session for '" + std::string(instance) + "'"};
+    } else {
+        const int fd = luban::platform::unix_connect(wire::compat_socket(home, instance));
+        if (fd < 0) return {kExitSetup, "setup", "no running session for '" + std::string(instance) + "'"};
+        std::optional<os::terminal::raw_mode> raw;
+        if (r.tty)
+            if (auto entered = os::terminal::raw_mode::enter({.pass_output = true})) raw.emplace(std::move(*entered));
+        nlohmann::json req{{"op", "exec"}, {"argv", r.argv}, {"env", r.env}, {"cwd", r.cwd}, {"tty", r.tty}};
+        if (!r.shell.empty()) req["shell"] = r.shell;
+        if (r.timeout) req["timeout_ms"] = r.timeout->count();
+        const int stdio[3] = {0, 1, 2};
+        if (!send_msg(fd, req, stdio)) {
+            luban::platform::close_fd(fd);
+            return {kExitSetup, "setup", "could not reach the session"};
         }
-        break;
+        // Ctrl-C and friends belong to the command, not to this client.
+        const int signal_fd = luban::platform::route_signals({sig::interrupt, sig::terminate, sig::hangup, sig::quit}, {sig::pipe});
+        ExecResult result{kExitSetup, "setup", "the session ended"};
+        while (true) {
+            luban::platform::PollFd p[2] = {{fd}, {signal_fd}};
+            luban::platform::poll_fds(p, -1);
+            for (int s : luban::platform::pending_signals()) send_msg(fd, {{"op", "signal"}, {"sig", s}});
+            if (!p[0].readable && !p[0].closed) continue;
+            auto m = recv_msg(fd);
+            if (!m) break;
+            luban::platform::close_fds(m->fds);
+            const auto& j = m->json;
+            if (j.contains("started")) continue;
+            if (j.contains("exit")) {
+                result = {j["exit"].get<int>(), "", ""};
+            } else if (j.contains("signal")) {
+                result = {128 + j["signal"].get<int>(), "", ""};
+            } else if (j.contains("error")) {
+                const int e = j.value("errno", 0);
+                const int code = luban::platform::is_not_found(e) ? kExitNotFound
+                               : luban::platform::is_not_executable(e) ? kExitCannotRun : kExitSetup;
+                result = {code, code == kExitSetup ? "setup" : "exec", j.value("error", "")};
+            }
+            break;
+        }
+        luban::platform::close_fd(fd);
+        return result;
     }
-    luban::platform::close_fd(fd);
-    return result;
 }
 
 void stop(const luban::subos::HomeView& home, std::string_view instance) {
-    if constexpr (os::is_openkal) return;
-    if (const int fd = luban::platform::unix_connect(wire::compat_socket(home, instance)); fd >= 0) {
-        send_msg(fd, {{"op", "stop"}});
-        luban::platform::PollFd p{fd};
-        luban::platform::poll_fds(std::span(&p, 1), 5000);
-        luban::platform::close_fd(fd);
+    if constexpr (os::is_openkal) {
+        (void)home; (void)instance;
+        return;
+    } else {
+        if (const int fd = luban::platform::unix_connect(wire::compat_socket(home, instance)); fd >= 0) {
+            send_msg(fd, {{"op", "stop"}});
+            luban::platform::PollFd p{fd};
+            luban::platform::poll_fds(std::span(&p, 1), 5000);
+            luban::platform::close_fd(fd);
+        }
     }
 }
 
@@ -214,7 +243,7 @@ std::expected<Launch, std::string> launch_from_json(const nlohmann::json& j) {
 // ── discovery ────────────────────────────────────────────────────────
 
 std::optional<Info> find(const luban::subos::HomeView& home, std::string_view instance) {
-    if constexpr (!kSessions) return std::nullopt;
+    if (!sessions_here()) return std::nullopt;
     auto ip = wire::info_path(home, instance);
     std::error_code ec;
     if (!fs::exists(ip, ec)) return std::nullopt;
@@ -260,7 +289,7 @@ std::map<std::string, std::string> joined_env(const std::map<std::string, std::s
 }
 
 ExecResult join(const luban::subos::HomeView& home, std::string_view instance, const ExecRequest& r) {
-    if constexpr (!kSessions)
+    if (!sessions_here())
         return {kExitSetup, "setup", "sessions are not implemented on this platform yet"};
     if (r.argv.empty()) return {kExitSetup, "setup", "no command"};
     auto reached = reach(home, instance);

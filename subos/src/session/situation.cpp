@@ -30,7 +30,7 @@ std::optional<RootRecord> parse_root_record(std::string_view line) {
 }
 
 std::optional<RootRecord> root_record(const fs::path& etc) {
-    if constexpr (!luban::platform::is_linux) return std::nullopt;
+    if (!luban::platform::on_linux()) return std::nullopt;
     std::ifstream in(etc / "xlings" / "usr");
     std::string line;
     if (!std::getline(in, line)) return std::nullopt;
@@ -38,7 +38,7 @@ std::optional<RootRecord> root_record(const fs::path& etc) {
 }
 
 bool in_machine() {
-    if constexpr (!luban::platform::is_linux) return false;
+    if (!luban::platform::on_linux()) return false;
     std::ifstream in("/proc/cmdline");
     std::string word;
     while (in >> word)
@@ -89,7 +89,7 @@ Situation measure(const fs::path& home) {
     // to write (a Landlock fence says so only when tried).
     f.writable = !fs::exists(home, ec) || static_cast<bool>(std::ofstream(home / ".xlings.lock", std::ios::app));
     f.read_only = fs::exists(home, ec) && luban::platform::read_only_mount(home).value_or(false);
-    if constexpr (luban::platform::is_linux) {
+    if (luban::platform::on_linux()) {
         // A sandbox names its socket or has it inside; a machine's agent has
         // it inside, root's alone -- and `sudo` clears XLINGS_*, so a machine
         // is known by its kernel, not by a variable.

@@ -80,6 +80,13 @@ std::optional<std::string> own(const std::filesystem::path&, std::uint32_t, std:
 
 bool writable(const std::filesystem::path& p) { return os::fs::writable(p); }
 
+bool file_executable(const std::filesystem::path& p) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(p, ec);
+}
+
+std::optional<std::string> set_executable(const std::filesystem::path&, bool) { return std::nullopt; }
+
 bool rights_without_question() { return elevated(); }
 
 int run_with_rights(const std::vector<std::string>& argv) {

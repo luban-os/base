@@ -21,6 +21,9 @@ namespace luban {
 
 namespace platform_impl {
 
+bool file_is_executable(const std::filesystem::path&) { return true; }
+bool set_file_executable(const std::filesystem::path&, bool) { return true; }
+
 std::string user_ui_language() {
         wchar_t buf[LOCALE_NAME_MAX_LENGTH] {};
         const int n = ::GetUserDefaultLocaleName(buf, LOCALE_NAME_MAX_LENGTH);
@@ -531,6 +534,10 @@ bool is_quota_exceeded(std::error_code ec) {
 
 int dup_stdout_fd() {
         return ::_dup(1);
+    }
+
+int duplicate_descriptor(int fd) {
+        return fd < 0 ? -1 : ::_dup(fd);
     }
 
 bool write_fd(int fd, std::string_view data) {

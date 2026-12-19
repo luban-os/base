@@ -5,6 +5,7 @@ import luban.platform;
 import luban.subos.home_view;
 import luban.subos.ports;
 import luban.subos.tools;
+import luban.subos.door;
 import nlohmann.json;
 import luban.journal;
 
@@ -22,7 +23,7 @@ Backend backend_of(const tools::Found& f, bool usable = false) {
 }
 
 std::optional<Backend> payload_bwrap(const luban::subos::HomeView& home) {
-    for (const auto& f : tools::candidates("bwrap", home, luban::subos::Ports{}))
+    for (const auto& f : luban::subos::door::tool("bwrap", home, luban::subos::Ports{}))
         if (f.source == tools::Source::Payload) return backend_of(f);
     return std::nullopt;
 }
@@ -123,8 +124,8 @@ void probe_cached(std::vector<Backend>& all, const luban::subos::HomeView& home,
 
 std::vector<Backend> bwrap_candidates(const luban::subos::HomeView& home, const luban::subos::Ports& ports, bool fresh) {
     std::vector<Backend> out;
-    if constexpr (!luban::platform::is_linux) return out;
-    for (const auto& f : tools::candidates("bwrap", home, ports)) out.push_back(backend_of(f));
+    if (!luban::platform::on_linux()) return out;
+    for (const auto& f : luban::subos::door::tool("bwrap", home, ports)) out.push_back(backend_of(f));
     probe_cached(out, home, fresh);
     return out;
 }
@@ -144,12 +145,12 @@ std::optional<Backend> locate_bwrap(const luban::subos::HomeView& home, const lu
 std::optional<Backend> locate_proot(const luban::subos::HomeView& home, const luban::subos::Ports& ports) {
     // PATH is not searched: a `proot` on PATH may be an xlings shim, and
     // running it would move the whole session to whichever home owns it.
-    if (auto f = tools::first("proot", home, ports)) return backend_of(*f, true);
+    if (auto f = luban::subos::door::first_tool("proot", home, ports)) return backend_of(*f, true);
     return std::nullopt;
 }
 
 std::optional<fs::path> locate_pasta(const luban::subos::HomeView& home, const luban::subos::Ports& ports, std::string& why_not) {
-    auto found = tools::first("pasta", home, ports);
+    auto found = luban::subos::door::first_tool("pasta", home, ports);
     if (!found) {
         why_not = "pasta (passt) is not installed";
         return std::nullopt;
@@ -186,7 +187,7 @@ void probe_bwrap(Backend& b) {
 Caps probe(const luban::subos::HomeView& home, const luban::subos::Ports& ports) {
     Caps c;
     c.platform = std::string(platform_name());
-    if constexpr (luban::platform::is_linux) {
+    if (luban::platform::on_linux()) {
         c.bwrap = locate_bwrap(home, ports);
         c.proot = locate_proot(home, ports);
         c.userns = c.bwrap && c.bwrap->usable;

@@ -91,6 +91,26 @@ std::optional<std::string> own(const std::filesystem::path& p, std::uint32_t uid
 
 bool writable(const std::filesystem::path& p) { return os::fs::writable(p); }
 
+bool file_executable(const std::filesystem::path& p) {
+    struct stat st {};
+    if (::stat(p.c_str(), &st) != 0) return false;
+    return (st.st_mode & 0111) != 0;
+}
+
+std::optional<std::string> set_executable(const std::filesystem::path& p, bool executable) {
+    struct stat st {};
+    if (::stat(p.c_str(), &st) != 0)
+        return std::format("{} could not be read: {}", p.string(),
+                           std::error_code(errno, std::generic_category()).message());
+    const unsigned mode = static_cast<unsigned>(st.st_mode) & 07777u;
+    const unsigned next = executable ? (mode | ((mode & 0444u) >> 2)) : (mode & ~0111u);
+    if (next == mode) return std::nullopt;
+    if (::chmod(p.c_str(), static_cast<mode_t>(next)) != 0)
+        return std::format("{} could not be marked executable: {}", p.string(),
+                           std::error_code(errno, std::generic_category()).message());
+    return std::nullopt;
+}
+
 bool rights_without_question() {
     if (::geteuid() == 0) return true;
     // `-n': fail rather than ask; only the answer counts.
