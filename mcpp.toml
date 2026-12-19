@@ -50,7 +50,7 @@ discover = ["!tests/unit/test_process_terminal.cpp", "!tests/unit/test_terminal_
 
 [dev-dependencies]
 mcpplibs.mtest      = "0.11.6"
-mcpplibs.os         = "0.4.14"
+mcpplibs.os         = "0.4.15"
 mcpplibs.mwrap      = { version = "2026.12.17.1", features = ["libc"] }
 nlohmann.json       = "3.12.0"
 opensal.opensal = { path = "specs/opensal" }
