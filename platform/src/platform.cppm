@@ -262,8 +262,9 @@ namespace platform {
 
     // This program becomes argv's: its image replaced where the system replaces images (Linux,
     // macOS), keeping its identity, its terminal and its place among the processes waiting for
-    // it. Returns only when it did not: 127 when the program is not found, 126 when it cannot be
-    // run, and 127 where nothing replaces a program (Windows, an image), whose callers run it
+    // it; in an ok image the program runs bound to this one, is passed a request to end this one,
+    // and this one ends as it ended. Returns only when it did not: 127 when the program is not
+    // found, 126 when it cannot be run, and 127 in a native Windows program, whose callers run it
     // instead (run_argv). A name without a place is looked for on PATH as it is now.
     export int become(const std::vector<std::string>& argv);
 

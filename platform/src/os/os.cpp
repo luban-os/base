@@ -324,11 +324,16 @@ int run_system_command(std::string_view command) {
 
 // This program becomes argv's: its image replaced where the system replaces images (Linux,
 // macOS), keeping its identity, its terminal and its place among the processes waiting for it,
-// with SIGPIPE at its default as a shell starts a program (mcpplibs.os process::exec). Returns
-// only when it did not: 127 when the program is not found, 126 when it cannot be run, and 127
-// where nothing replaces a program (Windows, an image), whose callers run it instead (run_argv).
+// with SIGPIPE at its default as a shell starts a program (mcpplibs.os process::exec). In an ok
+// image, which replaces no image, the program runs in a unit bound to this one that holds the
+// terminal's foreground where this one holds it, a request to end this one is passed on to it, and
+// this one ends as it ended (mcpplibs.os 0.4.15). A program run as a child instead (run_argv) was
+// in a process group of its own and outlived a TERM to this one: `timeout 5 <shim>` left nvim
+// running, holding the caller's pipe (xim-pkgindex#2172). Returns only when it did not: 127 when
+// the program is not found, 126 when it cannot be run, and 127 in a native Windows program, whose
+// callers run it instead (run_argv).
 int become(const std::vector<std::string>& argv) {
-    if constexpr (!is_posix) {
+    if constexpr (!is_posix && !os::is_image) {
         return 127;
     } else {
         if (argv.empty()) return 127;
