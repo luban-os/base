@@ -21,7 +21,7 @@ kind = "lib"
 
 [dependencies]
 nlohmann.json = "3.12.0"
-mcpplibs.os = "0.4.17"
+mcpplibs.os = "0.4.19"
 luban.platform = { path = "../platform" }
 luban.runtime  = { path = "../libs/runtime" }
 luban.sha      = { path = "../libs/sha" }

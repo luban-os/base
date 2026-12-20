@@ -15,6 +15,7 @@ module;
 module luban.platform;
 
 import std;
+import mcpplibs.os;
 import luban.runtime.cancellation;
 
 namespace luban {
@@ -197,10 +198,7 @@ bool atomic_replace_executable(const std::filesystem::path& src,
         ec.clear();
 
         // Easy case: dst doesn't exist yet — just copy.
-        if (!fs::exists(dst, ec)) {
-            fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
-            return !ec;
-        }
+        if (!fs::exists(dst, ec)) return mcpplibs::os::fs::copy_file(src, dst).has_value();
         ec.clear();
 
         auto old_path = dst;
@@ -220,8 +218,7 @@ bool atomic_replace_executable(const std::filesystem::path& src,
         }
 
         // Step 2: copy new binary into the now-free dst path.
-        fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
-        if (ec) {
+        if (!mcpplibs::os::fs::copy_file(src, dst)) {
             // Try to restore old binary so we don't leave the user broken.
             ::MoveFileExW(old_path.wstring().c_str(),
                           dst.wstring().c_str(),

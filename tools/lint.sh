@@ -8,6 +8,8 @@
 #            (platform/src), a package's unit for one target (subos/src/host, hostdoor/host/src,
 #            libs/*/src/{posix,linux,macos,windows}.cpp), a service's backends (services/*/src/backend),
 #            the test kit's system binding (libs/testkit/src/sys); nowhere a preprocessor branch
+#   host     calls on the host whose answer differs in an ok image go through mcpplibs.os
+#            (tools/check_host_calls.sh, tools/host-calls.tsv)
 #   privacy  nothing identifies a person (no personal paths or emails); `privacy-ok: <why>` for a line
 #            that must
 set -euo pipefail
@@ -45,6 +47,7 @@ if [[ -n "$hits" ]]; then echo "privacy: these lines identify a person:"; echo "
 
 bash tools/lint_tools_provenance.sh || fail=1
 python3 -I tools/windows_header_hygiene.py || fail=1
+bash tools/check_host_calls.sh || fail=1
 
-[[ $fail == 0 ]] && echo "lint: PASS (layers, headers, privacy, the tools' provenance)"
+[[ $fail == 0 ]] && echo "lint: PASS (layers, headers, privacy, the tools' provenance, the host calls)"
 exit $fail

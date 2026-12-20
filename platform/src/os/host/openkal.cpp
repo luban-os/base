@@ -138,10 +138,10 @@ bool atomic_replace_executable(const std::filesystem::path& src, const std::file
     tmp += ".xlings.new";
     fs::remove(tmp, ec);
     ec.clear();
-    fs::copy_file(src, tmp, fs::copy_options::overwrite_existing, ec);
-    // Marked where a file starts: an executable on a POSIX host, whichever volume the image saw;
-    // on Windows a program is started by its name.
-    if (ec || (luban::platform::on_posix() && !set_file_executable(tmp, true))) {
+    // mcpplibs.os's copy, which an image's C library cannot make over a name. Marked where a
+    // file starts: an executable on a POSIX host, whichever volume the image saw; on Windows a
+    // program is started by its name.
+    if (!mcpplibs::os::fs::copy_file(src, tmp) || (luban::platform::on_posix() && !set_file_executable(tmp, true))) {
         fs::remove(tmp, ec);
         return false;
     }

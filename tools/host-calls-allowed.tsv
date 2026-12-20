@@ -1,0 +1,14 @@
+# The direct calls host-calls.tsv admits, a row a file and pattern, each with its reason.
+#
+# file	pattern	reason
+libs/okelf/src/okelf.cppm	(std::filesystem|[^a-z_:]fs)::permissions\(	the edited file's mode restored natively; in an image the executable property is kept by set_file_executable
+libs/testkit/src/testkit.cpp	(std::filesystem|[^a-z_:]fs)::(copy_file|copy)\(	the test kit's fixtures, laid out natively by the suites
+libs/testkit/src/testkit.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the test kit's fixtures, laid out natively by the suites
+platform/src/fs/asset_paths.cpp	(std::filesystem|[^a-z_:]fs)::(copy_file|copy)\(	a tree copied with reflink clones where the volume makes them; the target is removed first, so no copy writes over a name
+platform/src/fs/asset_paths.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the tree's modes kept natively; an image keeps the executable property (is_image)
+platform/src/fs/fs_caps.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	a scratch directory made the owner's alone before the volume is measured
+platform/src/platform.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the replaced file's mode kept natively; an image keeps the executable property (is_image)
+subos/src/root/library_cache.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the cache's directory made the owner's alone
+subos/src/session/supervisor.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the instance's run directory made the owner's alone
+subos/src/root/root_view.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the stage made the owner's alone
+subos/src/root/root_etc.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the root's /etc files carry the modes the system reads them by (0440 and the replaced file's), in the Luban OS root

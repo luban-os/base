@@ -98,10 +98,6 @@ auto make_client(int connectTimeoutSec, int readTimeoutSec, std::string_view url
     mcpplibs::tinyhttps::HttpClientConfig cfg;
     cfg.connectTimeoutMs = connectTimeoutSec * 1000;
     cfg.readTimeoutMs = readTimeoutSec * 1000;
-    if (auto cap = std::getenv("XLINGS_DOWNLOAD_CONNECT_TIMEOUT"); cap && *cap)
-        cfg.connectTimeoutMs = bounded_timeout_seconds(connectTimeoutSec, cap) * 1000;
-    if (auto cap = std::getenv("XLINGS_DOWNLOAD_IDLE_TIMEOUT"); cap && *cap)
-        cfg.readTimeoutMs = bounded_timeout_seconds(readTimeoutSec, cap) * 1000;
     cfg.verifySsl = true;
     cfg.keepAlive = false;
     cfg.maxRedirects = 10;
@@ -117,21 +113,6 @@ auto make_client(int connectTimeoutSec, int readTimeoutSec, std::string_view url
     return mcpplibs::tinyhttps::HttpClient(std::move(cfg));
 }
 
-std::pair<int, int> effective_low_speed_(int limitBytes, int windowSec) {
-    const char* env = std::getenv("XLINGS_DOWNLOAD_LOW_SPEED");
-    if (!env || !*env) return {limitBytes, windowSec};
-    std::string v = env;
-    if (v == "off" || v == "0") return {0, 0};
-    auto colon = v.find(':');
-    if (colon != std::string::npos) {
-        try {
-            int b = std::stoi(v.substr(0, colon));
-            int s = std::stoi(v.substr(colon + 1));
-            if (b >= 0 && s >= 0) return {b, s};
-        } catch (...) {}
-    }
-    return {limitBytes, windowSec};
-}
 
 std::string human_bytes_(std::uintmax_t bytes) {
     constexpr std::array<const char*, 5> units { "B", "KB", "MB", "GB", "TB" };
@@ -185,14 +166,8 @@ std::optional<LandedVerdict> check_landed_(const std::filesystem::path& dest,
     return std::nullopt;
 }
 
-bool space_check_enabled_() {
-    const char* env = std::getenv("XLINGS_DOWNLOAD_SPACE_CHECK");
-    if (!env) return true;
-    std::string_view v = env;
-    return !(v == "off" || v == "0");
-}
 
-DownloadFileResult download_once(const std::string& url, const std::filesystem::path& dest, int connectSec, int maxSec, int lowSpeedLimitBytes, int lowSpeedTimeSec, std::function<void(double, double)> onProgress, std::function<bool()> isCancelled, int totalTimeoutSec) {
+DownloadFileResult download_once(const std::string& url, const std::filesystem::path& dest, int connectSec, int maxSec, int lowSpeedLimitBytes, int lowSpeedTimeSec, int idleSec, bool spaceCheck, std::function<void(double, double)> onProgress, std::function<bool()> isCancelled, int totalTimeoutSec) {
     StallDetector detector(lowSpeedLimitBytes, lowSpeedTimeSec);
 
     // With the watchdog enabled, lower the per-read socket timeout so a
@@ -202,20 +177,19 @@ DownloadFileResult download_once(const std::string& url, const std::filesystem::
     if (detector.enabled()) {
         readSec = std::min(maxSec, std::max(30, 2 * lowSpeedTimeSec));
     }
+    // A socket that sends nothing ends at the source's idle bound as well.
+    if (idleSec > 0) readSec = std::min(readSec, idleSec);
     auto client = make_client(connectSec, readSec, url);
 
     bool stalled = false;
     auto t0 = std::chrono::steady_clock::now();
-    int idleSec = 0;
-    if (auto value = std::getenv("XLINGS_DOWNLOAD_IDLE_TIMEOUT"); value && *value)
-        idleSec = bounded_timeout_seconds(readSec, value);
     TransferBudget budget(idleSec, totalTimeoutSec);
     bool budgetExpired = false;
     auto elapsed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
 
     // Asked once, at the first figure the server gives: a disk that cannot
     // hold the body stops the transfer before it is spent, instead of after.
-    bool spaceChecked = !space_check_enabled_();
+    bool spaceChecked = !spaceCheck;
     std::uintmax_t shortBy = 0;
     std::int64_t needed = 0;
 
@@ -387,8 +361,6 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
     std::error_code ec;
     std::filesystem::create_directories(opts.destFile.parent_path(), ec);
 
-    auto [lowSpeedBytes, lowSpeedSecs] = detail_::effective_low_speed_(
-        opts.lowSpeedLimitBytes, opts.lowSpeedTimeSec);
 
     // Breadth first: every candidate gets its first attempt before any
     // candidate gets its second.
@@ -444,7 +416,8 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
                     ? opts.loopbackHttp(url, opts.destFile)
                 : detail_::download_once(url, opts.destFile,
                       opts.connectTimeoutSec, opts.maxTimeSec,
-                      lowSpeedBytes, lowSpeedSecs,
+                      opts.lowSpeedLimitBytes, opts.lowSpeedTimeSec,
+                      opts.idleTimeoutSec, opts.spaceCheck,
                       opts.onProgress, opts.isCancelled, opts.totalTimeoutSec);
             if (r.success) {
                 // What the file holds is checked against what the transfer
