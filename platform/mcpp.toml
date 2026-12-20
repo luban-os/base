@@ -43,7 +43,7 @@ luban.hostdoor = { path = "../hostdoor/client" }   # a host question an image ca
 # a start without a controlling terminal; design O3, O4); 0.4.12 (openkal 0.26.4: output passed
 # as written in raw mode, the terminal's modes kept, the standard streams to hand on; S5); 0.4.13
 # (a program started on streams handed over, a wait that leaves ending to another thread; S4).
-mcpplibs.os = "0.4.17"
+mcpplibs.os = "0.4.19"
 
 # Every unit but the per-target ones below (design 2026-12-11, principle 20, D26: a target's own
 # code is chosen here, never by the preprocessor).
