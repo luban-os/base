@@ -7,6 +7,8 @@ export namespace luban::http {
 
 // Consumer-owned deadlines also bound DNS, redirects and process startup.
 // These are socket caps, shared with the actual downloader's proxy/TLS client.
+// The smaller of `configured` and the whole seconds `overrideValue` states (1 to 86400); `configured`
+// when it states none. For a caller that reads its own settings.
 int bounded_timeout_seconds(int configured, std::string_view overrideValue);
 struct ProbeResult {
     std::string host;
@@ -67,10 +69,21 @@ struct DownloadOptions {
     // .agents/docs/2026-06-04-github-asset-adaptive-mirror.md):
     // abort an attempt whose windowed average speed stays below
     // lowSpeedLimitBytes for lowSpeedTimeSec, and move to the next
-    // candidate URL. 0 in either field disables. Env override:
-    // XLINGS_DOWNLOAD_LOW_SPEED=off | <bytes>:<secs>.
+    // candidate URL. 0 in either field disables.
     int lowSpeedLimitBytes { 10 * 1024 };
     int lowSpeedTimeSec    { 15 };
+    // A source that sends no byte for this many seconds is given up and the
+    // next candidate tried; 0 bounds it by maxTimeSec alone.
+    int idleTimeoutSec     { 0 };
+    // Whether the destination's free space is asked at the first figure the
+    // server gives.
+    bool spaceCheck        { true };
+    // EVERY SETTING IS A VALUE THE CALLER STATES (mcpp#1115 W4). This library
+    // reads no variable of the process for them: a program that holds xlings
+    // as a library states its variables for the call, not into its own
+    // environment, and a bound read from the environment was then not there
+    // (a source that sent nothing was kept past the caller's own watchdog,
+    // which stopped the install before the next source was tried).
     std::function<void(double total, double now)> onProgress;
     std::function<bool()> isCancelled;      // returns true to abort download
     std::function<void(std::string_view)> onUrlAttempt; // before every candidate attempt
@@ -189,11 +202,6 @@ std::string env_proxy_for_(std::string_view url);
 auto make_client(int connectTimeoutSec, int readTimeoutSec, std::string_view url)
     -> mcpplibs::tinyhttps::HttpClient;
 
-// Resolve the effective stall-watchdog parameters: env override > options.
-//   XLINGS_DOWNLOAD_LOW_SPEED=off|0      → disabled
-//   XLINGS_DOWNLOAD_LOW_SPEED=<b>:<s>    → custom limit bytes / window secs
-std::pair<int, int> effective_low_speed_(int limitBytes, int windowSec);
-
 // What landed on disk, checked against what the transfer reported, before
 // anything reads the file's content. nullopt when the two agree. Only a
 // transfer that reported a size can be judged; one that reported nothing is
@@ -217,7 +225,8 @@ std::uintmax_t space_shortfall_(std::optional<std::uintmax_t> available,
 std::string human_bytes_(std::uintmax_t bytes);
 
 // Single download attempt: stream GET url → dest file with progress + cancel
-// + optional stall watchdog.
+// + optional stall watchdog; `idleSec` (0: none) gives the source up when no
+// byte has come for that long, `spaceCheck` asks the destination's free space.
 DownloadFileResult download_once(
     const std::string& url,
     const std::filesystem::path& dest,
@@ -225,6 +234,8 @@ DownloadFileResult download_once(
     int maxSec,
     int lowSpeedLimitBytes,
     int lowSpeedTimeSec,
+    int idleSec,
+    bool spaceCheck,
     std::function<void(double, double)> onProgress,
     std::function<bool()> isCancelled = nullptr,
     int totalTimeoutSec = 0
