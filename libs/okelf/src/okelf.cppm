@@ -35,6 +35,7 @@ export import :verify;
 
 import std;
 import luban.platform;
+import mcpplibs.os;
 
 export namespace luban::okelf {
 
@@ -85,10 +86,11 @@ inline std::expected<std::filesystem::path, Error> write_copy(const std::filesys
     const auto fail = [&](std::string why) { return std::unexpected(Error{file, std::move(why)}); };
     const auto copy = temporary_beside(file);
     std::error_code ec;
-    fs::copy_file(file, copy, fs::copy_options::overwrite_existing, ec);
-    if (ec) return fail("cannot be copied beside itself to be written (" + ec.message() + ")");
+    // mcpplibs.os's copy: writable whatever the file is, and kept as one that may be
+    // started where it was, in a native build and an ok image alike.
+    if (auto copied = mcpplibs::os::fs::copy_file(file, copy); !copied)
+        return fail("cannot be copied beside itself to be written (" + copied.error().message() + ")");
     const auto cleanup = [&] { std::error_code ignored; fs::remove(copy, ignored); };
-    fs::permissions(copy, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::add, ec);
     if (patch.appendAt) {
         fs::resize_file(copy, patch.appendAt + patch.append.size(), ec);
         if (ec) { cleanup(); return fail("cannot grow to hold the new segment (" + ec.message() + ")"); }

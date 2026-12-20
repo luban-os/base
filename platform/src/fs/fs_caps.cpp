@@ -1,6 +1,7 @@
 module luban.platform;
 import :fs_caps;
 import std;
+import mcpplibs.os;
 
 namespace luban::platform {
 
@@ -154,8 +155,10 @@ std::expected<PlacedFile, std::string> place_file(const fs::path& source, const 
         }
     }
     ec.clear();
-    fs::copy_file(source, destination, fs::copy_options::none, ec);
-    if (ec) return std::unexpected(placed.why + "; the copy failed too: " + ec.message());
+    // Without replacing, as `copy_options::none`; whether it may be started is kept in an
+    // ok image too (mcpplibs.os).
+    if (auto copied = mcpplibs::os::fs::copy_file(source, destination, false); !copied)
+        return std::unexpected(placed.why + "; the copy failed too: " + copied.error().message());
     // The source's time, so a copy says which file it was made from without
     // reading either (the shims' copies do the same, xself/init.cpp).
     const auto when = fs::last_write_time(source, ec);

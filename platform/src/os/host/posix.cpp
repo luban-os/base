@@ -22,6 +22,7 @@ module;
 module luban.platform;
 
 import std;
+import mcpplibs.os;
 
 namespace luban {
 
@@ -170,31 +171,15 @@ bool atomic_replace_executable(const std::filesystem::path& src,
             ec.clear();
         }
 
-        fs::copy_file(src, tmp, fs::copy_options::overwrite_existing, ec);
-        if (ec) {
+        // mcpplibs.os's copy and mark: what the volume records of a program, under any C library.
+        if (!mcpplibs::os::fs::copy_file(src, tmp) || !mcpplibs::os::fs::set_executable(tmp, true)) {
             std::error_code rmec;
             fs::remove(tmp, rmec);
             return false;
         }
 
-        fs::permissions(tmp,
-            fs::perms::owner_all
-          | fs::perms::group_read | fs::perms::group_exec
-          | fs::perms::others_read | fs::perms::others_exec,
-            fs::perm_options::replace, ec);
-        ec.clear();
-
         fs::rename(tmp, dst, ec);
         if (!ec) return true;
-
-        // Cross-filesystem fallback (rare: ec == EXDEV). copy + remove tmp.
-        if (ec == std::errc::cross_device_link) {
-            ec.clear();
-            fs::copy_file(tmp, dst, fs::copy_options::overwrite_existing, ec);
-            std::error_code rmec;
-            fs::remove(tmp, rmec);
-            return !ec;
-        }
 
         std::error_code rmec;
         fs::remove(tmp, rmec);

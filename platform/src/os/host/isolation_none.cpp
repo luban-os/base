@@ -31,26 +31,20 @@ bool complete_exec(int, std::uint64_t, bool) { return false; }
 
 namespace {
 
-// A volume without mode words (an image's) does not carry the execute property through copy:
-// restore it from the source after the copy.
-void keep_executable(const fs::path& from, const fs::path& to) {
-    std::error_code ec;
-    if (fs::is_symlink(fs::symlink_status(from, ec))) return;
-    if (fs::is_regular_file(from, ec)) {
-        if (file_is_executable(from)) (void)set_file_executable(to, true);
-        return;
-    }
-    if (!fs::is_directory(from, ec)) return;
-    for (auto it = fs::recursive_directory_iterator(from, fs::directory_options::skip_permission_denied, ec);
-         !ec && it != std::default_sentinel; it.increment(ec)) {
-        std::error_code sec;
-        if (it->is_symlink(sec) || !it->is_regular_file(sec)) continue;
-        const auto relative = it->path().lexically_relative(from);
-        if (relative.empty() || relative.is_absolute()) continue;
-        if (file_is_executable(it->path())) (void)set_file_executable(to / relative, true);
-    }
-}
 
+}  // namespace
+
+namespace {
+// A file or a tree copied over what is there, links made again, keeping whether each file may
+// be started: mcpplibs.os's copy, the same in a native build and an ok image, whose C library
+// keeps no mode and refuses to change one over an existing file.
+std::expected<void, std::string> copy_over(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    const auto copied = fs::is_directory(from, ec) ? mcpplibs::os::fs::copy_tree(from, to)
+                                                   : mcpplibs::os::fs::copy_file(from, to);
+    if (!copied) return std::unexpected("copy failed: " + copied.error().message());
+    return {};
+}
 }  // namespace
 
 std::expected<void, std::string> copy_into_beneath(const fs::path& src, const fs::path& root, const fs::path& rel) {
@@ -58,19 +52,11 @@ std::expected<void, std::string> copy_into_beneath(const fs::path& src, const fs
     auto to = root / rel;
     if (fs::is_directory(to, ec) && !fs::is_directory(src, ec)) to /= src.filename();
     fs::create_directories(to.parent_path(), ec);
-    fs::copy(src, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-    if (ec) return std::unexpected("copy failed: " + ec.message());
-    keep_executable(src, to);
-    return {};
+    return copy_over(src, to);
 }
 
 std::expected<void, std::string> copy_out_of_beneath(const fs::path& root, const fs::path& rel, const fs::path& dst) {
-    std::error_code ec;
-    fs::copy(root / rel, dst, fs::copy_options::recursive | fs::copy_options::overwrite_existing
-                                  | fs::copy_options::copy_symlinks, ec);
-    if (ec) return std::unexpected("copy failed: " + ec.message());
-    keep_executable(root / rel, dst);
-    return {};
+    return copy_over(root / rel, dst);
 }
 
 bool mount_kernel_fs(std::string_view, const fs::path&) { return false; }
