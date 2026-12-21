@@ -73,7 +73,8 @@ bool complete_exec(int listener, std::uint64_t id, bool allow);
 // (openat2 RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS, a per-component O_NOFOLLOW
 // walk before Linux 5.6). A link at the destination is replaced, a linked
 // directory on the way refused, and a link copied out is copied as a link.
-// Elsewhere: std::filesystem's copy.
+// Elsewhere the same rules hold by a walk over the path's parts, and the copy is
+// mcpplibs.os's (it keeps whether a file may be started).
 
 // host `src` -> `root` / `rel` (a file, a directory's contents; `rel` ending
 // in `/` or naming a directory of its own receives `src` inside it).

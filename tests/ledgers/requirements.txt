@@ -459,3 +459,8 @@ INSTANCE-LOCK
 
 # a presentation that fails leaves the root at the generation it had
 ROOT-PRESENT-FAIL
+
+# a copy into an instance's own tree and out of it holds one set of rules on every system: a
+# destination that ends in a separator or names a directory receives the file inside it, a part on
+# the way that is a link off the tree refuses the copy, a link at the destination is replaced
+PLATFORM-COPY-BENEATH
