@@ -50,7 +50,13 @@ std::expected<void, std::string> copy_over(const fs::path& from, const fs::path&
 std::expected<void, std::string> copy_into_beneath(const fs::path& src, const fs::path& root, const fs::path& rel) {
     std::error_code ec;
     auto to = root / rel;
-    if (fs::is_directory(to, ec) && !fs::is_directory(src, ec)) to /= src.filename();
+    // A file onto a directory of the instance's own, or onto a path that ends in `/`: into it,
+    // as cp does and as isolation_linux's copy_into_beneath does. mcpplibs.os's copy replaces
+    // the name it is given and never reads a directory there as "into".
+    if (!fs::is_directory(src, ec)) {
+        if (!rel.has_filename()) to = root / rel.parent_path() / src.filename();
+        else if (fs::is_directory(to, ec)) to /= src.filename();
+    }
     fs::create_directories(to.parent_path(), ec);
     return copy_over(src, to);
 }
