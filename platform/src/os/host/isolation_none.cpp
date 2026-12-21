@@ -30,39 +30,64 @@ bool complete_exec(int, std::uint64_t, bool) { return false; }
 }  // namespace seccomp
 
 namespace {
-
-
-}  // namespace
-
-namespace {
-// A file or a tree copied over what is there, links made again, keeping whether each file may
-// be started: mcpplibs.os's copy, the same in a native build and an ok image, whose C library
-// keeps no mode and refuses to change one over an existing file.
-std::expected<void, std::string> copy_over(const fs::path& from, const fs::path& to) {
+// A file or a tree copied over what is there, keeping whether each file may be started:
+// mcpplibs.os's copy, the same in a native build and an ok image, whose C library keeps no
+// mode and refuses to change one over an existing file. `follow`: a link is copied as what it
+// leads to (into the tree, as the standard library's copy without copy_symlinks did); else it
+// is made again (out of the tree: a link copied out is copied as a link).
+std::expected<void, std::string> copy_over(const fs::path& from, const fs::path& to, bool follow) {
     std::error_code ec;
-    const auto copied = fs::is_directory(from, ec) ? mcpplibs::os::fs::copy_tree(from, to)
-                                                   : mcpplibs::os::fs::copy_file(from, to);
+    const auto st = follow ? fs::status(from, ec) : fs::symlink_status(from, ec);
+    const auto copied = fs::is_regular_file(st)
+        ? mcpplibs::os::fs::copy_file(from, to)
+        : mcpplibs::os::fs::copy_tree(from, to, {.follow_links = follow});
     if (!copied) return std::unexpected("copy failed: " + copied.error().message());
     return {};
+}
+
+// The first part of `rel`, short of its last component, that is a link or `..': the tree's own
+// paths are taken without following a link at any level, as isolation_linux's walk takes them,
+// so a link inside the tree that leads out of it refuses the copy instead of carrying it out.
+// Empty where there is none.
+fs::path off_the_tree(const fs::path& root, const fs::path& rel) {
+    fs::path at = root, walked;
+    for (const auto& part : rel.parent_path()) {
+        if (part.empty() || part == ".") continue;
+        walked /= part;
+        if (part == "..") return walked;
+        at /= part;
+        std::error_code ec;
+        if (fs::is_symlink(fs::symlink_status(at, ec))) return walked;
+    }
+    return {};
+}
+
+std::unexpected<std::string> refused(const fs::path& part) {
+    return std::unexpected("copy refused: " + part.generic_string()
+                           + " leads off the tree (a link or `..'), and a path inside is taken without one");
 }
 }  // namespace
 
 std::expected<void, std::string> copy_into_beneath(const fs::path& src, const fs::path& root, const fs::path& rel) {
     std::error_code ec;
-    auto to = root / rel;
-    // A file onto a directory of the instance's own, or onto a path that ends in `/`: into it,
-    // as cp does and as isolation_linux's copy_into_beneath does. mcpplibs.os's copy replaces
-    // the name it is given and never reads a directory there as "into".
+    // A file onto a directory of the tree's own, or onto a path that ends in `/`: into it, as cp
+    // does and as isolation_linux's copy_into_beneath does. mcpplibs.os's copy replaces the name
+    // it is given and never reads a directory there as "into"; a link at the destination is
+    // replaced as a name.
+    auto target = rel;
     if (!fs::is_directory(src, ec)) {
-        if (!rel.has_filename()) to = root / rel.parent_path() / src.filename();
-        else if (fs::is_directory(to, ec)) to /= src.filename();
+        if (!rel.has_filename()) target = rel.parent_path() / src.filename();
+        else if (fs::is_directory(fs::symlink_status(root / rel, ec))) target = rel / src.filename();
     }
+    if (const auto part = off_the_tree(root, target); !part.empty()) return refused(part);
+    const auto to = root / target;
     fs::create_directories(to.parent_path(), ec);
-    return copy_over(src, to);
+    return copy_over(src, to, true);
 }
 
 std::expected<void, std::string> copy_out_of_beneath(const fs::path& root, const fs::path& rel, const fs::path& dst) {
-    return copy_over(root / rel, dst);
+    if (const auto part = off_the_tree(root, rel); !part.empty()) return refused(part);
+    return copy_over(root / rel, dst, false);
 }
 
 bool mount_kernel_fs(std::string_view, const fs::path&) { return false; }

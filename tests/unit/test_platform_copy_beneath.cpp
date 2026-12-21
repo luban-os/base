@@ -71,4 +71,28 @@ int main() {
         expect(read(dir / "out.txt") == "a");
         fs::remove_all(dir);
     };
+
+    "a link inside the tree is not followed out of it; at the destination it is replaced"_test = [] {
+        const auto dir = scratch("link");
+        const auto root = dir / "root";
+        const auto outside = dir / "outside";
+        fs::create_directories(root / "tmp");
+        fs::create_directories(outside);
+        write(outside / "kept.txt", "host");
+        write(dir / "in.txt", "copied");
+        std::error_code ec;
+        fs::create_directory_symlink(outside, root / "tmp" / "escape", ec);
+        if (ec) skip("this user may not make a link here (Windows without the right): " + ec.message());
+        auto done = luban::platform::copy_into_beneath(dir / "in.txt", root, fs::path("tmp") / "escape" / "kept.txt");
+        expect(!done.has_value()) << "a copy through a link that leads off the tree was made";
+        expect(read(outside / "kept.txt") == "host");
+        done = luban::platform::copy_out_of_beneath(root, fs::path("tmp") / "escape" / "kept.txt", dir / "out.txt");
+        expect(!done.has_value()) << "a copy out through a link that leads off the tree was made";
+        done = luban::platform::copy_into_beneath(dir / "in.txt", root, fs::path("tmp") / "escape");
+        expect(fatal(done.has_value())) << (done ? std::string{} : done.error());
+        expect(!fs::is_symlink(fs::symlink_status(root / "tmp" / "escape"))) << "the link at the destination stayed";
+        expect(read(root / "tmp" / "escape") == "copied");
+        expect(read(outside / "kept.txt") == "host");
+        fs::remove_all(dir);
+    };
 }
