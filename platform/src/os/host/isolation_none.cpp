@@ -82,6 +82,9 @@ std::expected<void, std::string> copy_into_beneath(const fs::path& src, const fs
     if (const auto part = off_the_tree(root, target); !part.empty()) return refused(part);
     const auto to = root / target;
     fs::create_directories(to.parent_path(), ec);
+    // The link itself goes first: Windows renames nothing onto a link to a directory, which is a
+    // directory there, and the copy would be refused instead of replacing the name.
+    if (fs::is_symlink(fs::symlink_status(to, ec))) fs::remove(to, ec);
     return copy_over(src, to, true);
 }
 
