@@ -121,9 +121,15 @@ void read_peer(const std::shared_ptr<Shared>& shared, From from, std::uint64_t w
     }).detach();
 }
 
-// Accepts at `listener` until the session ends; the end connects to the name once to wake it.
-void accept_at(const std::shared_ptr<Shared>& shared, From from, std::shared_ptr<ch::listener> listener) {
-    std::thread([shared, from, listener] {
+struct Accepting {
+    std::shared_ptr<ch::listener> listener;
+    std::thread thread;
+    std::future<void> ended;
+};
+
+// Accepts at `listener` until the session ends (`end_accepting`).
+Accepting accept_at(const std::shared_ptr<Shared>& shared, From from, std::shared_ptr<ch::listener> listener) {
+    std::packaged_task<void()> accepting([shared, from, listener] {
         for (;;) {
             auto peer = listener->accept();
             if (shared->closing.load()) return;
@@ -136,12 +142,19 @@ void accept_at(const std::shared_ptr<Shared>& shared, From from, std::shared_ptr
             shared->queue.push({.kind = Kind::Arrived, .from = from, .who = who, .peer = held});
             read_peer(shared, from, who, held);
         }
-    }).detach();
+    });
+    auto ended = accepting.get_future();
+    return {std::move(listener), std::thread(std::move(accepting)), std::move(ended)};
 }
 
-void wake(const std::shared_ptr<ch::listener>& listener) {
-    if (!listener || !*listener) return;
-    (void)ch::endpoint::connect(listener->where().parent_path(), listener->where().filename().string());
+// After `closing`: a connection to the name wakes the thread, and the session waits for it, so that none
+// of its threads closes a listener while the program ends. The name may be gone, or another session's by
+// now: then nothing wakes the thread, and it is left in its wait.
+void end_accepting(Accepting& a) {
+    if (!a.thread.joinable()) return;
+    (void)ch::endpoint::connect(a.listener->where().parent_path(), a.listener->where().filename().string());
+    if (a.ended.wait_for(std::chrono::seconds(2)) == std::future_status::ready) a.thread.join();
+    else a.thread.detach();
 }
 
 struct Joiner {
@@ -361,8 +374,9 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
             shared->queue.push({.kind = Kind::Control, .message = std::move(*m)});
         shared->queue.push({.kind = Kind::ControlGone});
     }).detach();
-    accept_at(shared, From::Joiner, sessions_held);
-    if (brokers) accept_at(shared, From::Caller, brokers);
+    auto joining = accept_at(shared, From::Joiner, sessions_held);
+    Accepting brokering;
+    if (brokers) brokering = accept_at(shared, From::Caller, brokers);
     std::jthread relayer;
     if (proxyRelay) {
         relayer = std::jthread([&, bridge = (*proxyBridge)[0]](std::stop_token stop) {
@@ -777,8 +791,8 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
 
     // The end: nobody is admitted any more, what runs is told, the names go.
     shared->closing.store(true);
-    wake(sessions_held);
-    wake(brokers);
+    end_accepting(joining);
+    end_accepting(brokering);
     for (auto& c : joiners)
         if (c.peer && c.exec_id) wire::send(*c.peer, {{"error", "the session ended"}, {"phase", "setup"}});
     joiners.clear();
