@@ -690,6 +690,26 @@ UTest Xbus__AStreamsEndComesAfterWhatWasWritten{"Xbus.AStreamsEndComesAfterWhatW
     }
 }};
 
+// Taken, written to and closed before whoever opened it looks: it was open, and gives what was written.
+UTest Xbus__AStreamClosedAtOnceWasOpenAllTheSame{"Xbus.AStreamClosedAtOnceWasOpenAllTheSame", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-STREAM"}, [] {
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-brief"};
+    Running r(home.root);
+    auto server = node(r.at, "server");
+    auto client = node(r.at, "client");
+    expect(fatal(static_cast<bool>(server->offer_stream("service/demo/brief", {}, [](luban::xbus::Stream st) {
+        static_cast<void>(st.write("all of it", 10s));
+        st.close();
+    }))));
+    for (int k = 0; k < 200; ++k) {
+        auto st = client->open("service/demo/brief");
+        expect(fatal(static_cast<bool>(st.has_value()))) << why(st) << " after " << k;
+        std::string got;
+        while (const auto chunk = st->read(10s)) got += chunk->bytes;
+        expect(fatal(eq(got, std::string{"all of it"}))) << "after " << k;
+    }
+}};
+
 // A frame begun is finished before any other (design 2026-10-22 §6.2): over
 // a socket that takes a few KiB a write (macOS's 8 KiB buffer), a control
 // frame queued while a bulk one is half written waits for it -- between its

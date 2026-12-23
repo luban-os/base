@@ -691,14 +691,15 @@ std::expected<Stream, CallError> Node::open(std::string path, std::string_view b
     Fields env{{"path", path}, {"credit", std::to_string(so.window)}};
     if (!impl_->send_with(Frame{.kind = static_cast<std::uint8_t>(Kind::stream_open), .channel = ch, .payload = openbus::address(env, body)}, {}))
         return std::unexpected(CallError{openbus::ErrorCode::gone, "not connected to an openbus router"});
-    // Open once the other side grants its first credit; not, when it answers an error.
+    // Open once the other side grants its first credit; not, when it answers an error. A stream it has closed by the
+    // time this is seen was open: what it wrote is read, then the end.
     std::unique_lock l(st->m);
     if (!st->cv.wait_for(l, timeout, [&] { return st->granted || st->ended; })) {
         l.unlock();
         Stream(st).close();
         return std::unexpected(CallError{openbus::ErrorCode::deadline, "the stream was not taken in time"});
     }
-    if (st->ended) return std::unexpected(CallError{openbus::ErrorCode::not_found, st->error.empty() ? "the stream ended" : st->error});
+    if (st->ended && !st->granted) return std::unexpected(CallError{openbus::ErrorCode::not_found, st->error.empty() ? "the stream ended" : st->error});
     return Stream(st);
 }
 

@@ -201,6 +201,24 @@ UTest Xbus__AProgramOfDescriptorsReachesTheSameRouter{"Xbus.AProgramOfDescriptor
     expect(static_cast<bool>(here->call("service/there")));
 }};
 
+UTest Xbus__AStreamClosedAtOnceWasOpenAllTheSame{"Xbus.AStreamClosedAtOnceWasOpenAllTheSame", tag{"area:luban"}, clause{"XBUS-STREAM"}, [] {
+    const Home home{"xbus-brief"};
+    const Address at{"local", (home.root / "bus").string()};
+    Running r({at});
+    auto server = node(at, "server"), client = node(at, "client");
+    expect(fatal(static_cast<bool>(server->offer_stream("service/brief", {}, [](luban::xbus::Stream st) {
+        static_cast<void>(st.write("all of it", 10s));
+        st.close();
+    }))));
+    for (int k = 0; k < 200; ++k) {
+        auto st = client->open("service/brief");
+        expect(fatal(static_cast<bool>(st.has_value()))) << (st ? std::string{} : st.error().message) << " after " << k;
+        std::string got;
+        while (const auto chunk = st->read(10s)) got += chunk->bytes;
+        expect(fatal(eq(got, std::string{"all of it"}))) << "after " << k;
+    }
+}};
+
 UTest Xbus__WhatARouterLeftAtItsNameIsNobodys{"Xbus.WhatARouterLeftAtItsNameIsNobodys", tag{"area:luban"}, clause{"XBUS-NAMES"}, [] {
     const Home home{"xbus-left"};
     write_file(home.root / "bus", "");
