@@ -58,10 +58,8 @@ void nonblocking_(SOCKET s) {
 
 }  // namespace
 
-void Handle::reset() {
-    if (v_ < 0) return;
-    if (::closesocket(static_cast<SOCKET>(v_)) != 0) ::CloseHandle(reinterpret_cast<HANDLE>(v_));
-    v_ = -1;
+void Handle::close() {
+    if (v_ >= 0 && ::closesocket(static_cast<SOCKET>(v_)) != 0) ::CloseHandle(reinterpret_cast<HANDLE>(v_));
 }
 
 std::expected<std::vector<Handle>, std::string> listen(std::string_view scheme, std::string_view where, bool shared) {

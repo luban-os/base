@@ -270,15 +270,13 @@ std::optional<Handle> reach(const fs::path& path, bool messages) {
 
 }  // namespace
 
-void Handle::reset() {
-    if (!valid()) return;
+void Handle::close() {
     if (auto* s = source(*this)) {
         if (s->loop) s->loop->let_go(s);
         else { s->close(); delete s; }
     } else {
         kal_close({kind_, static_cast<std::uintptr_t>(v_)});
     }
-    v_ = -1;
 }
 
 Loop::Loop() : s_(std::make_unique<State>()) { (void)kal_event_open(&s_->queue); }

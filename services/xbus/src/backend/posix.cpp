@@ -86,9 +86,8 @@ int socket_() {
 
 }  // namespace
 
-void Handle::reset() {
+void Handle::close() {
     if (v_ >= 0) ::close(static_cast<int>(v_));
-    v_ = -1;
 }
 
 std::expected<std::vector<Handle>, std::string> listen(std::string_view scheme, std::string_view where, bool shared) {

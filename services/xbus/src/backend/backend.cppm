@@ -19,9 +19,16 @@ class Handle {
 public:
     Handle() = default;
     explicit Handle(std::intptr_t v, std::uintptr_t kind = 0) : v_(v), kind_(kind) {}
-    Handle(Handle&& o) noexcept : v_(std::exchange(o.v_, -1)), kind_(o.kind_) {}
+    // One that stays its owner's, who keeps it open until whoever it is sent to has it: for a call, until
+    // the answer.
+    static Handle lent(std::intptr_t v, std::uintptr_t kind = 0) {
+        Handle h(v, kind);
+        h.lent_ = true;
+        return h;
+    }
+    Handle(Handle&& o) noexcept : v_(std::exchange(o.v_, -1)), kind_(o.kind_), lent_(o.lent_) {}
     Handle& operator=(Handle&& o) noexcept {
-        if (this != &o) { reset(); v_ = std::exchange(o.v_, -1); kind_ = o.kind_; }
+        if (this != &o) { reset(); v_ = std::exchange(o.v_, -1); kind_ = o.kind_; lent_ = o.lent_; }
         return *this;
     }
     Handle(const Handle&) = delete;
@@ -31,10 +38,16 @@ public:
     std::intptr_t value() const { return v_; }
     std::uintptr_t kind() const { return kind_; }
     std::intptr_t release() { return std::exchange(v_, -1); }
-    void reset();
+    void reset() {
+        if (valid() && !lent_) close();
+        v_ = -1;
+        lent_ = false;
+    }
 private:
+    void close();    // the backend's
     std::intptr_t v_ { -1 };
     std::uintptr_t kind_ { 0 };
+    bool lent_ { false };
 };
 
 // A local channel's place, from an address's scheme and where (xbus.address):

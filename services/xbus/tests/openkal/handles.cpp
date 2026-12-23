@@ -117,6 +117,17 @@ UTest Xbus__HandlesArriveAsWhatTheyAre{"Xbus.HandlesArriveAsWhatTheyAre", tag{"a
     expect(eq(said->front().body, "started"));
     expect(fatal(eq(said->front().handles.size(), 1u)));
     expect(eq(content(file(said->front().handles.front(), "note")), "the answer's"));
+
+    // One that is lent is sent and stays its owner's.
+    const Handle mine = directory(home.root / "project");
+    for (int round = 0; round < 2; ++round) {
+        read.clear();
+        std::vector<Handle> lent;
+        lent.push_back(Handle::lent(mine.value(), mine.kind()));
+        expect(static_cast<bool>(client->call_with("service/start", "again", std::move(lent))));
+        expect(eq(read, (std::vector<std::string>{"inside the directory"})));
+    }
+    expect(eq(content(file(mine, "note")), "inside the directory"));
 }};
 
 // By bytes, as a program with a backend of descriptors comes: everything but what only a message carries.
