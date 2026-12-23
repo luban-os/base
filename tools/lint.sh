@@ -3,7 +3,7 @@
 #   layers   a specification imports the standard library and itself only; any other module imports
 #            the standard library, mcpp-index's libraries (mcpplibs.*, nlohmann.*,
 #            compat.*), the specifications here and base's own modules: never xlings.* or what is
-#            Luban's, the desktop's or hal's (luban.os, luban.service, xdesk.*, openhal.*)
+#            Luban's, the desktop's or ohal's (luban.os, luban.service, xdesk.*, openhal.*)
 #   headers  a C or system header is read only in a binding unit: the platform module
 #            (platform/src), a package's unit for one target (subos/src/host, hostdoor/host/src,
 #            libs/*/src/{posix,linux,macos,windows}.cpp), a service's backends (services/*/src/backend),

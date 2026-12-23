@@ -2,7 +2,7 @@
 
 Luban OS's base: what two or more of [xlings](https://github.com/openxlings/xlings),
 [Luban](https://github.com/luban-os/luban), [xdesk](https://github.com/luban-os/xdesk) and
-[hal](https://github.com/luban-os/hal) use. C++23 modules, Linux, macOS and Windows; every module
+[ohal](https://github.com/luban-os/ohal) use. C++23 modules, Linux, macOS and Windows; every module
 begins with `luban.` (a specification keeps its own name).
 
 | Directory | What |
@@ -16,7 +16,7 @@ begins with `luban.` (a specification keeps its own name).
 
 Admission: two or more of the repositories above use it, and it knows neither "package",
 "machine" nor a desktop's policy. Nothing here imports `xlings.*` or what is Luban's, the
-desktop's or hal's (`tools/lint.sh`).
+desktop's or ohal's (`tools/lint.sh`).
 
 ## Build and test
 

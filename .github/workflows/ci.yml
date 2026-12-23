@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # The repositories that depend on base (xlings, hal, xdesk, luban) are built against its branch by
+  # The repositories that depend on base (xlings, ohal, xdesk, luban) are built against its branch by
   # their own CI; this one runs base's tests on every system.
 
 concurrency:
@@ -87,7 +87,7 @@ jobs:
           [ -f target/mtest/report.md ] && cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY" || true
 
   # The repositories that take base by its branch build with what was just pushed (D75): xlings,
-  # hal, xdesk and luban at their eco/split. A change here that breaks one of them is seen here.
+  # ohal, xdesk and luban at their eco/split. A change here that breaks one of them is seen here.
   dependents:
     needs: lint
     runs-on: ubuntu-24.04
@@ -97,7 +97,7 @@ jobs:
       matrix:
         include:
           - { repo: openxlings/xlings, build: "mcpp build && mcpp test --no-run" }
-          - { repo: luban-os/hal,      build: "mcpp build --workspace && mcpp test --no-run" }
+          - { repo: luban-os/ohal,     build: "mcpp build --workspace && mcpp test --no-run" }
           - { repo: luban-os/xdesk,    build: "mcpp build -p xdesk-app && mcpp test --no-run" }
           - { repo: luban-os/luban,    build: "mcpp build -p luban-tool && mcpp build -p luban-os && mcpp test --no-run" }
     steps:

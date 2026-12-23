@@ -1,4 +1,4 @@
-# Luban OS's base: what two or more of xlings, Luban, xdesk and hal use (design 2026-12-12, supplement
+# Luban OS's base: what two or more of xlings, Luban, xdesk and ohal use (design 2026-12-12, supplement
 # one §3.2; 2026-12-11 supplement three D73). One package per module root; this root is the tests of
 # all of them (tests/unit, mcpplibs.mtest) and builds nothing itself.
 [workspace]
