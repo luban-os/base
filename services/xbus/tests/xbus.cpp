@@ -197,6 +197,9 @@ UTest Xbus__ANodeFindsItsRouterAgainAndSaysEverythingAgain{"Xbus.ANodeFindsItsRo
     auto r = std::make_unique<Running>(home.root);
     auto server = node(r->at, "server");
     expect(fatal(static_cast<bool>(server->offer("service/demo/up", {}, [](luban::xbus::Call c) { c.reply("yes"); c.end(); }))));
+    std::atomic<int> welcomes { 0 };
+    const auto told = luban::xbus::Node::connect({.name = "told", .router = r->at, .welcomed = [&] { ++welcomes; }});
+    expect(fatal(static_cast<bool>(told.has_value()))) << why(told);
     r.reset();                                   // the router goes away
     std::this_thread::sleep_for(300ms);
     r = std::make_unique<Running>(home.root);  // and comes back at the same address
@@ -208,6 +211,8 @@ UTest Xbus__ANodeFindsItsRouterAgainAndSaysEverythingAgain{"Xbus.ANodeFindsItsRo
     }
     expect(fatal(static_cast<bool>(answer.has_value()))) << "the server offered again by itself";
     expect(eq(answer->front(), "yes"));
+    for (int k = 0; k < 50 && welcomes < 2; ++k) std::this_thread::sleep_for(100ms);
+    expect(eq(welcomes.load(), 2)) << "a node is told of each router that answers it";
 }};
 
 UTest Xbus__APatientNodeWaitsForItsRouter{"Xbus.APatientNodeWaitsForItsRouter", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
@@ -537,6 +542,18 @@ std::string recent() {
     return out;
 }
 
+// What the echo answers to a region's references, added up: one sum for a shared region, one for each piece
+// of an inline one.
+std::uint64_t summed(luban::xbus::Stream& s, std::uint64_t all) {
+    std::uint64_t got = 0;
+    while (got < all) {
+        const auto c = s.read(5s);
+        if (!c || !c->bytes.starts_with("sum:")) break;
+        got += std::stoull(c->bytes.substr(c->bytes.rfind(':') + 1));
+    }
+    return got;
+}
+
 std::string read_exactly(luban::xbus::Stream& s, std::size_t n) {
     std::string got;
     while (got.size() < n) {
@@ -581,7 +598,7 @@ UTest Xbus__AStreamCarriesBytesWithCreditAndARegionInPlace{"Xbus.AStreamCarriesB
         sum += k % 251;
     }
     expect(fatal(static_cast<bool>(st->send_ref(*region, 0, region->size(), 7))));
-    expect(eq(read_exactly(*st, std::format("sum:7:{}", sum).size()), std::format("sum:7:{}", sum)));
+    expect(eq(summed(*st, sum), sum));
     st->close();
     // Credit is kept: a side that reads nothing stops a writer at its window.
     echo.read_nothing = true;
@@ -616,11 +633,11 @@ UTest Xbus__ARegionAcrossALinkIsCopiedInline{"Xbus.ARegionAcrossALinkIsCopiedInl
     }
     auto inside = node(guest.at, "inside");
     Echo echo;
-    expect(fatal(static_cast<bool>(inside->offer_stream("service/demo/pipe", {}, std::ref(echo)))));
+    expect(fatal(static_cast<bool>(inside->offer_stream("service/demo/pipe", {}, std::ref(echo), {.window = 64u << 10}))));
     auto outside = node(host.at, "outside");
     std::expected<luban::xbus::Stream, luban::xbus::CallError> st = std::unexpected(luban::xbus::CallError{});
     for (int k = 0; k < 50 && !st; ++k) {
-        st = outside->open("host/test/system/m/service/demo/pipe", {}, {}, 1s);
+        st = outside->open("host/test/system/m/service/demo/pipe", {}, {.window = 64u << 10}, 1s);
         if (!st) std::this_thread::sleep_for(50ms);
     }
     expect(fatal(static_cast<bool>(st.has_value()))) << why(st);
@@ -636,15 +653,8 @@ UTest Xbus__ARegionAcrossALinkIsCopiedInline{"Xbus.ARegionAcrossALinkIsCopiedInl
         sum += (k * 7) % 256;
     }
     expect(fatal(static_cast<bool>(st->send_ref(*region, 0, region->size(), 1))));
-    // In pieces: one answer a piece; their sums add up to the whole.
-    std::uint64_t got = 0;
-    for (int k = 0; k < 6 && got < sum; ++k) {
-        auto c = st->read(5s);
-        expect(fatal(static_cast<bool>(c.has_value())));
-        const auto colon = c->bytes.rfind(':');
-        got += std::stoull(c->bytes.substr(colon + 1));
-    }
-    expect(eq(got, sum));
+    // In pieces no larger than what the other side grants, which is less than the region.
+    expect(eq(summed(*st, sum), sum));
     st->close();
     {
         std::lock_guard l(echo.m);

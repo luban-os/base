@@ -35,6 +35,9 @@ struct NodeOptions {
     // Nobody answers yet: connect() returns a node that connects when a
     // router comes (it keeps trying); what it offers and subscribes is said then.
     bool patient { false };
+    // Called each time a router has answered, the first included, on the node's
+    // thread: nothing may be asked of the node in it.
+    std::function<void()> welcomed;
 };
 
 struct Message {

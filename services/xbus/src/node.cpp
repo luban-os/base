@@ -350,7 +350,7 @@ struct Node::Impl {
         switch (f.known()) {
         case Kind::welcome: {
             const auto fields = Fields::decode(f.payload);
-            std::lock_guard l(m);
+            std::unique_lock l(m);
             welcomed = true;
             root = fields ? fields->value("root") : std::string{};
             router = fields ? fields->value("router") : std::string{};
@@ -361,6 +361,8 @@ struct Node::Impl {
             }
             restore();
             cv.notify_all();
+            l.unlock();
+            if (o.welcomed) o.welcomed();
             break;
         }
         case Kind::resolved: {
@@ -918,19 +920,22 @@ std::optional<Region> Stream::region(std::uint32_t id) const {
 bool Stream::send_ref(const Region& r, std::uint64_t offset, std::uint64_t length, std::uint32_t version, std::chrono::milliseconds timeout) {
     if (offset + length > r.size()) return false;
     const auto until = std::chrono::steady_clock::now() + timeout;
-    // A shared region's reference is 24 bytes; an inline one's carries the bytes, in pieces.
-    constexpr std::uint64_t kInlinePiece = 512u << 10;
+    // A shared region's reference is 24 bytes; an inline one's carries the bytes, in pieces of what the
+    // other side has granted: its window may be smaller than any piece chosen here.
+    constexpr std::uint64_t kReference = 24, kInlinePiece = 512u << 10;
     std::uint64_t at = offset;
     const std::uint64_t end = offset + length;
     do {
-        const std::uint64_t n = r.shared() ? length : std::min(kInlinePiece, end - at);
-        auto payload = openbus::encode(openbus::RegionRef{r.id(), at, n, version});
-        if (!r.shared()) payload.append(reinterpret_cast<const char*>(r.bytes().data() + at), static_cast<std::size_t>(n));
+        const std::uint64_t carried = r.shared() ? 0 : std::min(kInlinePiece, end - at);
+        std::uint64_t n = r.shared() ? length : carried;
         {
             std::unique_lock l(s_->m);
-            if (!s_->cv.wait_until(l, until, [&] { return s_->credit >= payload.size() || s_->ended; }) || s_->ended) return false;
-            s_->credit -= payload.size();
+            if (!s_->cv.wait_until(l, until, [&] { return s_->credit >= kReference + (carried ? 1 : 0) || s_->ended; }) || s_->ended) return false;
+            if (carried) n = std::min(carried, s_->credit - kReference);
+            s_->credit -= kReference + (carried ? n : 0);
         }
+        auto payload = openbus::encode(openbus::RegionRef{r.id(), at, n, version});
+        if (carried) payload.append(reinterpret_cast<const char*>(r.bytes().data() + at), static_cast<std::size_t>(n));
         if (!s_->send(Frame{.kind = static_cast<std::uint8_t>(Kind::stream_data),
                             .flags = static_cast<std::uint16_t>(openbus::flag::region_ref),
                             .channel = s_->channel, .payload = std::move(payload)}, {}))
