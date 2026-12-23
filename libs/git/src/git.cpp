@@ -75,16 +75,24 @@ bool is_commit_(std::string_view s) {
     return s.size() == GIT_OID_SHA1_HEXSIZE && std::ranges::all_of(s, [](unsigned char c) { return std::isxdigit(c) != 0; });
 }
 
+// An image on Windows is a POSIX program to libgit2, while its paths, and the person's configuration, are Windows'.
+bool on_windows_() { return mcpplibs::os::host() == mcpplibs::os::platform::windows; }
+bool in_image_on_windows_() { return !mcpplibs::os::is_windows && on_windows_(); }
+
 // A path as libgit2 takes one, on every system: UTF-8, with `/`.
 std::string spelled_(const fs::path& path) {
     const auto text = path.generic_u8string();
-    return {text.begin(), text.end()};
+    std::string out(text.begin(), text.end());
+    if (in_image_on_windows_()) std::ranges::replace(out, '\\', '/');
+    return out;
 }
+
+fs::path path_(std::string_view utf8) { return fs::path(std::u8string(utf8.begin(), utf8.end())); }
 
 bool is_local_(std::string_view url) {
     if (url.starts_with("file://")) return true;
     std::error_code ec;
-    return !url.contains("://") && fs::is_directory(fs::path(std::u8string(url.begin(), url.end())), ec);
+    return !url.contains("://") && fs::is_directory(path_(url), ec);
 }
 
 void start_() {
@@ -98,8 +106,40 @@ void start_() {
     (void)once;
 }
 
+// ─── The machine's git configuration ───────────────────────
+
+// Git's own files in an image on Windows, nearest first. libgit2 finds none there: it looks in HOME, which Windows does
+// not state, along a search path whose separator is the `:` of `C:`.
+std::vector<std::pair<git_config_level_t, std::string>> files_of_git_() {
+    const auto stated = [](const char* name) { const char* v = std::getenv(name); return std::string(v != nullptr ? v : ""); };
+    const auto home = !stated("HOME").empty() ? stated("HOME") : stated("USERPROFILE"), programs = stated("ProgramFiles");
+    std::vector<std::pair<git_config_level_t, std::string>> files;
+    const auto add = [&](git_config_level_t level, const std::string& root, std::string_view file) {
+        std::error_code ec;
+        if (!root.empty() && fs::is_regular_file(path_(root) / file, ec)) files.emplace_back(level, spelled_(path_(root) / file));
+    };
+    add(GIT_CONFIG_LEVEL_GLOBAL, home, ".gitconfig");
+    add(GIT_CONFIG_LEVEL_XDG, home, ".config/git/config");
+    add(GIT_CONFIG_LEVEL_SYSTEM, programs, "Git/etc/gitconfig");
+    return files;
+}
+
+// With them, `config` is what the machine's git reads too. They are read alone: a file that is added is written to before
+// the clone's own, and a person's `.gitconfig` would be given its remote.
+void complete_(git_config* config) {
+    for (const auto& [level, file] : files_of_git_()) (void)git_config_add_file_ondisk(config, file.c_str(), level, nullptr, 0);
+    std::array own{GIT_CONFIG_LEVEL_LOCAL};
+    (void)git_config_set_writeorder(config, own.data(), own.size());
+}
+
+Config machines_() {
+    auto config = taken_<Config>([](git_config** out) { return git_config_open_default(out); });
+    if (config && in_image_on_windows_()) complete_(config.get());
+    return config;
+}
+
 std::string configured_(const char* key) {
-    const auto config = taken_<Config>([](git_config** out) { return git_config_open_default(out); });
+    const auto config = machines_();
     git_buf value{};
     std::string text;
     if (config && git_config_get_string_buf(&value, config.get(), key) == 0) text = value.ptr;
@@ -108,6 +148,50 @@ std::string configured_(const char* key) {
 }
 
 // ─── A connection to a remote ──────────────────────────────
+
+// The address as libgit2 reaches it: beneath a volume of Windows, the directory itself. Git takes `file://C:/a` for one,
+// libgit2 for no address; and in an image `file:///C:/a%20b` is to it the directory `/C:/a b`, and `C:\a` one below here.
+std::string reached_(std::string_view url) {
+    if (!on_windows_() || !is_local_(url)) return std::string(url);
+    if (!url.starts_with("file://")) return spelled_(path_(url));
+    auto text = url.substr(7);
+    if (text.starts_with("localhost/")) text.remove_prefix(9);
+    if (text.starts_with('/')) text.remove_prefix(1);
+    if (text.size() < 2 || text[1] != ':') return std::string(url);
+    std::string plain;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        unsigned byte = 0;
+        const bool escaped = text[i] == '%' && i + 2 < text.size() && std::from_chars(&text[i + 1], &text[i + 3], byte, 16).ptr == &text[i + 3];
+        plain += escaped ? static_cast<char>(byte) : text[i];
+        if (escaped) i += 2;
+    }
+    return plain;
+}
+
+// `url.<base>.insteadOf`, of those that begin `url` the longest: what libgit2 does itself for a remote of a repository,
+// and for one of none where it finds the configuration.
+std::string rewritten_(std::string_view url) {
+    if (!in_image_on_windows_()) return std::string(url);
+    struct Rule { std::string_view url; std::string base; std::size_t length { 0 }; } rule{url, {}};
+    const auto config = machines_();
+    if (config) git_config_foreach_match(config.get(), "^url\\..*\\.insteadof$", [](const git_config_entry* entry, void* payload) {
+        auto& rule = *static_cast<Rule*>(payload);
+        const std::string_view name(entry->name), from(entry->value);
+        if (from.size() <= rule.length || !rule.url.starts_with(from)) return 0;
+        rule.length = from.size();
+        rule.base = name.substr(4, name.size() - 4 - std::string_view(".insteadof").size());
+        return 0;
+    }, &rule);
+    return rule.base + std::string(url.substr(rule.length));
+}
+
+// `remote` asked at the address it is reached at; the one it is recorded with stays.
+Remote reachable_(Remote remote) {
+    if (!remote) return remote;
+    const std::string stated = git_remote_url(remote.get()), at = reached_(stated);
+    if (at != stated) git_remote_set_instance_url(remote.get(), at.c_str());
+    return remote;
+}
 
 int transferred_(const git_indexer_progress* stats, void*) {
     const auto& options = Operation::current()->options;
@@ -170,7 +254,7 @@ auto asked_(std::string_view url, const Options& options, Ask&& ask) -> decltype
     start_();
     Operation op(options);
     if (!serves(url)) return std::unexpected(Error{Failure::Unsupported, std::format("{} is no address this program reads by itself", url)});
-    const auto remote = taken_<Remote>([&](git_remote** out) { return git_remote_create_detached(out, std::string(url).c_str()); });
+    const auto remote = taken_<Remote>([&](git_remote** out) { return git_remote_create_detached(out, reached_(rewritten_(url)).c_str()); });
     if (!remote) return failed_(-1, url);
     if (auto up = connect_(remote.get()); !up) return std::unexpected(up.error());
     const auto refs = announced_(remote.get());
@@ -257,6 +341,16 @@ Result<void> detached_(git_repository* repo, const std::string& at) {
     return {};
 }
 
+// The address of a submodule is taken from the clone's configuration, where `git_submodule_init` writes it.
+void reach_submodule_(git_submodule* sm, const char* name) {
+    const auto config = taken_<Config>([&](git_config** out) { return git_repository_config(out, git_submodule_owner(sm)); });
+    if (!config || git_submodule_init(sm, 0) != 0) return;
+    const auto key = std::format("submodule.{}.url", name);
+    git_buf stated{};
+    if (git_config_get_string_buf(&stated, config.get(), key.c_str()) == 0) git_config_set_string(config.get(), key.c_str(), reached_(rewritten_(stated.ptr)).c_str());
+    git_buf_dispose(&stated);
+}
+
 // The submodules of a clone, and theirs, each at the commit the one above records.
 Result<void> submodules_(git_repository* repo) {
     Result<void> result;
@@ -266,6 +360,7 @@ Result<void> submodules_(git_repository* repo) {
         options.checkout_opts.checkout_strategy = GIT_CHECKOUT_FORCE;
         options.checkout_opts.disable_filters = 1;   // the bytes that were committed: `core.autocrlf` is stated in the clone's own configuration, which a submodule does not read
         options.fetch_opts.callbacks.transfer_progress = transferred_;
+        if (on_windows_()) reach_submodule_(sm, name);
         if (const int updated = git_submodule_update(sm, 1, &options); updated != 0) {
             result = failed_(updated, std::format("submodule {}", name));
             return GIT_EUSER;
@@ -279,9 +374,15 @@ Result<void> submodules_(git_repository* repo) {
     return {};
 }
 
+Repository completed_(Repository repo) {
+    if (!repo || !in_image_on_windows_()) return repo;
+    if (const auto config = taken_<Config>([&](git_config** out) { return git_repository_config(out, repo.get()); })) complete_(config.get());
+    return repo;
+}
+
 Repository opened_(const fs::path& dir) {
     start_();
-    return taken_<Repository>([&](git_repository** out) { return git_repository_open_ext(out, spelled_(dir).c_str(), GIT_REPOSITORY_OPEN_NO_SEARCH, nullptr); });
+    return completed_(taken_<Repository>([&](git_repository** out) { return git_repository_open_ext(out, spelled_(dir).c_str(), GIT_REPOSITORY_OPEN_NO_SEARCH, nullptr); }));
 }
 
 Remote origin_(git_repository* repo) { return taken_<Remote>([&](git_remote** out) { return git_remote_lookup(out, repo, "origin"); }); }
@@ -289,11 +390,11 @@ Remote origin_(git_repository* repo) { return taken_<Remote>([&](git_remote** ou
 Result<void> cloned_(const Wanted& wanted, const fs::path& dir, const Operation& op) {
     git_repository_init_options init = GIT_REPOSITORY_INIT_OPTIONS_INIT;
     init.flags = GIT_REPOSITORY_INIT_MKPATH | GIT_REPOSITORY_INIT_NO_REINIT;
-    const auto repo = taken_<Repository>([&](git_repository** out) { return git_repository_init_ext(out, spelled_(dir).c_str(), &init); });
+    const auto repo = completed_(taken_<Repository>([&](git_repository** out) { return git_repository_init_ext(out, spelled_(dir).c_str(), &init); }));
     if (!repo) return failed_(-1, spelled_(dir));
     // The bytes that were committed, whatever Git for Windows is set to.
     if (const auto config = taken_<Config>([&](git_config** out) { return git_repository_config(out, repo.get()); })) git_config_set_bool(config.get(), "core.autocrlf", 0);
-    auto remote = taken_<Remote>([&](git_remote** out) { return git_remote_create(out, repo.get(), "origin", wanted.url.c_str()); });
+    auto remote = reachable_(taken_<Remote>([&](git_remote** out) { return git_remote_create(out, repo.get(), "origin", wanted.url.c_str()); }));
     if (!remote) return failed_(-1, wanted.url);
     if (auto up = connect_(remote.get()); !up) return up;
     const auto refs = announced_(remote.get());
@@ -305,7 +406,7 @@ Result<void> cloned_(const Wanted& wanted, const fs::path& dir, const Operation&
     // A server that gives no commit by its name gives it with the history it is in.
     if (!had && plan->depth != 0 && is_commit_(wanted.at) && had.error().kind != Failure::Cancelled) {
         *plan = whole_(wanted.at);
-        remote = origin_(repo.get());
+        remote = reachable_(origin_(repo.get()));
         const_cast<Operation&>(op).ended.reset();
         had = fetch_(remote.get(), plan->refspecs, plan->depth, plan->tags);
     }
@@ -358,7 +459,7 @@ Result<std::string> update(const fs::path& dir, std::string_view url, const Opti
     if (!serves(url)) return std::unexpected(Error{Failure::Unsupported, std::format("{} is no address this program reads by itself", url)});
     if (!repo) return failed_(-1, spelled_(dir));
     if (const int rc = git_remote_set_url(repo.get(), "origin", std::string(url).c_str()); rc != 0) return failed_(rc, "origin");
-    const auto remote = origin_(repo.get());
+    const auto remote = reachable_(origin_(repo.get()));
     if (!remote) return failed_(-1, "origin");
     if (auto up = connect_(remote.get()); !up) return std::unexpected(up.error());
     const auto refs = announced_(remote.get());
