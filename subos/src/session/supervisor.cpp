@@ -125,11 +125,16 @@ struct Accepting {
     std::shared_ptr<ch::listener> listener;
     std::thread thread;
     std::future<void> ended;
+
+    Accepting() = default;
+    Accepting(Accepting&&) = default;
+    Accepting& operator=(Accepting&&) = default;
+    ~Accepting() { if (thread.joinable()) thread.detach(); }   // an exception left the session
 };
 
 // Accepts at `listener` until the session ends (`end_accepting`).
 Accepting accept_at(const std::shared_ptr<Shared>& shared, From from, std::shared_ptr<ch::listener> listener) {
-    std::packaged_task<void()> accepting([shared, from, listener] {
+    std::packaged_task<void()> task([shared, from, listener] {
         for (;;) {
             auto peer = listener->accept();
             if (shared->closing.load()) return;
@@ -143,8 +148,11 @@ Accepting accept_at(const std::shared_ptr<Shared>& shared, From from, std::share
             read_peer(shared, from, who, held);
         }
     });
-    auto ended = accepting.get_future();
-    return {std::move(listener), std::thread(std::move(accepting)), std::move(ended)};
+    Accepting out;
+    out.listener = std::move(listener);
+    out.ended = task.get_future();
+    out.thread = std::thread(std::move(task));
+    return out;
 }
 
 // After `closing`: a connection to the name wakes the thread, and the session waits for it, so that none
@@ -154,7 +162,6 @@ void end_accepting(Accepting& a) {
     if (!a.thread.joinable()) return;
     (void)ch::endpoint::connect(a.listener->where().parent_path(), a.listener->where().filename().string());
     if (a.ended.wait_for(std::chrono::seconds(2)) == std::future_status::ready) a.thread.join();
-    else a.thread.detach();
 }
 
 struct Joiner {
