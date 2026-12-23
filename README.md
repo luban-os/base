@@ -23,7 +23,8 @@ desktop's or ohal's (`tools/lint.sh`).
 ```bash
 xlings install              # mcpp and mtest, as .xlings.json pins them
 mcpp build --workspace      # every package
-mtest run --set full        # every case (tests/unit); `mcpp test` runs the same program
+mtest run --set full        # every case; `mcpp test --workspace` runs the same programs
+mcpp test -p xbus --target x86_64-openkal    # as an ok image, the same bytes on every system
 ```
 
 A repository uses a package by git and commit until base is released to mcpp-index:
