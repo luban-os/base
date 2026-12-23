@@ -14,4 +14,4 @@ kind = "lib"
 
 [dependencies]
 # The platform constants (design 2026-12-11 §9: no preprocessor branches).
-mcpplibs.os = "0.4.19"
+mcpplibs.os = "0.4.22"

@@ -9,5 +9,4 @@ version   = "0.1.0"
 kind = "lib"
 
 [dependencies]
-mcpplibs.tinyhttps = "0.3.8"
-mcpplibs.os = "0.4.19"   # an image remembers which system loaded it (probe_latency)
+mcpplibs.tinyhttps = "0.3.10"

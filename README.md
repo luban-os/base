@@ -12,7 +12,7 @@ begins with `luban.` (a specification keeps its own name).
 | `platform/` | `luban.platform`: what a program asks of its system beyond `mcpplibs.os` (files, processes and streams, isolation, networks), one unit per system chosen by the manifest |
 | `hostdoor/` | the host door's two ends: `client/` (`luban.hostdoor`) and `host/` (`luban.hostdoor.host`) |
 | `services/` | `xbus`, openbus' implementation (`luban.xbus.*`) and its program |
-| `libs/` | libraries that know no SubOS, package or machine: `sha`, `okelf`, `http`, `runtime` (cancellation), `guard`, `climodel`, `journal`, `i18n`, `diag`, `term`, `telemetry`, and `testkit` (the tests' support) |
+| `libs/` | libraries that know no SubOS, package or machine: `sha`, `okelf`, `http`, `git` (a repository read without a git on the machine), `runtime` (cancellation), `guard`, `climodel`, `journal`, `i18n`, `diag`, `term`, `telemetry`, and `testkit` (the tests' support) |
 
 Admission: two or more of the repositories above use it, and it knows neither "package",
 "machine" nor a desktop's policy. Nothing here imports `xlings.*` or what is Luban's, the
@@ -35,4 +35,5 @@ luban.subos = { git = "https://github.com/luban-os/base.git", rev = "<commit>" }
 
 ## License
 
-Apache-2.0.
+Apache-2.0. `libs/git` links libgit2, which is GPL-2.0 with a linking exception: a program that links it keeps its
+own terms and carries libgit2's text beside it.

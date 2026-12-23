@@ -460,6 +460,19 @@ INSTANCE-LOCK
 # a presentation that fails leaves the root at the generation it had
 ROOT-PRESENT-FAIL
 
+# a repository is cloned, at a branch, a tag or a commit, without a git on the machine, and the machine's git goes on
+# with the clone
+GIT-CLONE
+
+# an update moves a clone to the remote's default branch and keeps what was changed only here
+GIT-UPDATE
+
+# what fails says whose failure it is (the address, the remote, the network, the disk), and leaves no directory
+GIT-FAILURE
+
+# every wait for a remote ends at the bound the caller gave or when it asks to stop
+GIT-BOUNDS
+
 # a copy into an instance's own tree and out of it holds one set of rules on every system: a
 # destination that ends in a separator or names a directory receives the file inside it, a part on
 # the way that is a link off the tree refuses the copy, a link at the destination is replaced
