@@ -25,6 +25,9 @@ discover = ["tests/*.cpp"]
 [target.'cfg(os = "openkal")'.test]
 discover = ["tests/openkal/*.cpp"]
 
+[target.linux.test]
+discover = ["tests/linux/*.cpp"]
+
 # The backend, one per target (src/backend/): chosen here, never by the preprocessor (design
 # 2026-12-11, principle 20, D26). An image's is openkal's, on every system.
 [build]

@@ -150,6 +150,7 @@ struct Loop::State {
     static kal_u64 tag(Source& s, bool send) { return reinterpret_cast<std::uintptr_t>(&s) | (send ? 1u : 0u); }
 
     void submit(Source& s, int e, bool& submitted) {
+        if (e == kal_err_again) return;          // at the next round
         if (e != kal_ok) { s.failed = s.ended = true; return; }
         submitted = true;
         ++s.outstanding;
@@ -196,7 +197,7 @@ struct Loop::State {
             s.receiving = false;
             if (s.what == Source::What::listener) {
                 if (c.result == 0 && c.word) s.accepted.push_back(c.word);
-                else s.failed = s.failed || c.result != -kal_err_closed;
+                else if (c.result != -kal_err_closed) s.failed = s.ended = true;
             } else if (c.result <= 0) {
                 s.ended = true;
                 s.failed = s.failed || (c.result < 0 && c.result != -kal_err_closed);
@@ -360,7 +361,11 @@ std::expected<std::vector<Handle>, std::string> listen(std::string_view scheme, 
 
 Handle accept(const Handle& listener) {
     auto* s = source(listener);
-    if (!s || s->accepted.empty()) return {};
+    if (!s) return {};
+    if (s->accepted.empty()) {
+        s->failed = s->ended = false;            // one refused is asked for again when the caller comes back
+        return {};
+    }
     const auto word = s->accepted.front();
     s->accepted.pop_front();
     return connection(word, s->messages);

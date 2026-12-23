@@ -24,6 +24,7 @@ using openbus::Kind;
 
 constexpr std::uint32_t kRouterChannel = 0x80000000u;
 constexpr std::size_t kPiece = 512u << 10;
+constexpr auto kRest = std::chrono::milliseconds(100);   // a listener's, whose connection could not be taken
 
 std::string random_hex_(int bytes) {
     std::random_device rd;
@@ -777,6 +778,7 @@ struct Router::Impl {
         Address address;
         Handle handle;
         std::string scope;   // a name of its own: where its nodes are placed
+        std::chrono::steady_clock::time_point rested {};   // looked at again from then on
     };
     std::vector<Listening> listeners;
     // What another thread gives (adopt, link, listen, forget): taken in at the next round.
@@ -853,7 +855,12 @@ struct Router::Impl {
         take_given();
         std::vector<native::Ready> set;
         std::vector<int> ids;   // -k a listener, else a client
+        const auto now = std::chrono::steady_clock::now();
         for (std::size_t k = 0; k < listeners.size(); ++k) {
+            if (const auto rests = std::chrono::ceil<std::chrono::milliseconds>(listeners[k].rested - now).count(); rests > 0) {
+                timeout_ms = static_cast<int>(timeout_ms < 0 ? rests : std::min<std::int64_t>(timeout_ms, rests));
+                continue;
+            }
             set.push_back({.handle = &listeners[k].handle});
             ids.push_back(-static_cast<int>(k) - 1);
         }
@@ -875,7 +882,10 @@ struct Router::Impl {
             if (ids[k] < 0) {
                 if (!set[k].readable) continue;
                 auto& l = listeners[static_cast<std::size_t>(-ids[k] - 1)];
-                for (auto h = native::accept(l.handle); h.valid(); h = native::accept(l.handle)) add(socket_channel(std::move(h)), false).scope = l.scope;
+                auto h = native::accept(l.handle);
+                // One that waits and cannot be taken, for want of a descriptor or of room, waits a moment and not the router.
+                if (!h.valid()) l.rested = std::chrono::steady_clock::now() + kRest;
+                for (; h.valid(); h = native::accept(l.handle)) add(socket_channel(std::move(h)), false).scope = l.scope;
                 worked = true;
                 continue;
             }
