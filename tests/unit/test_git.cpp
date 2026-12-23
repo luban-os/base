@@ -38,6 +38,11 @@ public:
         init.flags = GIT_REPOSITORY_INIT_MKPATH;
         init.initial_head = "main";
         expect(fatal(eq(git_repository_init_ext(&repo_, text_of(dir_).c_str(), &init), 0))) << git_error_last()->message;
+        // What is written here is what is committed: Git for Windows is set to change the ends of lines.
+        git_config* config = nullptr;
+        git_repository_config(&config, repo_);
+        git_config_set_bool(config, "core.autocrlf", 0);
+        git_config_free(config);
     }
     ~Published() { git_repository_free(repo_); git_libgit2_shutdown(); }
     Published(const Published&) = delete;
@@ -238,6 +243,10 @@ UTest Git__SubmodulesAreAtTheCommitsRecorded{"Git.SubmodulesAreAtTheCommitsRecor
 
 // A server may say no, say nothing, or go away: which it was is told, within the bounds the caller gave.
 UTest Git__AServerIsWaitedForNoLongerThanAsked{"Git.AServerIsWaitedForNoLongerThanAsked", tag{"area:git"}, clause{"GIT-BOUNDS"}, [] {
+    if constexpr (mcpplibs::os::is_windows) {   // an address is the machine's git's there
+        expect(git::default_branch("https://example.invalid/one").error().kind == git::Failure::Unsupported);
+        return;
+    }
     luban::testkit::set_env("NO_PROXY", "127.0.0.1");
     const auto answers = [](std::string status) {
         return [status](mcpplibs::os::ipc::connection& c) {
@@ -269,14 +278,13 @@ UTest Git__AServerIsWaitedForNoLongerThanAsked{"Git.AServerIsWaitedForNoLongerTh
     const auto cancelled = git::default_branch(held.url(), {.stop = stop.get_token()});
     stopper.join();
     last = true;
-    if constexpr (!mcpplibs::os::is_windows) {   // WinHTTP is asked by nobody to stop
-        expect(fatal(!cancelled.has_value()));
-        expect(cancelled.error().kind == git::Failure::Cancelled) << cancelled.error().message;
-        expect(lt(spent() - from, 8.0));
-    }
+    expect(fatal(!cancelled.has_value()));
+    expect(cancelled.error().kind == git::Failure::Cancelled) << cancelled.error().message;
+    expect(lt(spent() - from, 8.0));
 }};
 
 UTest Git__ARealRepositoryIsReadOverHttps{"Git.ARealRepositoryIsReadOverHttps", tag{"area:git"}, clause{"GIT-CLONE"}, cap::network, [] {
+    if constexpr (mcpplibs::os::is_windows) return;   // an address is the machine's git's there
     const Scratch at;
     const std::string url = "https://github.com/mcpplibs/os";
     const auto branch = git::default_branch(url);

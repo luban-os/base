@@ -44,7 +44,8 @@ struct Options {
     std::stop_token stop;
 };
 
-// Whether an address is one this library reads: https, http, file, or a directory of this machine.
+// Whether an address is one this library reads: https, http, file, or a directory of this machine. A program built for
+// Windows itself reads the last two; an image reads all of them there too.
 [[nodiscard]] bool serves(std::string_view url);
 
 // The branch the remote's HEAD names, else `main`, else `master`, whichever it has.

@@ -12,7 +12,9 @@ using namespace mcpplibs::mwrap::libgit2::macros;
 
 namespace {
 
-// On Windows itself libgit2 speaks through WinHTTP, which has the system's roots and is given a proxy by name.
+// On Windows itself libgit2 is built over WinHTTP, which takes no sockets of ours and waits for a silent server without
+// bound: an address is the machine's git's there. In an image, which is what a release is, the sockets are ours on
+// every system.
 constexpr bool kOwnSockets = !mcpplibs::os::is_windows;
 
 thread_local Operation* current_ = nullptr;
@@ -114,33 +116,20 @@ int transferred_(const git_indexer_progress* stats, void*) {
     return 0;
 }
 
-git_proxy_options proxy_(const Operation& op) {
-    git_proxy_options proxy = GIT_PROXY_OPTIONS_INIT;
-    if constexpr (!kOwnSockets) {
-        proxy.type = op.proxy.empty() ? GIT_PROXY_AUTO : GIT_PROXY_SPECIFIED;
-        proxy.url = op.proxy.empty() ? nullptr : op.proxy.c_str();
-        git_libgit2_opts(GIT_OPT_SET_SERVER_CONNECT_TIMEOUT, op.options.connect_timeout_ms);
-        git_libgit2_opts(GIT_OPT_SET_SERVER_TIMEOUT, op.options.idle_timeout_ms);
-    }
-    return proxy;
-}
-
-Result<void> connect_(git_remote* remote, const Operation& op) {
+Result<void> connect_(git_remote* remote) {
     git_remote_connect_options options = GIT_REMOTE_CONNECT_OPTIONS_INIT;
     options.callbacks.transfer_progress = transferred_;
-    options.proxy_opts = proxy_(op);
     if (const int rc = git_remote_connect_ext(remote, GIT_DIRECTION_FETCH, &options); rc != 0) return failed_(rc, git_remote_url(remote));
     return {};
 }
 
 // `refspecs`, on the connection the remote has. `depth` 1 is the commits alone, 0 all that leads to them.
-Result<void> fetch_(git_remote* remote, std::span<const std::string> refspecs, int depth, bool tags, const Operation& op) {
+Result<void> fetch_(git_remote* remote, std::span<const std::string> refspecs, int depth, bool tags) {
     std::vector<char*> raw;
     for (const auto& r : refspecs) raw.push_back(const_cast<char*>(r.c_str()));
     const git_strarray specs{raw.data(), raw.size()};
     git_fetch_options options = GIT_FETCH_OPTIONS_INIT;
     options.callbacks.transfer_progress = transferred_;
-    options.proxy_opts = proxy_(op);
     options.depth = is_local_(git_remote_url(remote)) ? 0 : depth;   // a directory has nothing to spare a transfer
     options.download_tags = tags ? GIT_REMOTE_DOWNLOAD_TAGS_ALL : GIT_REMOTE_DOWNLOAD_TAGS_NONE;
     if (const int rc = git_remote_fetch(remote, &specs, &options, nullptr); rc != 0) return failed_(rc, git_remote_url(remote));
@@ -183,7 +172,7 @@ auto asked_(std::string_view url, const Options& options, Ask&& ask) -> decltype
     if (!serves(url)) return std::unexpected(Error{Failure::Unsupported, std::format("{} is no address this program reads by itself", url)});
     const auto remote = taken_<Remote>([&](git_remote** out) { return git_remote_create_detached(out, std::string(url).c_str()); });
     if (!remote) return failed_(-1, url);
-    if (auto up = connect_(remote.get(), op); !up) return std::unexpected(up.error());
+    if (auto up = connect_(remote.get()); !up) return std::unexpected(up.error());
     const auto refs = announced_(remote.get());
     if (!refs) return std::unexpected(refs.error());
     return ask(remote.get(), *refs);
@@ -269,24 +258,23 @@ Result<void> detached_(git_repository* repo, const std::string& at) {
 }
 
 // The submodules of a clone, and theirs, each at the commit the one above records.
-Result<void> submodules_(git_repository* repo, const Operation& op) {
-    struct Walk { const Operation& op; Result<void> result; } walk{op, {}};
+Result<void> submodules_(git_repository* repo) {
+    Result<void> result;
     const int rc = git_submodule_foreach(repo, [](git_submodule* sm, const char* name, void* payload) -> int {
-        auto& w = *static_cast<Walk*>(payload);
+        auto& result = *static_cast<Result<void>*>(payload);
         git_submodule_update_options options = GIT_SUBMODULE_UPDATE_OPTIONS_INIT;
         options.checkout_opts.checkout_strategy = GIT_CHECKOUT_FORCE;
         options.checkout_opts.disable_filters = 1;   // the bytes that were committed: `core.autocrlf` is stated in the clone's own configuration, which a submodule does not read
         options.fetch_opts.callbacks.transfer_progress = transferred_;
-        options.fetch_opts.proxy_opts = proxy_(w.op);
         if (const int updated = git_submodule_update(sm, 1, &options); updated != 0) {
-            w.result = failed_(updated, std::format("submodule {}", name));
+            result = failed_(updated, std::format("submodule {}", name));
             return GIT_EUSER;
         }
         const auto inner = taken_<Repository>([&](git_repository** out) { return git_submodule_open(out, sm); });
-        if (inner) w.result = submodules_(inner.get(), w.op);
-        return w.result ? 0 : GIT_EUSER;
-    }, &walk);
-    if (!walk.result) return walk.result;
+        if (inner) result = submodules_(inner.get());
+        return result ? 0 : GIT_EUSER;
+    }, &result);
+    if (!result) return result;
     if (rc != 0) return failed_(rc, "submodules");
     return {};
 }
@@ -307,23 +295,23 @@ Result<void> cloned_(const Wanted& wanted, const fs::path& dir, const Operation&
     if (const auto config = taken_<Config>([&](git_config** out) { return git_repository_config(out, repo.get()); })) git_config_set_bool(config.get(), "core.autocrlf", 0);
     auto remote = taken_<Remote>([&](git_remote** out) { return git_remote_create(out, repo.get(), "origin", wanted.url.c_str()); });
     if (!remote) return failed_(-1, wanted.url);
-    if (auto up = connect_(remote.get(), op); !up) return up;
+    if (auto up = connect_(remote.get()); !up) return up;
     const auto refs = announced_(remote.get());
     if (!refs) return std::unexpected(refs.error());
     auto plan = planned_(wanted, remote.get(), *refs);
     if (!plan) return std::unexpected(plan.error());
 
-    auto had = fetch_(remote.get(), plan->refspecs, plan->depth, plan->tags, op);
+    auto had = fetch_(remote.get(), plan->refspecs, plan->depth, plan->tags);
     // A server that gives no commit by its name gives it with the history it is in.
     if (!had && plan->depth != 0 && is_commit_(wanted.at) && had.error().kind != Failure::Cancelled) {
         *plan = whole_(wanted.at);
         remote = origin_(repo.get());
         const_cast<Operation&>(op).ended.reset();
-        had = fetch_(remote.get(), plan->refspecs, plan->depth, plan->tags, op);
+        had = fetch_(remote.get(), plan->refspecs, plan->depth, plan->tags);
     }
     if (!had) return had;
     auto done = plan->branch.empty() ? detached_(repo.get(), plan->at) : on_branch_(repo.get(), plan->branch, plan->depth != 0);
-    return done && wanted.submodules ? submodules_(repo.get(), op) : done;
+    return done && wanted.submodules ? submodules_(repo.get()) : done;
 }
 
 }  // namespace
@@ -340,7 +328,7 @@ Operation* Operation::current() { return current_; }
 
 // ─── The interface ─────────────────────────────────────────
 
-bool serves(std::string_view url) { return url.starts_with("https://") || url.starts_with("http://") || is_local_(url); }
+bool serves(std::string_view url) { return is_local_(url) || (kOwnSockets && (url.starts_with("https://") || url.starts_with("http://"))); }
 
 Result<std::string> default_branch(std::string_view url, const Options& options) {
     return asked_(url, options, [](git_remote* remote, const std::vector<Announced>& refs) { return head_branch_(remote, refs); });
@@ -372,7 +360,7 @@ Result<std::string> update(const fs::path& dir, std::string_view url, const Opti
     if (const int rc = git_remote_set_url(repo.get(), "origin", std::string(url).c_str()); rc != 0) return failed_(rc, "origin");
     const auto remote = origin_(repo.get());
     if (!remote) return failed_(-1, "origin");
-    if (auto up = connect_(remote.get(), op); !up) return std::unexpected(up.error());
+    if (auto up = connect_(remote.get()); !up) return std::unexpected(up.error());
     const auto refs = announced_(remote.get());
     if (!refs) return std::unexpected(refs.error());
     const auto branch = head_branch_(remote.get(), *refs);
@@ -382,7 +370,7 @@ Result<std::string> update(const fs::path& dir, std::string_view url, const Opti
     if (head_commit(dir) == tip->commit) return tip->commit;
 
     const std::array spec{std::format("+refs/heads/{0}:refs/remotes/origin/{0}", *branch)};
-    if (auto had = fetch_(remote.get(), spec, git_repository_is_shallow(repo.get()) == 1 ? 1 : 0, false, op); !had) return std::unexpected(had.error());
+    if (auto had = fetch_(remote.get(), spec, git_repository_is_shallow(repo.get()) == 1 ? 1 : 0, false); !had) return std::unexpected(had.error());
     const auto commit = commit_(repo.get(), tip->commit);
     if (!commit) return std::unexpected(commit.error());
     // What was changed here and the commit leaves alone stays; else the commit's files are taken.
