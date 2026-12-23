@@ -4,8 +4,10 @@
 // nobody's.
 import std;
 import openbus.conformance;
+import openkal.conn;
 import openkal.fs;
 import openkal.macros;
+import openkal.stream;
 import openkal.types;
 import luban.xbus.router;
 import luban.xbus.node;
@@ -131,6 +133,45 @@ UTest Xbus__HandlesArriveAsWhatTheyAre{"Xbus.HandlesArriveAsWhatTheyAre", tag{"a
 }};
 
 // By bytes, as a program with a backend of descriptors comes: everything but what only a message carries.
+// An answer brings one end of a connection: it is whoever's it was sent to, and its end there is the end here.
+UTest Xbus__AConnectionsStreamComesWithAnAnswer{"Xbus.AConnectionsStreamComesWithAnAnswer", tag{"area:luban"}, clause{"XBUS-HANDLES"}, [] {
+    const Home home{"xbus-stream-handle"};
+    const Address at{"local", (home.root / "router").string()};
+    Running r({at});
+    auto server = node(at, "server"), client = node(at, "client");
+    std::promise<std::string> heard;
+    expect(fatal(server->offer("service/demo/connect", {}, [&](luban::xbus::Call call) {
+        kal_conn mine {}, theirs {};
+        expect(fatal(eq(kal_conn_pair(0, &mine, &theirs), kal_ok)));
+        const auto stream = kal_stream_of({m::KAL_KIND_CONN_M, theirs.h});
+        std::vector<Handle> with;
+        with.push_back(Handle::part_of(Handle(static_cast<std::intptr_t>(theirs.h), m::KAL_KIND_CONN_M), static_cast<std::intptr_t>(stream.h), m::KAL_KIND_STREAM_M));
+        call.reply_with("one end", std::move(with));
+        call.end();
+        std::thread([mine, &heard] {
+            const auto out = kal_stream_of({m::KAL_KIND_CONN_M, mine.h});
+            static_cast<void>(kal_stream_write(out, "hello", 5));
+            std::string all;
+            std::array<char, 64> piece {};
+            for (kal_intptr n = 0; (n = kal_stream_read(out, piece.data(), piece.size())) > 0;) all.append(piece.data(), static_cast<std::size_t>(n));
+            kal_close({m::KAL_KIND_CONN_M, mine.h});
+            heard.set_value(std::move(all));
+        }).detach();
+    }).has_value()));
+    auto said = client->call_with("service/demo/connect", {}, {});
+    expect(fatal(said.has_value() && said->size() == 1 && eq(said->front().handles.size(), 1uz)));
+    kal_conn link {};
+    expect(fatal(eq(kal_conn_adopt(kal_stream{static_cast<std::uintptr_t>(said->front().handles.front().release())}, 0, &link), kal_ok)));
+    const auto stream = kal_stream_of({m::KAL_KIND_CONN_M, link.h});
+    std::array<char, 64> piece {};
+    expect(eq(kal_stream_read(stream, piece.data(), piece.size()), 5) && eq(std::string(piece.data(), 5), "hello"));
+    expect(eq(kal_stream_write(stream, "and back", 8), 8));
+    kal_close({m::KAL_KIND_CONN_M, link.h});
+    auto all = heard.get_future();
+    expect(fatal(all.wait_for(5s) == std::future_status::ready)) << "the end does not come: somebody still holds what was sent";
+    expect(eq(all.get(), "and back"));
+}};
+
 UTest Xbus__AProgramOfDescriptorsReachesTheSameRouter{"Xbus.AProgramOfDescriptorsReachesTheSameRouter", tag{"area:luban"}, clause{"XBUS-HANDLES"}, clause{"OPENBUS-CONFORMANCE"}, [] {
     const Home home{"xbus-bytes"};
     fs::create_directory(home.root / "project");

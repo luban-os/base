@@ -26,9 +26,16 @@ public:
         h.lent_ = true;
         return h;
     }
-    Handle(Handle&& o) noexcept : v_(std::exchange(o.v_, -1)), kind_(o.kind_), lent_(o.lent_) {}
+    // One that is a part of another object, as a connection's stream is: it travels as itself, and what is
+    // released in the end is `whole`.
+    static Handle part_of(Handle whole, std::intptr_t v, std::uintptr_t kind = 0) {
+        Handle h = lent(v, kind);
+        h.whole_ = std::make_unique<Handle>(std::move(whole));
+        return h;
+    }
+    Handle(Handle&& o) noexcept : v_(std::exchange(o.v_, -1)), kind_(o.kind_), lent_(o.lent_), whole_(std::move(o.whole_)) {}
     Handle& operator=(Handle&& o) noexcept {
-        if (this != &o) { reset(); v_ = std::exchange(o.v_, -1); kind_ = o.kind_; lent_ = o.lent_; }
+        if (this != &o) { reset(); v_ = std::exchange(o.v_, -1); kind_ = o.kind_; lent_ = o.lent_; whole_ = std::move(o.whole_); }
         return *this;
     }
     Handle(const Handle&) = delete;
@@ -37,17 +44,22 @@ public:
     bool valid() const { return v_ != -1; }
     std::intptr_t value() const { return v_; }
     std::uintptr_t kind() const { return kind_; }
-    std::intptr_t release() { return std::exchange(v_, -1); }
+    std::intptr_t release() {
+        if (whole_) static_cast<void>(whole_->release());
+        return std::exchange(v_, -1);
+    }
     void reset() {
         if (valid() && !lent_) close();
         v_ = -1;
         lent_ = false;
+        whole_.reset();
     }
 private:
     void close();    // the backend's
     std::intptr_t v_ { -1 };
     std::uintptr_t kind_ { 0 };
     bool lent_ { false };
+    std::unique_ptr<Handle> whole_;
 };
 
 // A local channel's place, from an address's scheme and where (xbus.address):
