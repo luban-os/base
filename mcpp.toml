@@ -15,6 +15,7 @@ members = [
     "libs/archive",
     "libs/okelf",
     "libs/http",
+    "libs/git",
     "libs/runtime",
     "libs/testkit",
     "libs/climodel",
@@ -50,8 +51,8 @@ discover = ["!tests/unit/test_process_terminal.cpp", "!tests/unit/test_terminal_
 
 [dev-dependencies]
 mcpplibs.mtest      = "0.11.6"
-mcpplibs.os         = "0.4.19"
-mcpplibs.mwrap      = { version = "2026.12.17.1", features = ["libc"] }
+mcpplibs.os         = "0.4.22"
+mcpplibs.mwrap      = { version = "2026.12.23.1", features = ["libc", "libgit2"] }   # libgit2: the repositories test_git reads
 nlohmann.json       = "3.12.0"
 opensal.opensal = { path = "specs/opensal" }
 openbus.openbus = { path = "specs/openbus" }
@@ -64,6 +65,7 @@ luban.sha       = { path = "libs/sha" }
 luban.archive   = { path = "libs/archive" }
 luban.okelf      = { path = "libs/okelf" }
 luban.http      = { path = "libs/http" }
+luban.git       = { path = "libs/git" }
 luban.runtime   = { path = "libs/runtime" }
 luban.testkit   = { path = "libs/testkit" }
 luban.climodel  = { path = "libs/climodel" }

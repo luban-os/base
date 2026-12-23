@@ -1,0 +1,17 @@
+# git: a repository read from its remote and put on disk, in this process. Over libgit2, whose sockets are the ones
+# every other transfer of base uses (mcpplibs.tinyhttps): one proxy, one set of trusted roots, bounds on every wait.
+# A program that uses it needs no git on the machine for what it serves.
+# libgit2 is GPL-2.0 with a linking exception: a program that links it keeps its own terms and carries that text.
+[package]
+namespace = "luban"
+name      = "git"
+version   = "0.1.0"
+
+[targets.git]
+kind = "lib"
+
+[dependencies]
+luban.http = { path = "../http" }        # the proxy of an address
+mcpplibs.tinyhttps = "0.3.10"
+mcpplibs.os = "0.4.22"
+mcpplibs.mwrap = { version = "2026.12.23.1", features = ["libgit2"] }

@@ -12,4 +12,4 @@ kind = "lib"
 
 [dependencies]
 compat.libarchive = "3.8.7"
-mcpplibs.mwrap = { version = "2026.12.17.1", features = ["libarchive"] }   # the collection's feature
+mcpplibs.mwrap = { version = "2026.12.23.1", features = ["libarchive"] }   # the collection's feature
