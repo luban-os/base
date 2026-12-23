@@ -241,6 +241,32 @@ UTest Git__SubmodulesAreAtTheCommitsRecorded{"Git.SubmodulesAreAtTheCommitsRecor
     expect(!fs::exists(at.dir / "bare/third_party/middle/middle.txt"));
 }};
 
+// Git takes each of these for a directory of Windows, and so does a manifest that was written for it.
+UTest Git__ADirectoryOfWindowsIsReadHoweverItIsSpelled{"Git.ADirectoryOfWindowsIsReadHoweverItIsSpelled", tag{"area:git"}, clause{"GIT-CLONE"}, only{platform::windows}, [] {
+    const Scratch at;
+    Published inner(at.dir / "a library");
+    (void)inner.commit({{"lib.txt", "lib\n"}});
+    Published remote(at.dir / "the remote");
+    (void)remote.commit({{"a.txt", "one\n"}});
+    remote.submodule(inner.url(), "third_party/lib");
+    const auto tip = remote.commit({{"b.txt", "b\n"}});
+    const auto slashed = text_of(at.dir / "the remote");
+    auto backward = slashed, escaped = slashed;
+    std::ranges::replace(backward, '/', '\\');
+    for (auto space = escaped.find(' '); space != std::string::npos; space = escaped.find(' ', space)) escaped.replace(space, 1, "%20");
+    int n = 0;
+    for (const auto& url : {slashed, backward, "file://" + escaped, "file:///" + escaped, "file://localhost/" + escaped}) {
+        expect(eq(git::branch_tip(url, "main").value_or("none"), tip)) << url;
+        auto into = text_of(at.dir / std::format("clone {}", ++n));
+        std::ranges::replace(into, '/', '\\');
+        const auto done = git::clone({.url = url, .submodules = true}, fs::path(into));
+        expect(fatal(done.has_value())) << url << ": " << why(done);
+        expect(eq(git::head_commit(fs::path(into)), tip)) << url;
+        expect(eq(read(fs::path(into) / "third_party/lib/lib.txt"), std::string("lib\n"))) << url;
+        expect(eq(git::update(fs::path(into), url).value_or("none"), tip)) << url;
+    }
+}};
+
 // A server may say no, say nothing, or go away: which it was is told, within the bounds the caller gave.
 UTest Git__AServerIsWaitedForNoLongerThanAsked{"Git.AServerIsWaitedForNoLongerThanAsked", tag{"area:git"}, clause{"GIT-BOUNDS"}, [] {
     if constexpr (mcpplibs::os::is_windows) {   // an address is the machine's git's there
