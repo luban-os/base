@@ -69,7 +69,7 @@ broadcast and a discovery reach as far as their scope says.
 | call | `call` → `reply`... `reply-end`; `cancel` | A request and one or more replies. A call may carry a deadline; past it the router answers `error(deadline)`. |
 | publish/subscribe | `subscribe`, `unsubscribe`, `publish` | A topic's messages to every subscriber whose pattern matches. A topic offered `retained` keeps its last message for a new subscriber. |
 | broadcast | `broadcast` | To every node in the scope; delivery is not promised. |
-| stream | `stream-open`, `stream-data`, `credit`, `stream-close` | An ordered flow between two endpoints, both ways, with credit: a sender sends no more than it was granted (payload bytes). The opener names its window in the envelope (field `credit`); the other side grants its own with a first `credit` frame (field `bytes`), which is the stream's acceptance, and each grants again what it has read. |
+| stream | `stream-open`, `stream-data`, `credit`, `stream-close` | An ordered flow between two endpoints, both ways, with credit: a sender sends no more than it was granted (payload bytes). The opener names its window in the envelope (field `credit`); the other side grants its own with a first `credit` frame (field `bytes`), which is the stream's acceptance, and each grants again what it has read. Its data and its end are frames of one priority: the end arrives after all that was written. |
 | event | `event` | A 64-bit value; events not yet read may be merged into one (the last value, a count). |
 | region | `region-announce`, `region-attach`, `region-release` | Memory both sides map (§6). Messages refer into it by offset; nothing is copied. |
 

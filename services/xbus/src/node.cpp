@@ -937,7 +937,7 @@ bool Stream::send_ref(const Region& r, std::uint64_t offset, std::uint64_t lengt
         auto payload = openbus::encode(openbus::RegionRef{r.id(), at, n, version});
         if (carried) payload.append(reinterpret_cast<const char*>(r.bytes().data() + at), static_cast<std::size_t>(n));
         if (!s_->send(Frame{.kind = static_cast<std::uint8_t>(Kind::stream_data),
-                            .flags = static_cast<std::uint16_t>(openbus::flag::region_ref),
+                            .flags = openbus::with_priority(static_cast<std::uint16_t>(openbus::flag::region_ref), openbus::Priority::bulk),
                             .channel = s_->channel, .payload = std::move(payload)}, {}))
             return false;
         at += n;
@@ -950,7 +950,9 @@ void Stream::close() {
         std::lock_guard l(s_->m);
         if (s_->ended) return;
     }
-    (void)s_->send(Frame{.kind = static_cast<std::uint8_t>(Kind::stream_close), .channel = s_->channel}, {});
+    // Of the priority of what was written, so that it comes after it (openbus §3).
+    (void)s_->send(Frame{.kind = static_cast<std::uint8_t>(Kind::stream_close), .flags = openbus::with_priority(0, openbus::Priority::bulk),
+                         .channel = s_->channel}, {});
     s_->end();
     if (s_->forget) s_->forget();
 }

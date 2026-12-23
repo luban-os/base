@@ -667,6 +667,29 @@ UTest Xbus__ARegionAcrossALinkIsCopiedInline{"Xbus.ARegionAcrossALinkIsCopiedInl
     }
 }};
 
+// What was written before a stream was closed arrives before its end, however much of it is still on its way.
+UTest Xbus__AStreamsEndComesAfterWhatWasWritten{"Xbus.AStreamsEndComesAfterWhatWasWritten", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-STREAM"}, [] {
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-end"};
+    Running r(home.root);
+    auto server = node(r.at, "server");
+    auto client = node(r.at, "client");
+    const std::string sent(3u << 20, 'x');
+    expect(fatal(static_cast<bool>(server->offer_stream("service/demo/all", {}, [&](luban::xbus::Stream st) {
+        std::thread([st = std::move(st), &sent]() mutable {
+            static_cast<void>(st.write(sent, 10s));
+            st.close();
+        }).detach();
+    }, {.window = 4u << 20}))));
+    for (int k = 0; k < 5; ++k) {
+        auto st = client->open("service/demo/all", {}, {.window = 4u << 20});
+        expect(fatal(static_cast<bool>(st.has_value()))) << why(st);
+        std::size_t got = 0;
+        while (const auto chunk = st->read(10s)) got += chunk->bytes.size();
+        expect(eq(got, sent.size()));
+    }
+}};
+
 // A frame begun is finished before any other (design 2026-10-22 §6.2): over
 // a socket that takes a few KiB a write (macOS's 8 KiB buffer), a control
 // frame queued while a bulk one is half written waits for it -- between its

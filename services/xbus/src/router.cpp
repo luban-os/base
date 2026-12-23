@@ -755,10 +755,11 @@ struct Router::Impl {
             if (it->first.first != c.id) { ++it; continue; }
             const auto r = it->second;
             if (Client* other = client(r.other)) {
-                if (r.caller) send(*other, Frame{.kind = static_cast<std::uint8_t>(r.kind == Kind::call ? Kind::cancel : Kind::stream_close),
-                                                 .channel = r.other_channel});
+                // What it wrote before it went is carried first: a stream's end has the priority of its data.
+                const Frame end {.kind = static_cast<std::uint8_t>(Kind::stream_close), .flags = openbus::with_priority(0, openbus::Priority::bulk), .channel = r.other_channel};
+                if (r.caller) send(*other, r.kind == Kind::call ? Frame{.kind = static_cast<std::uint8_t>(Kind::cancel), .channel = r.other_channel} : end);
                 else if (r.kind == Kind::call) send(*other, error_(r.other_channel, openbus::ErrorCode::gone, r.path + " is gone"));
-                else send(*other, Frame{.kind = static_cast<std::uint8_t>(Kind::stream_close), .channel = r.other_channel});
+                else send(*other, end);
             }
             routes.erase({r.other, r.other_channel});
             it = routes.erase(it);
