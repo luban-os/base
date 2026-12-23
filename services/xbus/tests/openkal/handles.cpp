@@ -47,25 +47,12 @@ std::shared_ptr<luban::xbus::Node> node(const Address& at, std::string name) {
     return *n;
 }
 
-// A directory by its path: beneath the one this program holds whose name is the longest that holds it.
 Handle directory(const fs::path& path) {
-    const auto text = path.generic_string();
-    std::array<char, 4096> name {};
-    kal_dir base {}, out {};
-    std::size_t longest = 0;
-    for (kal_uintptr i = 0; i < kal_fs_preopen_count(); ++i) {
-        kal_dir d {};
-        kal_uintptr n = 0;
-        if (kal_fs_preopen(i, &d, name.data(), name.size(), &n) != kal_ok || n == 0 || n > name.size()) continue;
-        std::ranges::replace(std::span{name}.first(n), '\\', '/');
-        std::string_view top {name.data(), n};
-        while (top.ends_with('/')) top.remove_suffix(1);
-        if (!text.starts_with(top) || (base.h && top.size() < longest)) continue;
-        base = d;
-        longest = top.size();
-    }
-    const auto rest = text.substr(std::min(longest + 1, text.size()));
-    if (!base.h || kal_fs_open_dir(base, rest.data(), rest.size(), &out) != kal_ok) throw std::runtime_error("no directory " + text);
+    const auto text = path.string();
+    const auto at = kal::fs::locate(text.data(), text.size());
+    kal_dir out {};
+    if (at.base.h == 0 || kal_fs_open_dir(at.base, text.data() + at.rest, text.size() - at.rest, &out) != kal_ok)
+        throw std::runtime_error("no directory " + text);
     return Handle(static_cast<std::intptr_t>(out.h), m::KAL_KIND_DIR_M);
 }
 

@@ -6,6 +6,7 @@ status=0; ran=0
 for image in "${1:?usage: run.sh <directory>}"/*.oke; do
   [ -f "$image" ] || continue
   echo "== $(basename "$image")"; ran=$((ran + 1))
+  chmod +x "$image"    # what carried it here keeps no permissions, and a program may start an image by its name
   okrun "$image" || { echo "::error::$(basename "$image") failed on $(uname -sm)"; status=1; }
 done
 [ "$ran" -gt 0 ] || { echo "::error::no image in $1"; exit 1; }

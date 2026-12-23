@@ -88,34 +88,17 @@ struct Place {
     kal_place at() const { return {sizeof(kal_place), dir, name.data(), name.size(), nullptr}; }
 };
 
-// Beneath the directory this program was given whose name is the longest that holds it.
+// Among what this program holds. The names of some systems come with the other separator.
 std::optional<Place> place(const fs::path& path) {
     auto text = path.string();
-    std::ranges::replace(text, '\\', '/');
+    if (text.size() > 1 && text[1] == ':') std::ranges::replace(text, '\\', '/');
     const auto cut = text.rfind('/');
     if (cut == std::string::npos || cut + 1 == text.size()) return std::nullopt;
-    const std::string_view in{text.data(), cut == 0 ? 1 : cut};
-    kal_dir base {};
-    std::size_t longest = 0;
-    std::array<char, 4096> name {};
-    for (kal_uintptr i = 0; i < kal_fs_preopen_count(); ++i) {
-        kal_dir d {};
-        kal_uintptr n = 0;
-        if (kal_fs_preopen(i, &d, name.data(), name.size(), &n) != kal_ok || n == 0 || n > name.size()) continue;
-        std::ranges::replace(std::span{name}.first(n), '\\', '/');
-        std::string_view top {name.data(), n};
-        while (top.ends_with('/')) top.remove_suffix(1);
-        if (!in.starts_with(top) || (in.size() > top.size() && in[top.size()] != '/')) continue;
-        if (base.h && top.size() < longest) continue;
-        base = d;
-        longest = top.size();
-    }
-    if (!base.h) return std::nullopt;
-    auto rest = in.substr(longest);
-    while (rest.starts_with('/')) rest.remove_prefix(1);
+    const auto in = std::string_view(text).substr(0, cut + 1);
+    const auto at = kal::fs::locate(in.data(), in.size());
+    const auto rest = at.rest == in.size() ? std::string_view{"."} : in.substr(at.rest, cut - at.rest);
     Place p;
-    if (rest.empty()) rest = ".";
-    if (kal_fs_open_dir(base, rest.data(), rest.size(), &p.dir) != kal_ok) return std::nullopt;
+    if (at.base.h == 0 || kal_fs_open_dir(at.base, rest.data(), rest.size(), &p.dir) != kal_ok) return std::nullopt;
     p.name = text.substr(cut + 1);
     return p;
 }
