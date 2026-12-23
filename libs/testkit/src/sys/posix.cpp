@@ -14,6 +14,7 @@ module;
 #include <pwd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -61,6 +62,17 @@ int pipe(int (&fds)[2]) { return ::pipe(fds); }
 int setsid() { return ::setsid(); }
 int getpgrp() { return ::getpgrp(); }
 int tcgetpgrp(int fd) { return ::tcgetpgrp(fd); }
+void without_descriptors(const std::function<void()>& what) {
+    rlimit before{};
+    ::getrlimit(RLIMIT_NOFILE, &before);
+    const rlimit few{.rlim_cur = 128, .rlim_max = before.rlim_max};
+    ::setrlimit(RLIMIT_NOFILE, &few);
+    std::vector<int> taken;
+    for (int fd; (fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC)) >= 0;) taken.push_back(fd);
+    what();
+    for (const int fd : taken) ::close(fd);
+    ::setrlimit(RLIMIT_NOFILE, &before);
+}
 unsigned getuid() { return ::getuid(); }
 bool can_read_write(const char* path) { return ::access(path, R_OK | W_OK) == 0; }
 

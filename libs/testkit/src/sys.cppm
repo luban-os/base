@@ -112,6 +112,8 @@ int tcgetpgrp(int fd);
 unsigned getuid();
 // Whether this user may read and write the file (access(R_OK | W_OK)).
 bool can_read_write(const char* path);
+// Runs `what` with no descriptor left to this program: whatever would open or accept one is refused.
+void without_descriptors(const std::function<void()>& what);
 
 // A program started in place of this one (execv), or found on PATH (execvp); returns only when
 // it could not be started.

@@ -1,10 +1,7 @@
 // XBus at a limit of the system's: with no descriptor left the router rests instead of asking again without
 // end, and it takes the connection that waited once there is one.
-#include <fcntl.h>
-#include <sys/resource.h>
-#include <unistd.h>
-
 import std;
+import luban.testkit.sys;
 import luban.xbus.node;
 import luban.xbus.raw;
 import luban.xbus.router;
@@ -23,16 +20,10 @@ UTest Xbus__ARouterWithoutADescriptorLeftRests{"Xbus.ARouterWithoutADescriptorLe
     auto waiting = luban::xbus::RawConnection::connect(at);
     expect(fatal(static_cast<bool>(waiting)));
 
-    rlimit before {};
-    ::getrlimit(RLIMIT_NOFILE, &before);
-    const rlimit few{.rlim_cur = 128, .rlim_max = before.rlim_max};
-    ::setrlimit(RLIMIT_NOFILE, &few);
-    std::vector<int> taken;
-    for (int fd; (fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC)) >= 0;) taken.push_back(fd);
     int rounds = 0;
-    for (const auto until = std::chrono::steady_clock::now() + 400ms; std::chrono::steady_clock::now() < until; ++rounds) router.run_once(50);
-    for (const int fd : taken) ::close(fd);
-    ::setrlimit(RLIMIT_NOFILE, &before);
+    luban::testkit::sys::posix::without_descriptors([&] {
+        for (const auto until = std::chrono::steady_clock::now() + 400ms; std::chrono::steady_clock::now() < until; ++rounds) router.run_once(50);
+    });
     expect(le(rounds, 20)) << "400 ms in rounds of at most 50, and one more for each rest";
 
     std::atomic<bool> stop { false };
