@@ -100,6 +100,11 @@ void start_() {
         git_libgit2_init();
         // It runs no hook and no filter of a repository, so whose directory it is does not matter.
         git_libgit2_opts(GIT_OPT_SET_OWNER_VALIDATION, 0);
+        // In an image on Windows it does not look for git's files itself (`files_of_git_`): a stated HOME, `C:\Users\me`,
+        // is to it the search path of `C` and `\Users\me`, and a file that is in neither took the person's place.
+        if (in_image_on_windows_())
+            for (const auto level : {GIT_CONFIG_LEVEL_PROGRAMDATA, GIT_CONFIG_LEVEL_SYSTEM, GIT_CONFIG_LEVEL_XDG, GIT_CONFIG_LEVEL_GLOBAL})
+                git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, level, "");
         if constexpr (kOwnSockets) use_own_sockets();
         return 0;
     }();
@@ -108,8 +113,7 @@ void start_() {
 
 // ─── The machine's git configuration ───────────────────────
 
-// Git's own files in an image on Windows, nearest first. libgit2 finds none there: it looks in HOME, which Windows does
-// not state, along a search path whose separator is the `:` of `C:`.
+// Git's own files in an image on Windows, nearest first. HOME is what Git Bash states; Windows states USERPROFILE.
 std::vector<std::pair<git_config_level_t, std::string>> files_of_git_() {
     const auto stated = [](const char* name) { const char* v = std::getenv(name); return std::string(v != nullptr ? v : ""); };
     const auto home = !stated("HOME").empty() ? stated("HOME") : stated("USERPROFILE"), programs = stated("ProgramFiles");
