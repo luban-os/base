@@ -72,9 +72,9 @@ void trace(std::string_view category, std::string_view message);
 
 // A phase of a command, timed. With XLINGS_TRACE=timing it says how long it
 // took when it ends (`[trace:timing] routes 812 ms`), so a slow command's
-// report names the phase. `announce`, when given, is said on stderr if the
-// phase is still running after 2 s -- a command never sits silent while it
-// holds the home's lock. A scope object: an early return is timed too.
+// report names the phase. `announce`, when given, is said if the phase is still
+// running after 2 s -- a command never sits silent while it holds the home's
+// lock. A scope object: an early return is timed too.
 class Timed {
 public:
     explicit Timed(std::string phase, std::string announce = {});
@@ -86,6 +86,11 @@ private:
     std::chrono::steady_clock::time_point start_;
     std::shared_ptr<struct TimedWatch> watch_;
 };
+
+// How an announcement is said: a line on stderr, unless the program states its
+// own way before the first phase -- one that draws its terminal, or one whose
+// output is another's (a library). Called on a thread of the phase's.
+void set_announcer(std::function<void(std::string_view)> say);
 
 }  // namespace luban::journal
 
