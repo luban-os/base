@@ -134,7 +134,9 @@ a stream, a request to the router -- and are unique on that connection while
 open. A router's channels have the high bit set, a node's do not, so the two
 never meet on one connection. A router maps a channel on one connection to a channel of its own on the
 other; replies, stream data, credit, cancels and region frames follow the
-mapping back.
+mapping back. A channel ends with its connection: what was asked on it is
+answered `gone` on the asking side, and the answering side sends nothing for it
+on the next connection, where the same number is another's.
 
 ## 5. Connecting, discovery, liveness
 
@@ -249,8 +251,10 @@ reported as a bucket's upper bound.
 (read), `bus/telemetry` (§8.3), `bus/link` (its body an address: link this
 router to the router there; effect `external`), `bus/unlink` (its body a router or a root),
 `bus/system` (§7.5, where the router opens systems' sockets), and the topic
-`bus/trace`. Joining two machines' buses is a call; who may make it is the
-router's authorization, like any call's.
+`bus/trace`. Every one of them is called, and told of by `resolve`, under the
+router's authorization, like any other endpoint: a node that is kept to its
+own scope sees neither the bus nor who else is on it. Joining two machines'
+buses is a call, and who may make it is decided the same way.
 
 8.3 **Everything on the bus is observable the same way**: an endpoint that
 implements `openbus.telemetry@0.1` answers its process's telemetry. A router

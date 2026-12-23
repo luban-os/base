@@ -57,9 +57,10 @@ struct Running {
     std::atomic<bool> stop { false };
     std::jthread thread;
     luban::xbus::Address at;
-    explicit Running(const fs::path& dir, std::string root = "host/test") {
+    explicit Running(const fs::path& dir, std::string root = "host/test", decltype(luban::xbus::RouterOptions::allow) allow = {}) {
         at = luban::xbus::Address{"local", (dir / "router.sock").string()};
-        router = std::make_unique<luban::xbus::Router>(luban::xbus::RouterOptions{.root = std::move(root), .listen = {at}, .log = dir / "router.ndjson"});
+        router = std::make_unique<luban::xbus::Router>(luban::xbus::RouterOptions{.root = std::move(root), .listen = {at}, .log = dir / "router.ndjson",
+                                                                                         .allow = std::move(allow)});
         if (auto l = router->listen(); !l) throw std::runtime_error(l.error());
         thread = std::jthread([this] { router->run(stop); });
     }
@@ -213,6 +214,68 @@ UTest Xbus__ANodeFindsItsRouterAgainAndSaysEverythingAgain{"Xbus.ANodeFindsItsRo
     expect(eq(answer->front(), "yes"));
     for (int k = 0; k < 50 && welcomes < 2; ++k) std::this_thread::sleep_for(100ms);
     expect(eq(welcomes.load(), 2)) << "a node is told of each router that answers it";
+}};
+
+// A channel is one connection's: what is answered late is not the answer to another's question.
+UTest Xbus__ACallOfARouterThatIsGoneIsAnsweredToNobody{"Xbus.ACallOfARouterThatIsGoneIsAnsweredToNobody", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-late"};
+    auto r = std::make_unique<Running>(home.root);
+    auto server = node(r->at, "server");
+    std::mutex m;
+    std::vector<luban::xbus::Call> kept;
+    expect(fatal(static_cast<bool>(server->offer("service/late", {}, [&](luban::xbus::Call c) {
+        const std::lock_guard l(m);
+        kept.push_back(std::move(c));
+    }))));
+    const auto waits_for = [&](std::size_t n) {
+        for (int k = 0; k < 300; ++k, std::this_thread::sleep_for(20ms))
+            if (const std::lock_guard l(m); kept.size() >= n) return true;
+        return false;
+    };
+    const auto asks = [&](std::string_view name) {
+        return std::async(std::launch::async, [&, name = std::string(name)] {
+            auto one = node(r->at, name);
+            return one->call("service/late", name, 10s);
+        });
+    };
+    auto first = asks("first");
+    expect(fatal(waits_for(1)));
+    r.reset();
+    const auto gone = first.get();
+    expect(fatal(!static_cast<bool>(gone)));
+    expect(eq(gone.error().code, openbus::ErrorCode::gone));
+    r = std::make_unique<Running>(home.root);
+    for (int k = 0; k < 300 && !server->connected(); ++k) std::this_thread::sleep_for(20ms);
+    auto second = asks("second");
+    for (int k = 0; k < 10 && second.wait_for(500ms) == std::future_status::ready; ++k) second = asks("second");   // not offered again yet
+    expect(fatal(waits_for(2)));
+    const std::lock_guard l(m);
+    expect(kept[0].cancelled()) << "nobody waits for it";
+    expect(!kept[0].reply("first's"));
+    expect(!kept[0].end());
+    expect(kept.back().reply("second's"));
+    expect(kept.back().end());
+    const auto said = second.get();
+    expect(fatal(static_cast<bool>(said))) << why(said);
+    expect(eq(said->size(), 1u));
+    expect(eq(said->front(), "second's"));
+}};
+
+UTest Xbus__ANodeThatIsClosedHasNoQuestionLeft{"Xbus.ANodeThatIsClosedHasNoQuestionLeft", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-closed"};
+    Running r(home.root);
+    auto server = node(r.at, "server"), client = node(r.at, "client");
+    std::atomic<bool> asked { false };
+    expect(fatal(static_cast<bool>(server->offer("service/silent", {}, [&](luban::xbus::Call) { asked = true; }))));
+    auto waiting = std::async(std::launch::async, [&] { return client->call("service/silent", {}, 60s); });
+    for (int k = 0; k < 300 && !asked; ++k) std::this_thread::sleep_for(20ms);
+    client->close();
+    expect(fatal(waiting.wait_for(10s) == std::future_status::ready));
+    expect(eq(waiting.get().error().code, openbus::ErrorCode::gone));
+    expect(!client->connected());
+    expect(eq(client->call("service/silent", {}, 60s).error().code, openbus::ErrorCode::gone));
 }};
 
 UTest Xbus__APatientNodeWaitsForItsRouter{"Xbus.APatientNodeWaitsForItsRouter", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
@@ -854,6 +917,35 @@ UTest Xbus__ANamePlacesItsNodesAndTakesThemWithIt{"Xbus.ANamePlacesItsNodesAndTa
     expect(one->connected()) << "it finds the name again";
     for (int k = 0; k < 100 && !host->call("run/1/inside/start", {}, 2s); ++k) std::this_thread::sleep_for(20ms);
     expect(static_cast<bool>(host->call("run/1/inside/start"))) << "and says again what it offers";
+}};
+
+// What a node may not call it is not told of either, and the router's own endpoints are among it.
+UTest Xbus__ANodeIsToldOfWhatItMayCall{"Xbus.ANodeIsToldOfWhatItMayCall", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NAMES"}, [] {
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-allowed"};
+    Running r(home.root, "host/test", [](const luban::xbus::PeerInfo& peer, std::string_view, std::string_view path) {
+        return peer.scope.empty() || path.starts_with(peer.scope + "/");
+    });
+    auto host = node(r.at, "host");
+    const luban::xbus::Address name{"local", (home.root / "run1").string()};
+    expect(fatal(static_cast<bool>(r.router->listen(name, "run/1"))));
+    auto one = node(name, "run");
+    expect(static_cast<bool>(host->offer("runs/list", {}, [](luban::xbus::Call c) { c.end(); })));
+    expect(static_cast<bool>(host->offer("run/1/outside/list", {}, [](luban::xbus::Call c) { c.reply("1"); c.end(); })));
+    for (const auto own : {"bus/topology", "bus/stats", "bus/verbs", "bus/links", "bus/telemetry"}) {
+        const auto said = one->call(std::format("host/test/{}", own), "{}");
+        expect(fatal(!static_cast<bool>(said))) << own;
+        expect(eq(said.error().code, openbus::ErrorCode::denied)) << own;
+        expect(static_cast<bool>(host->call(own, "{}"))) << own;
+    }
+    expect(static_cast<bool>(one->call("outside/list")));
+    const auto seen = one->resolve("**");
+    expect(fatal(static_cast<bool>(seen)));
+    expect(std::ranges::contains(*seen, "host/test/run/1/outside/list", &luban::xbus::Resolved::path));
+    for (const auto& s : *seen) expect(s.path.starts_with("host/test/run/1/")) << s.path;
+    const auto all = host->resolve("**");
+    expect(fatal(static_cast<bool>(all)));
+    expect(std::ranges::contains(*all, "host/test/runs/list", &luban::xbus::Resolved::path));
 }};
 
 // A side that reads nothing keeps its own bytes waiting and nobody else's.

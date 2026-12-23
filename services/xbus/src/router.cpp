@@ -285,7 +285,7 @@ struct Router::Impl {
         const auto pattern = abs_pattern(c, fields ? fields->value("pattern", "**") : std::string("**"));
         const auto wanted = fields ? fields->value("interface") : std::string{};
         for (const auto& [path, e] : endpoints) {
-            if (!openbus::matches(pattern, path)) continue;
+            if (!openbus::matches(pattern, path) || (o.allow && !o.allow(c.peer, "resolve", path))) continue;
             // By what it does (SPEC.md §2.7): an interface it names.
             if (!wanted.empty() && !std::ranges::contains(e.meta.all("interface"), std::string_view(wanted))) continue;
             const auto [node, name] = origin(e);
@@ -327,7 +327,8 @@ struct Router::Impl {
             return;
         }
         if (path.starts_with(o.root + "/bus/") && !stream) {
-            own(c, f, path);
+            if (allowed(c, "call", path)) own(c, f, path);
+            else send(c, error_(f.channel, openbus::ErrorCode::denied, "not allowed to call " + path));
             return;
         }
         const auto it = endpoints.find(path);

@@ -103,6 +103,7 @@ struct Node::Impl {
     std::thread io;
     std::atomic<bool> stopping { false };
     bool welcomed { false };
+    std::uint64_t era { 0 };   // of the connection: its channels mean nothing on the next one
     std::string root, router;
     std::uint32_t next_channel { 1 };
 
@@ -151,10 +152,10 @@ struct Node::Impl {
 
     // The thread is woken when there was nothing to write: while it has something it
     // writes everything, and a knock per frame is a system call per frame.
-    // `whole`: not without its handles.
-    bool send_with(Frame f, Handles handles, bool whole = false) {
+    // `whole`: not without its handles. `of`: on the connection of that era alone.
+    bool send_with(Frame f, Handles handles, bool whole = false, std::optional<std::uint64_t> of = std::nullopt) {
         std::lock_guard l(m);
-        if (!conn || !welcomed || (whole && !travels(handles))) return false;
+        if (!conn || !welcomed || (whole && !travels(handles)) || (of && *of != era)) return false;
         const bool idle = !conn->pending();
         conn->push(std::move(f), std::move(handles));
         if (idle) kick();
@@ -296,7 +297,25 @@ struct Node::Impl {
         std::lock_guard l(m);
         conn = std::move(c);
         welcomed = false;
+        ++era;
         return {};
+    }
+
+    // Under the lock: there is no connection any more. What was asked over it is answered gone, nobody waits for what
+    // was to be answered, and its streams have ended.
+    void part(const std::string& why) {
+        conn.reset();
+        welcomed = false;
+        for (auto& [ch, pnd] : pending) {
+            pnd->error = CallError{openbus::ErrorCode::gone, why};
+            pnd->done = true;
+        }
+        pending.clear();
+        for (auto& [ch, cancelled] : answering) cancelled->store(true);
+        answering.clear();
+        for (auto& [ch, st] : streams) st->end(why);
+        streams.clear();
+        cv.notify_all();
     }
 
     // After a welcome: what this node had, offered and subscribed again.
@@ -413,6 +432,7 @@ struct Node::Impl {
             const auto path = env->fields.value("path");
             CallHandler handler;
             auto cancelled = std::make_shared<std::atomic<bool>>(false);
+            std::uint64_t of_era = 0;
             {
                 std::lock_guard l(m);
                 for (const auto& [given, of] : offered) {
@@ -421,11 +441,13 @@ struct Node::Impl {
                     if (placed == path || given == path) { handler = of.handler; break; }
                 }
                 answering[f.channel] = cancelled;
+                of_era = era;
             }
             Call c;
             c.node_ = self;
             c.raw_ = raw;
             c.channel_ = f.channel;
+            c.era_ = of_era;
             c.path_ = path;
             c.from_ = env->fields.value("from");
             c.actor_ = env->fields.value("actor");
@@ -545,19 +567,8 @@ struct Node::Impl {
                 if (alive && conn->pending() && !(alive = conn->flush())) why = "a write to the router failed";
                 if (!alive) {
                     luban::telemetry::log().warn("xbus-lost", {{"node", id}, {"name", o.name}, {"why", why}});
-                    conn.reset();
-                    welcomed = false;
                     lost = true;
-                    // What was asked of the router that is gone is answered gone.
-                    for (auto& [ch, pnd] : pending) {
-                        pnd->error = CallError{openbus::ErrorCode::gone, "the router went away"};
-                        pnd->done = true;
-                    }
-                    pending.clear();
-                    answering.clear();
-                    for (auto& [ch, st] : streams) st->end("the router went away");
-                    streams.clear();
-                    cv.notify_all();
+                    part("the router went away");
                 }
             }
         }
@@ -630,8 +641,7 @@ void Node::close() {
     if (impl_->io.joinable()) impl_->io.join();
     std::lock_guard l(impl_->m);
     if (impl_->conn) (void)impl_->conn->flush();
-    impl_->conn.reset();
-    impl_->cv.notify_all();
+    impl_->part("this node was closed");
 }
 
 const std::string& Node::id() const { return impl_->id; }
@@ -964,7 +974,7 @@ bool Call::reply_with(std::string_view body, std::vector<Handle> handles, std::u
     auto n = node_.lock();
     if (!n || (ended_ && ended_->load())) return false;
     return n->impl_->send_with(Frame{.kind = static_cast<std::uint8_t>(Kind::reply), .codec = codec, .channel = channel_, .payload = std::string(body)},
-                               std::move(handles), true);
+                               std::move(handles), true, era_);
 }
 
 bool Call::end() const {
@@ -972,9 +982,9 @@ bool Call::end() const {
     if (!n || !ended_ || ended_->exchange(true)) return false;
     {
         std::lock_guard l(n->impl_->m);
-        n->impl_->answering.erase(channel_);
+        if (n->impl_->era == era_) n->impl_->answering.erase(channel_);
     }
-    return n->impl_->send(Frame{.kind = static_cast<std::uint8_t>(Kind::reply_end), .channel = channel_});
+    return n->impl_->send_with(Frame{.kind = static_cast<std::uint8_t>(Kind::reply_end), .channel = channel_}, {}, false, era_);
 }
 
 bool Call::state(openbus::TaskState s, std::string_view detail) const {
@@ -988,9 +998,10 @@ bool Call::fail(openbus::ErrorCode code, std::string_view message) const {
     if (!n || !ended_ || ended_->exchange(true)) return false;
     {
         std::lock_guard l(n->impl_->m);
-        n->impl_->answering.erase(channel_);
+        if (n->impl_->era == era_) n->impl_->answering.erase(channel_);
     }
-    return n->impl_->send(control_(Kind::error, channel_, Fields{{"code", std::string(openbus::name_of(code))}, {"message", std::string(message)}}));
+    return n->impl_->send_with(control_(Kind::error, channel_, Fields{{"code", std::string(openbus::name_of(code))}, {"message", std::string(message)}}),
+                               {}, false, era_);
 }
 
 }  // namespace luban::xbus

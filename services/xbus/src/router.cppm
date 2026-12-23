@@ -28,7 +28,8 @@ struct RouterOptions {
     bool shared { false };                // every user of the machine may connect (a system's router); else its owner
     std::filesystem::path log;            // its events, one JSON object a line; empty: none
     std::size_t queue_limit { 16u << 20 };
-    // Whether `peer` may `op` ("offer", "call", "subscribe", "publish", "open") the path; unset: everyone may.
+    // Whether `peer` may `op` ("offer", "call", "subscribe", "publish", "open") the path, the router's own among them,
+    // and is told of it ("resolve"); unset: everyone may.
     std::function<bool(const PeerInfo& peer, std::string_view op, std::string_view path)> allow;
     // Unset: a router that has been without nodes and links this long exits run().
     std::optional<std::chrono::seconds> idle_exit;

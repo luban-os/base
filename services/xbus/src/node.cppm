@@ -134,7 +134,8 @@ private:
 
 using StreamHandler = std::function<void(Stream)>;
 
-// A call this node answers; answered from any thread, once ended no more.
+// A call this node answers; answered from any thread, once ended no more. One that came before the router went away is
+// answered to nobody: whoever asked was told that it is gone.
 class Call {
 public:
     const std::string& path() const { return path_; }
@@ -151,12 +152,14 @@ public:
     // A task's state (SPEC.md §9.2), as a reply.
     bool state(openbus::TaskState s, std::string_view detail = {}) const;
     bool fail(openbus::ErrorCode code, std::string_view message) const;
+    // Whether nobody waits for the answer any more.
     bool cancelled() const { return cancelled_ && cancelled_->load(); }
 private:
     friend class Node;
     std::weak_ptr<Node> node_;
     Node* raw_ { nullptr };
     std::uint32_t channel_ { 0 };
+    std::uint64_t era_ { 0 };
     std::string path_, from_, actor_, body_;
     std::uint16_t codec_ { 0 };
     std::shared_ptr<std::vector<Handle>> handles_;
