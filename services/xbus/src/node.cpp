@@ -13,7 +13,7 @@ namespace {
 
 using namespace detail;
 namespace native = detail::backend;
-using Handle = detail::backend::Handle;
+using Handles = std::vector<Handle>;
 
 using openbus::Fields;
 using openbus::Frame;
@@ -51,7 +51,7 @@ struct StreamState {
     std::uint32_t channel { 0 };         // on this node's connection
     std::string path, from, body;
     std::uint64_t window { 1u << 20 };
-    std::function<bool(Frame, Handle)> send;   // through the node, while it lives
+    std::function<bool(Frame, Handles)> send;  // through the node, while it lives
     std::function<void()> forget;              // and out of its streams
     mutable std::mutex m;
     std::condition_variable cv;
@@ -94,9 +94,9 @@ struct Node::Impl {
     std::string id;
     mutable std::mutex m;
     std::condition_variable cv;
+    native::Loop loop_;                        // before what it waits for
     std::unique_ptr<Conn> conn;
-    std::array<Handle, 2> wake;
-    // A plain thread stopped by `stopping` and the wake pipe: a jthread's
+    // A plain thread stopped by `stopping` and a knock: a jthread's
     // stop_token waits on an atomic, which GCC 16's libstdc++ alone carries
     // (GLIBCXX_3.4.35) -- a program linking XBus then needs a C++ runtime no
     // Luban system binds yet.
@@ -117,7 +117,7 @@ struct Node::Impl {
     std::map<std::uint32_t, Sub> subs;
     // A call this node made: its replies, its end.
     struct Pending {
-        std::vector<std::string> replies;
+        std::vector<Reply> replies;
         std::function<void(std::string_view)> each;
         std::optional<CallError> error;
         std::vector<Resolved> resolved;
@@ -142,16 +142,21 @@ struct Node::Impl {
 
     std::uint32_t channel() { return next_channel++ & 0x7fffffffu; }
 
-    void kick() {
-        if (wake[1].valid()) (void)native::write(wake[1], "w");
+    void kick() { loop_.wake(); }
+
+    bool travels(const Handles& handles) const {
+        return handles.size() <= openbus::kMaxDescriptors
+            && std::ranges::all_of(handles, [&](const auto& h) { return conn->channel().carries(h); });
     }
 
-    bool send_with(Frame f, Handle h) {
+    // The thread is woken when there was nothing to write: while it has something it
+    // writes everything, and a knock per frame is a system call per frame.
+    // `whole`: not without its handles.
+    bool send_with(Frame f, Handles handles, bool whole = false) {
         std::lock_guard l(m);
-        if (!conn || !welcomed) return false;
+        if (!conn || !welcomed || (whole && !travels(handles))) return false;
         const bool idle = !conn->pending();
-        if (h.valid()) f.flags |= openbus::flag::descriptors;
-        conn->push(std::move(f), std::move(h));
+        conn->push(std::move(f), std::move(handles));
         if (idle) kick();
         return true;
     }
@@ -161,9 +166,9 @@ struct Node::Impl {
         st->channel = ch;
         st->path = std::move(path);
         st->window = window;
-        st->send = [w = self](Frame f, Handle h) {
+        st->send = [w = self](Frame f, Handles handles) {
             auto n = w.lock();
-            return n && n->impl_->send_with(std::move(f), std::move(h));
+            return n && n->impl_->send_with(std::move(f), std::move(handles));
         };
         st->forget = [w = self, ch] {
             if (auto n = w.lock()) {
@@ -220,8 +225,8 @@ struct Node::Impl {
             if (kind == "inline") {
                 r->local.resize(r->size);
                 ok = true;
-            } else if (kind == "memfd" && in.handle.valid()) {
-                if (auto mapped = native::map_shared(std::move(in.handle), r->size)) {
+            } else if (kind == "memfd" && in.handles.size() == 1) {
+                if (auto mapped = native::map_shared(std::move(in.handles.front()), r->size)) {
                     r->mapped = std::move(*mapped);
                     r->shared = true;
                     ok = true;
@@ -269,17 +274,7 @@ struct Node::Impl {
         }
     }
 
-    bool send(const Frame& f) {
-        std::lock_guard l(m);
-        if (!conn || !welcomed) return false;
-        // The thread is woken when there was nothing to write: while it has
-        // something it writes everything, and a knock per frame is a system
-        // call per frame.
-        const bool idle = !conn->pending();
-        conn->push(f);
-        if (idle) kick();
-        return true;
-    }
+    bool send(const Frame& f) { return send_with(f, {}); }
 
     std::expected<void, std::string> open() {
         const auto at = o.router.value_or(default_address());
@@ -393,7 +388,7 @@ struct Node::Impl {
                 auto it = pending.find(f.channel);
                 if (it == pending.end()) break;
                 if (it->second->each) each = it->second->each;
-                else it->second->replies.push_back(f.payload);
+                else it->second->replies.push_back({f.payload, std::move(in.handles)});
             }
             if (each) each(f.payload);
             break;
@@ -434,6 +429,7 @@ struct Node::Impl {
             c.actor_ = env->fields.value("actor");
             c.body_ = std::string(env->body);
             c.codec_ = f.codec;
+            c.handles_ = std::make_shared<Handles>(std::move(in.handles));
             c.cancelled_ = cancelled;
             c.ended_ = std::make_shared<std::atomic<bool>>(false);
             m_answered.add();
@@ -531,12 +527,8 @@ struct Node::Impl {
                 if (open()) backoff = std::chrono::milliseconds(100);
                 continue;
             }
-            std::array<native::Ready, 2> p{{{.handle = h, .want_write = want_write}, {.handle = &wake[0]}}};
-            native::wait(p, 200);
-            if (p[1].readable) {
-                std::array<char, 256> drain{};
-                (void)native::read(wake[0], drain);
-            }
+            std::array<native::Ready, 1> p{{{.handle = h, .want_write = want_write}}};
+            loop_.wait(p, 200);
             std::vector<Incoming> in;
             bool alive = true;
             std::string why;
@@ -570,13 +562,16 @@ struct Node::Impl {
     }
 
     // A request's answer: waits for its end.
-    std::expected<std::shared_ptr<Pending>, CallError> ask(const Frame& f, std::shared_ptr<Pending> p, std::chrono::milliseconds timeout) {
+    std::expected<std::shared_ptr<Pending>, CallError> ask(const Frame& f, std::shared_ptr<Pending> p, std::chrono::milliseconds timeout,
+                                                           Handles handles = {}) {
         std::unique_lock l(m);
         if (!cv.wait_for(l, std::chrono::milliseconds(o.connect_wait), [&] { return welcomed || stopping.load(); }) || !welcomed)
             return std::unexpected(CallError{openbus::ErrorCode::gone, "not connected to an openbus router"});
         p->sent_at = native::now_ns();
+        if (!travels(handles))
+            return std::unexpected(CallError{openbus::ErrorCode::denied, "the way to the router does not carry these handles"});
         pending[f.channel] = p;
-        conn->push(f);
+        conn->push(f, std::move(handles));
         kick();
         if (!cv.wait_for(l, timeout, [&] { return p->done; })) {
             pending.erase(f.channel);
@@ -604,9 +599,6 @@ Node::~Node() { close(); }
 
 std::expected<std::shared_ptr<Node>, std::string> Node::connect(NodeOptions o) {
     std::shared_ptr<Node> n(new Node(std::move(o)));
-    auto pair = native::pair();
-    if (!pair) return std::unexpected("cannot make the node's wake channel");
-    n->impl_->wake = std::move(*pair);
     n->impl_->self = n;
     n->impl_->raw = n.get();
     const auto opened = n->impl_->open();
@@ -637,8 +629,6 @@ void Node::close() {
     std::lock_guard l(impl_->m);
     if (impl_->conn) (void)impl_->conn->flush();
     impl_->conn.reset();
-    impl_->wake[0].reset();
-    impl_->wake[1].reset();
     impl_->cv.notify_all();
 }
 
@@ -718,6 +708,20 @@ std::expected<std::vector<std::string>, CallError> Node::call(std::string path, 
     impl_->m_calls.add();
     auto answer = impl_->ask(Frame{.kind = static_cast<std::uint8_t>(Kind::call), .codec = codec, .channel = ch,
                                    .payload = openbus::address(Fields{{"path", path}}, body)}, p, timeout);
+    if (!answer) return std::unexpected(answer.error());
+    std::vector<std::string> bodies;
+    for (auto& r : (*answer)->replies) bodies.push_back(std::move(r.body));
+    return bodies;
+}
+
+std::expected<std::vector<Reply>, CallError> Node::call_with(std::string path, std::string_view body, std::vector<Handle> handles,
+                                                             std::chrono::milliseconds timeout, std::uint16_t codec) {
+    std::uint32_t ch;
+    { std::lock_guard l(impl_->m); ch = impl_->channel(); }
+    auto p = std::make_shared<Impl::Pending>();
+    impl_->m_calls.add();
+    auto answer = impl_->ask(Frame{.kind = static_cast<std::uint8_t>(Kind::call), .codec = codec, .channel = ch,
+                                   .payload = openbus::address(Fields{{"path", path}}, body)}, p, timeout, std::move(handles));
     if (!answer) return std::unexpected(answer.error());
     return std::move((*answer)->replies);
 }
@@ -866,7 +870,9 @@ std::expected<Region, std::string> Stream::create_region(std::size_t size, std::
     const auto announce = [&](bool shared) {
         Fields f{{"id", std::to_string(r->id)}, {"size", std::to_string(size)}, {"kind", shared ? "memfd" : "inline"},
                  {"coherence", "owned"}, {"tier", "hot"}};
-        return s_->send(control_(Kind::region_announce, s_->channel, f), shared ? native::duplicate(r->mapped.handle) : Handle{});
+        Handles given;
+        if (shared) given.push_back(std::move(r->mapped.handle));
+        return s_->send(control_(Kind::region_announce, s_->channel, f), std::move(given));
     };
     const auto answered = [&]() -> int {
         std::unique_lock l(s_->m);
@@ -946,10 +952,11 @@ void Stream::close() {
 
 // ── answering ───────────────────────────────────────────────────────
 
-bool Call::reply(std::string_view body, std::uint16_t codec) const {
+bool Call::reply_with(std::string_view body, std::vector<Handle> handles, std::uint16_t codec) const {
     auto n = node_.lock();
     if (!n || (ended_ && ended_->load())) return false;
-    return n->impl_->send(Frame{.kind = static_cast<std::uint8_t>(Kind::reply), .codec = codec, .channel = channel_, .payload = std::string(body)});
+    return n->impl_->send_with(Frame{.kind = static_cast<std::uint8_t>(Kind::reply), .codec = codec, .channel = channel_, .payload = std::string(body)},
+                               std::move(handles), true);
 }
 
 bool Call::end() const {

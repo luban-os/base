@@ -31,6 +31,9 @@ std::string peer(int fd) {
     return std::format("uid {}, pid {}", c.cr_uid, pid);
 }
 
+// This system's sockets pass files and refuse a memory object.
+bool memory_travels() { return false; }
+
 int anonymous_file(std::string_view name) {
     const auto shm = std::format("/xbus-{}-{}", ::getpid(), name);
     const int fd = ::shm_open(shm.c_str(), O_RDWR | O_CREAT | O_EXCL, 0600);

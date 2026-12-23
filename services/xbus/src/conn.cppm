@@ -1,6 +1,6 @@
 // xbus.detail.conn: one openbus connection's bytes over a channel -- a
 // backend's local socket, or a pipe a program feeds (a carrier's channel).
-// Frames in, with the handle each brought; frames out by priority (control
+// Frames in, with the handles each brought; frames out by priority (control
 // before interactive before bulk), written as far as the channel takes them.
 // Only XBus imports this module.
 export module luban.xbus.detail.conn;
@@ -18,8 +18,9 @@ public:
     // What to wait on; nullptr for a fed pipe (it wakes the loop itself).
     virtual const backend::Handle* waitable() const = 0;
     virtual std::optional<backend::Received> read(std::span<char> buf) = 0;
-    virtual long write(std::string_view bytes, std::span<const backend::Handle* const> handles) = 0;
-    virtual bool carries_handles() const = 0;
+    // Bytes taken, and the handles with the first of them; -1 on an error, 0 when it is full.
+    virtual long write(std::string_view bytes, std::span<backend::Handle> handles) = 0;
+    virtual bool carries(const backend::Handle& h) const = 0;
     virtual std::string identity() const = 0;
     virtual std::string transport() const = 0;
 };
@@ -30,7 +31,7 @@ std::unique_ptr<Channel> pipe_channel(Pipe p, std::function<void()> wake, std::s
 
 struct Incoming {
     openbus::Frame frame;
-    backend::Handle handle;          // what the frame brought (flag `descriptors`)
+    std::vector<backend::Handle> handles;   // what the frame brought (flag `descriptors`)
 };
 
 class Conn {
@@ -44,9 +45,9 @@ public:
     // What is there; false when the other side is gone or spoke something
     // that is not openbus (`error` says which).
     bool read(std::vector<Incoming>& out, std::string* error = nullptr);
-    // Queued by the frame's priority, its handle with it. Over a channel that
-    // carries no handles the handle is not sent: false then (a fallback).
-    bool push(openbus::Frame f, backend::Handle h = {});
+    // Queued by the frame's priority, its handles with it. Where the channel
+    // does not carry one of them none is sent: false then (a fallback).
+    bool push(openbus::Frame f, std::vector<backend::Handle> handles = {});
     bool flush();
     bool pending() const { return queued_ > 0; }
     std::size_t queued_bytes() const { return queued_; }
@@ -55,7 +56,7 @@ public:
 private:
     struct Out {
         std::string bytes;
-        backend::Handle handle;
+        std::vector<backend::Handle> handles;
         std::size_t at { 0 };
     };
     std::unique_ptr<Channel> channel_;

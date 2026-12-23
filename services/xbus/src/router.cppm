@@ -48,6 +48,11 @@ public:
 
     // Listens at its addresses; why not, when it cannot.
     std::expected<void, std::string> listen();
+    // One name more, whose nodes are placed under <root>/<place> whatever they say: they offer and
+    // publish only there, and are never links (a system's, a run's). Until it is forgotten, with every
+    // node that came through it. From any thread, the router running.
+    std::expected<void, std::string> listen(const Address& at, std::string_view place);
+    void forget(const Address& at);
     // A node, or a router whose hello says `link`, over a pipe the program
     // moves itself (a carrier's channel): feed what arrives into the end.
     // These three may be called from any thread, the router running.

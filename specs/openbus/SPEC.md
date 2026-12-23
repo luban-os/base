@@ -105,7 +105,10 @@ the 64-bit trace identifier, the 64-bit span); bit 1 `descriptors` (the
 transport carried descriptors with this frame); bit 2 `region-ref` (the payload
 is a region reference, §6.4); bits 3-4 priority (0 control, 1 interactive,
 2 bulk); bits 5-6 reliability (0 reliable, 1 latest, 2 best-effort); bit 7
-`more` (a fragment; the next frame of the channel continues it).
+`more` (a fragment; the next frame of the channel continues it); bits 8-11, with
+`descriptors`, how many descriptors travel beside the first, so at most 16. A
+frame's descriptors travel whole or not at all: where the way to the receiver
+does not carry one of them, the frame arrives with none and without the flag.
 
 4.4 Codecs: 0 raw bytes, 1 JSON (UTF-8), 2 fields (§4.5); 0x100 and above are an
 endpoint's own, named in its offer. A router never decodes a payload it only

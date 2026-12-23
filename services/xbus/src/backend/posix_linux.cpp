@@ -29,6 +29,8 @@ std::string peer(int fd) {
     return std::format("uid {}, pid {}", c.uid, c.pid);
 }
 
+bool memory_travels() { return true; }
+
 int anonymous_file(std::string_view name) { return ::memfd_create(std::string(name).c_str(), MFD_CLOEXEC); }
 
 }  // namespace luban::xbus::detail::backend::sys

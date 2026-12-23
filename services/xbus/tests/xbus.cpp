@@ -4,7 +4,6 @@
 // two routers linked over a pipe see each other's endpoints; a node finds
 // its router again after a restart; the router says what it carries;
 // every node and the router answer their process's telemetry.
-import luban.testkit;
 import std;
 import nlohmann.json;
 import openbus;
@@ -19,13 +18,38 @@ import luban.telemetry;
 import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;
-namespace cap = luban::testkit::cap;
-namespace tk = luban::testkit;
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 using namespace std::chrono_literals;
 
 namespace {
+
+// Of this system's own programs; an image's local channel is openkal's on Windows too.
+constexpr bool native_windows = fs::path::preferred_separator == '\\';
+
+// A directory of the test's own, its name short enough for a local socket everywhere.
+struct Home {
+    fs::path root;
+    explicit Home(std::string_view name) {
+        static std::atomic<int> made { 0 };
+        root = fs::temp_directory_path() / std::format("{}-{:x}-{}", name, std::random_device{}(), ++made);
+        fs::create_directories(root);
+    }
+    ~Home() { std::error_code ec; fs::remove_all(root, ec); }
+};
+
+std::string read_file(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+// Why it did not; nothing where it did.
+std::string why(const auto& result) {
+    if (result) return {};
+    if constexpr (requires { result.error().message; }) return result.error().message;
+    else if constexpr (requires { openbus::name_of(result.error()); }) return std::string(openbus::name_of(result.error()));
+    else return std::string(result.error());
+}
 
 // A router on a thread of its own, at a local address in the test's home.
 struct Running {
@@ -45,6 +69,14 @@ struct Running {
     }
 };
 
+// Whether the router's nodes reach it over a channel that carries memory (bus/topology says it of each).
+bool memory_travels(luban::xbus::Node& any) {
+    const auto told = any.call("bus/topology");
+    if (!told) return false;
+    const auto nodes = Json::parse(*told | std::views::join | std::ranges::to<std::string>())["nodes"];
+    return std::ranges::all_of(nodes, [](const Json& n) { return n.value("handles", false); });
+}
+
 struct Raw final : openbus::conformance::Connection {
     std::unique_ptr<luban::xbus::RawConnection> c;
     bool send(std::string_view b) override { return c->send(b); }
@@ -60,9 +92,9 @@ std::shared_ptr<luban::xbus::Node> node(const luban::xbus::Address& at, std::str
 }  // namespace
 
 UTest Xbus__TheRouterPassesOpenbusConformance{"Xbus.TheRouterPassesOpenbusConformance", tag{"luban"}, tag{"area:luban"}, clause{"OPENBUS-CONFORMANCE"}, [] {
-    if constexpr (tk::is_windows) skip((std::ostringstream{} << "the Windows backend's local sockets are checked on Windows runners").str());
-    auto home = tk::Home::isolated("xbus-conformance");
-    Running r(home.root());
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-conformance"};
+    Running r(home.root);
     const auto report = openbus::conformance::check([&]() -> std::unique_ptr<openbus::conformance::Connection> {
         auto c = luban::xbus::RawConnection::connect(r.at);
         if (!c) return nullptr;
@@ -75,9 +107,9 @@ UTest Xbus__TheRouterPassesOpenbusConformance{"Xbus.TheRouterPassesOpenbusConfor
 }};
 
 UTest Xbus__NodesOfferCallSubscribeAndPublish{"Xbus.NodesOfferCallSubscribeAndPublish", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
-    if constexpr (tk::is_windows) skip((std::ostringstream{} << "see above").str());
-    auto home = tk::Home::isolated("xbus-node");
-    Running r(home.root());
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-node"};
+    Running r(home.root);
     auto server = node(r.at, "server");
     auto client = node(r.at, "client");
     expect(eq(client->root(), "host/test"));
@@ -90,7 +122,7 @@ UTest Xbus__NodesOfferCallSubscribeAndPublish{"Xbus.NodesOfferCallSubscribeAndPu
         c.end();
     }))));
     const auto parts = client->call("service/demo/count");
-    expect(fatal(static_cast<bool>(parts.has_value()))) << parts.error().message;
+    expect(fatal(static_cast<bool>(parts.has_value()))) << why(parts);
     expect(eq(*parts, (std::vector<std::string>{"1", "2", "3"})));
     expect(eq(caller_actor, "program:client"));
     std::vector<std::string> each;
@@ -160,14 +192,14 @@ UTest Xbus__NodesOfferCallSubscribeAndPublish{"Xbus.NodesOfferCallSubscribeAndPu
 }};
 
 UTest Xbus__ANodeFindsItsRouterAgainAndSaysEverythingAgain{"Xbus.ANodeFindsItsRouterAgainAndSaysEverythingAgain", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
-    if constexpr (tk::is_windows) skip((std::ostringstream{} << "see above").str());
-    auto home = tk::Home::isolated("xbus-reconnect");
-    auto r = std::make_unique<Running>(home.root());
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-reconnect"};
+    auto r = std::make_unique<Running>(home.root);
     auto server = node(r->at, "server");
     expect(fatal(static_cast<bool>(server->offer("service/demo/up", {}, [](luban::xbus::Call c) { c.reply("yes"); c.end(); }))));
     r.reset();                                   // the router goes away
     std::this_thread::sleep_for(300ms);
-    r = std::make_unique<Running>(home.root());  // and comes back at the same address
+    r = std::make_unique<Running>(home.root);  // and comes back at the same address
     auto client = node(r->at, "client");
     std::expected<std::vector<std::string>, luban::xbus::CallError> answer = std::unexpected(luban::xbus::CallError{});
     for (int k = 0; k < 50 && !answer; ++k) {
@@ -179,19 +211,19 @@ UTest Xbus__ANodeFindsItsRouterAgainAndSaysEverythingAgain{"Xbus.ANodeFindsItsRo
 }};
 
 UTest Xbus__APatientNodeWaitsForItsRouter{"Xbus.APatientNodeWaitsForItsRouter", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
-    if constexpr (tk::is_windows) skip((std::ostringstream{} << "see above").str());
-    auto home = tk::Home::isolated("xbus-patient");
-    const luban::xbus::Address at{"local", (home.root() / "router.sock").string()};
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-patient"};
+    const luban::xbus::Address at{"local", (home.root / "router.sock").string()};
     // A program that starts before the bus: no router answers yet.
     expect(!static_cast<bool>(luban::xbus::Node::connect({.name = "eager", .router = at, .connect_wait = 200ms}).has_value()));
     auto waiting = luban::xbus::Node::connect({.name = "desk", .router = at, .connect_wait = 200ms, .patient = true});
-    expect(fatal(static_cast<bool>(waiting.has_value()))) << waiting.error();
+    expect(fatal(static_cast<bool>(waiting.has_value()))) << why(waiting);
     auto desk = *waiting;
     expect(!static_cast<bool>(desk->connected()));
     expect(fatal(static_cast<bool>(desk->offer("service/xdesk/state", {}, [](luban::xbus::Call c) { c.reply("{}"); c.end(); }))));
     std::atomic<int> heard{0};
     desk->subscribe("topic/luban/systems", [&](const luban::xbus::Message&) { ++heard; });
-    Running r(home.root());   // the bus comes
+    Running r(home.root);   // the bus comes
     auto client = node(r.at, "client");
     std::expected<std::vector<std::string>, luban::xbus::CallError> answer = std::unexpected(luban::xbus::CallError{});
     for (int k = 0; k < 60 && !answer; ++k) {
@@ -209,17 +241,17 @@ UTest Xbus__APatientNodeWaitsForItsRouter{"Xbus.APatientNodeWaitsForItsRouter", 
 }};
 
 UTest Xbus__TwoRoutersLinkedOverAPipeSeeEachOther{"Xbus.TwoRoutersLinkedOverAPipeSeeEachOther", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-LINK"}, [] {
-    if constexpr (tk::is_windows) skip((std::ostringstream{} << "see above").str());
-    auto home = tk::Home::isolated("xbus-link");
-    fs::create_directories(home.root() / "host");
-    fs::create_directories(home.root() / "guest");
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-link"};
+    fs::create_directories(home.root / "host");
+    fs::create_directories(home.root / "guest");
     // The pipe: what one router sends, the other is fed -- as a carrier's
     // channel would. It outlives the routers (their threads send to it until
     // they stop).
     std::shared_ptr<luban::xbus::PipeEnd> to_host, to_guest;
     std::mutex wire;
-    Running host(home.root() / "host", "host/test");
-    Running guest(home.root() / "guest", "host/test/system/m");
+    Running host(home.root / "host", "host/test");
+    Running guest(home.root / "guest", "host/test/system/m");
     to_guest = guest.router->adopt({.send = [&](std::string_view b) {
         std::lock_guard l(wire);
         if (to_host) to_host->feed(b);
@@ -245,7 +277,7 @@ UTest Xbus__TwoRoutersLinkedOverAPipeSeeEachOther{"Xbus.TwoRoutersLinkedOverAPip
     expect(fatal(eq(seen.size(), 2u))) << "the guest's endpoints, offered over the link";
     expect(!static_cast<bool>(seen.front().via.empty())) << "and said where they came through";
     const auto state = outside->call("host/test/system/m/service/xdesk/state");
-    expect(fatal(static_cast<bool>(state.has_value()))) << state.error().message;
+    expect(fatal(static_cast<bool>(state.has_value()))) << why(state);
     expect(eq(state->front(), "{\"windows\":3}"));
     // A subscription on the host, a publication in the system.
     std::promise<std::string> event;
@@ -267,9 +299,9 @@ UTest Xbus__TwoRoutersLinkedOverAPipeSeeEachOther{"Xbus.TwoRoutersLinkedOverAPip
 }};
 
 UTest Xbus__TheRouterSaysWhatItCarries{"Xbus.TheRouterSaysWhatItCarries", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-OBSERVE"}, [] {
-    if constexpr (tk::is_windows) skip((std::ostringstream{} << "see above").str());
-    auto home = tk::Home::isolated("xbus-observe");
-    Running r(home.root());
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-observe"};
+    Running r(home.root);
     auto server = node(r.at, "server");
     auto client = node(r.at, "client");
     expect(fatal(static_cast<bool>(server->offer("service/demo/echo", {.verb = "echo", .effect = "read"}, [](luban::xbus::Call c) { c.reply(c.body()); c.end(); }))));
@@ -301,15 +333,15 @@ UTest Xbus__TheRouterSaysWhatItCarries{"Xbus.TheRouterSaysWhatItCarries", tag{"l
     const auto verbs = Json::parse(client->call("bus/verbs")->front());
     expect(static_cast<bool>(std::ranges::any_of(verbs, [](const Json& v) { return v["verb"] == "echo" && v["effect"] == "read"; }))) << verbs.dump();
     // Its log: who came and went.
-    const auto log = tk::read_file(home.root() / "router.ndjson");
+    const auto log = read_file(home.root / "router.ndjson");
     expect(ne(log.find("\"event\":\"connect\""), std::string::npos)) << log;
     expect(ne(log.find("\"event\":\"offer\""), std::string::npos)) << log;
 }};
 
 UTest Xbus__ObjectsAreFoundByWhatTheyDoAndACompositeIsOneOfThem{"Xbus.ObjectsAreFoundByWhatTheyDoAndACompositeIsOneOfThem", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-OBJECTS"}, [] {
-    if constexpr (tk::is_windows) skip((std::ostringstream{} << "see above").str());
-    auto home = tk::Home::isolated("xbus-objects");
-    Running r(home.root());
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-objects"};
+    Running r(home.root);
     // Two memory devices on two nodes, and a node that makes one of them.
     auto a = node(r.at, "device-a");
     auto b = node(r.at, "device-b");
@@ -343,12 +375,12 @@ UTest Xbus__ObjectsAreFoundByWhatTheyDoAndACompositeIsOneOfThem{"Xbus.ObjectsAre
 // application on A finds a compute device on B by its interface, gives it
 // work and gets the result back (design 2026-10-22 §14a).
 UTest Xbus__TwoBusesAreJoinedByACallAndAComputeDeviceIsUsedAcrossThem{"Xbus.TwoBusesAreJoinedByACallAndAComputeDeviceIsUsedAcrossThem", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-BUS-OBJECT"}, [] {
-    if constexpr (tk::is_windows) skip((std::ostringstream{} << "see above").str());
-    auto home = tk::Home::isolated("xbus-join");
-    fs::create_directories(home.root() / "a");
-    fs::create_directories(home.root() / "b");
-    Running a(home.root() / "a", "host/a");
-    Running b(home.root() / "b", "host/b");
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-join"};
+    fs::create_directories(home.root / "a");
+    fs::create_directories(home.root / "b");
+    Running a(home.root / "a", "host/a");
+    Running b(home.root / "b", "host/b");
     // On B: a GPU's driver offers what it computes (here: the sum of the numbers it is given).
     auto gpu = node(b.at, "gpu-driver");
     expect(fatal(static_cast<bool>(gpu->offer("device/gpu/0",
@@ -368,7 +400,7 @@ UTest Xbus__TwoBusesAreJoinedByACallAndAComputeDeviceIsUsedAcrossThem{"Xbus.TwoB
     expect(fatal(static_cast<bool>(router.has_value())));
     expect(ge(router->size(), 6u)) << "stats, topology, verbs, links, link, unlink, trace";
     const auto joined = admin->call("bus/link", b.at.text());
-    expect(fatal(static_cast<bool>(joined.has_value()))) << joined.error().message;
+    expect(fatal(static_cast<bool>(joined.has_value()))) << why(joined);
     // An application on A: a compute device, whatever machine has it.
     auto app = node(a.at, "app");
     std::vector<luban::xbus::Resolved> devices;
@@ -379,7 +411,7 @@ UTest Xbus__TwoBusesAreJoinedByACallAndAComputeDeviceIsUsedAcrossThem{"Xbus.TwoB
     expect(fatal(eq(devices.size(), 1u)));
     expect(eq(devices.front().path, "host/b/device/gpu/0"));
     const auto result = app->call(devices.front().path, "1 2 3 4 5");
-    expect(fatal(static_cast<bool>(result.has_value()))) << result.error().message;
+    expect(fatal(static_cast<bool>(result.has_value()))) << why(result);
     expect(fatal(eq(result->size(), 2u))) << "its task state, then its result";
     expect(eq(result->back(), "15"));
     const auto links = Json::parse(admin->call("bus/links")->front());
@@ -392,12 +424,12 @@ UTest Xbus__TwoBusesAreJoinedByACallAndAComputeDeviceIsUsedAcrossThem{"Xbus.TwoB
 }};
 
 UTest Xbus__EveryNodeAndTheRouterTellTheirTelemetry{"Xbus.EveryNodeAndTheRouterTellTheirTelemetry", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-TELEMETRY"}, [] {
-    if constexpr (tk::is_windows) skip((std::ostringstream{} << "see above").str());
-    auto home = tk::Home::isolated("xbus-telemetry");
-    Running r(home.root());
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-telemetry"};
+    Running r(home.root);
     auto server = node(r.at, "server");
     auto quiet = luban::xbus::Node::connect({.name = "quiet", .router = r.at, .telemetry = false});
-    expect(fatal(static_cast<bool>(quiet.has_value()))) << quiet.error();
+    expect(fatal(static_cast<bool>(quiet.has_value()))) << why(quiet);
     auto client = *quiet;
     expect(fatal(static_cast<bool>(server->offer("service/demo/echo", {}, [](luban::xbus::Call c) { c.reply(c.body()); c.end(); }))));
 
@@ -447,7 +479,7 @@ UTest Xbus__EveryNodeAndTheRouterTellTheirTelemetry{"Xbus.EveryNodeAndTheRouterT
     expect(eq(self["topology"]["root"], "host/test")) << dump["state"].dump(1);
     expect(!static_cast<bool>(self["stats"]["endpoints"].empty()));
     bool connect_logged = false;
-    for (const auto& line : std::views::split(tk::read_file(home.root() / "router.ndjson"), '\n')) {
+    for (const auto& line : std::views::split(read_file(home.root / "router.ndjson"), '\n')) {
         const std::string text(line.begin(), line.end());
         if (text.empty()) continue;
         const auto j = Json::parse(text);
@@ -518,16 +550,16 @@ std::string read_exactly(luban::xbus::Stream& s, std::size_t n) {
 }  // namespace
 
 UTest Xbus__AStreamCarriesBytesWithCreditAndARegionInPlace{"Xbus.AStreamCarriesBytesWithCreditAndARegionInPlace", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-STREAM"}, clause{"XBUS-REGION"}, [] {
-    if constexpr (tk::is_windows) skip((std::ostringstream{} << "see above").str());
-    auto home = tk::Home::isolated("xbus-stream");
-    Running r(home.root());
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-stream"};
+    Running r(home.root);
     auto server = node(r.at, "server");
     auto client = node(r.at, "client");
     Echo echo;
     expect(fatal(static_cast<bool>(server->offer_stream("service/demo/pipe", {}, std::ref(echo), {.window = 64u << 10}))));
     // A megabyte through a 64 KiB window: credit, granted as it is read.
     auto st = client->open("service/demo/pipe", "hello", {.window = 64u << 10});
-    expect(fatal(static_cast<bool>(st.has_value()))) << st.error().message;
+    expect(fatal(static_cast<bool>(st.has_value()))) << why(st);
     std::string sent(1u << 20, 'a');
     for (std::size_t k = 0; k < sent.size(); k += 97) sent[k] = 'b';
     std::jthread writer([&] { expect(static_cast<bool>(st->write(sent, 10s))); });
@@ -539,10 +571,10 @@ UTest Xbus__AStreamCarriesBytesWithCreditAndARegionInPlace{"Xbus.AStreamCarriesB
     expect(static_cast<bool>(back == upper)) << "every byte, in order";
     // A region: 8 MiB both map; a reference is 24 bytes, the bytes read in place.
     auto region = st->create_region(8u << 20);
-    expect(fatal(static_cast<bool>(region.has_value()))) << region.error() << "\n" << recent();
-    // Shared over a local socket (memfd); a Mac whose socket refuses the
-    // handle goes inline by itself -- the reference reads the same either way.
-    if constexpr (!tk::is_macos) expect(static_cast<bool>(region->shared())) << "memfd over a local socket";
+    expect(fatal(static_cast<bool>(region.has_value()))) << why(region) << "\n" << recent();
+    // Shared where memory travels over the local channel; elsewhere it goes inline by
+    // itself -- the reference reads the same either way.
+    expect(eq(region->shared(), memory_travels(*client))) << "the region is shared where memory travels";
     std::uint64_t sum = 0;
     for (std::size_t k = 0; k < region->size(); ++k) {
         region->bytes()[k] = static_cast<std::byte>(k % 251);
@@ -565,14 +597,14 @@ UTest Xbus__AStreamCarriesBytesWithCreditAndARegionInPlace{"Xbus.AStreamCarriesB
 }};
 
 UTest Xbus__ARegionAcrossALinkIsCopiedInline{"Xbus.ARegionAcrossALinkIsCopiedInline", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-REGION"}, [] {
-    if constexpr (tk::is_windows) skip((std::ostringstream{} << "see above").str());
-    auto home = tk::Home::isolated("xbus-region-link");
-    fs::create_directories(home.root() / "host");
-    fs::create_directories(home.root() / "guest");
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-region-link"};
+    fs::create_directories(home.root / "host");
+    fs::create_directories(home.root / "guest");
     std::shared_ptr<luban::xbus::PipeEnd> to_host, to_guest;   // outliving the routers, as above
     std::mutex wire;
-    Running host(home.root() / "host", "host/test");
-    Running guest(home.root() / "guest", "host/test/system/m");
+    Running host(home.root / "host", "host/test");
+    Running guest(home.root / "guest", "host/test/system/m");
     to_guest = guest.router->adopt({.send = [&](std::string_view b) {
         std::lock_guard l(wire);
         if (to_host) to_host->feed(b);
@@ -591,11 +623,11 @@ UTest Xbus__ARegionAcrossALinkIsCopiedInline{"Xbus.ARegionAcrossALinkIsCopiedInl
         st = outside->open("host/test/system/m/service/demo/pipe", {}, {}, 1s);
         if (!st) std::this_thread::sleep_for(50ms);
     }
-    expect(fatal(static_cast<bool>(st.has_value()))) << st.error().message;
+    expect(fatal(static_cast<bool>(st.has_value()))) << why(st);
     const auto before = luban::telemetry::metrics().counter("xbus.node.region_fallbacks").value();
     // A pipe carries no memory: the region is inline, each reference its bytes.
     auto region = st->create_region(3u << 20);
-    expect(fatal(static_cast<bool>(region.has_value()))) << region.error();
+    expect(fatal(static_cast<bool>(region.has_value()))) << why(region);
     expect(!static_cast<bool>(region->shared()));
     expect(gt(luban::telemetry::metrics().counter("xbus.node.region_fallbacks").value(), before)) << "the fallback counted";
     std::uint64_t sum = 0;
@@ -635,12 +667,12 @@ UTest Xbus__AFrameBegunIsFinishedBeforeAnyOther{"Xbus.AFrameBegunIsFinishedBefor
         explicit Trickle(std::string* s) : sink(s) {}
         const luban::xbus::detail::backend::Handle* waitable() const override { return nullptr; }
         std::optional<luban::xbus::detail::backend::Received> read(std::span<char>) override { return std::nullopt; }
-        long write(std::string_view b, std::span<const luban::xbus::detail::backend::Handle* const>) override {
+        long write(std::string_view b, std::span<luban::xbus::detail::backend::Handle>) override {
             const auto n = std::min<std::size_t>(b.size(), 3000);
             sink->append(b.substr(0, n));
             return static_cast<long>(n);
         }
-        bool carries_handles() const override { return false; }
+        bool carries(const luban::xbus::detail::backend::Handle&) const override { return false; }
         std::string identity() const override { return {}; }
         std::string transport() const override { return "trickle"; }
     };
@@ -661,7 +693,7 @@ UTest Xbus__AFrameBegunIsFinishedBeforeAnyOther{"Xbus.AFrameBegunIsFinishedBefor
     std::vector<std::uint32_t> order;
     for (;;) {
         auto f = d.next();
-        expect(fatal(static_cast<bool>(f.has_value()))) << openbus::name_of(f.error());
+        expect(fatal(static_cast<bool>(f.has_value()))) << why(f);
         if (!*f) break;
         const char mine = static_cast<char>('a' + (*f)->channel);
         expect(static_cast<bool>(std::ranges::all_of((*f)->payload, [&](char ch) { return ch == mine; }))) << "frame " << (*f)->channel << " holds another's bytes";
@@ -671,16 +703,150 @@ UTest Xbus__AFrameBegunIsFinishedBeforeAnyOther{"Xbus.AFrameBegunIsFinishedBefor
     expect(eq(order, (std::vector<std::uint32_t>{1, 3, 2})));
 }};
 
+// One router has a name: a second is refused while the first runs, and takes it once it has gone.
+UTest Xbus__OneRouterHasAName{"Xbus.OneRouterHasAName", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NAMES"}, [] {
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-one"};
+    const luban::xbus::Address at{"local", (home.root / "router.sock").string()};
+    const luban::xbus::RouterOptions o{.root = "host/test", .listen = {at}};
+    {
+        Running first(home.root);
+        auto client = node(at, "client");
+        luban::xbus::Router second(o);
+        const auto refused = second.listen();
+        expect(!static_cast<bool>(refused)) << "a router already answers there";
+        expect(static_cast<bool>(client->ping())) << "and the first is as it was";
+    }
+    luban::xbus::Router next(o);
+    const auto heard = next.listen();
+    expect(static_cast<bool>(heard)) << why(heard);
+}};
+
+// Handles beside a call and beside its answer, each once and in order. Here memory: what every backend that
+// passes any passes.
+UTest Xbus__HandlesTravelWithACallAndItsAnswer{"Xbus.HandlesTravelWithACallAndItsAnswer", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-HANDLES"}, [] {
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    namespace sys = luban::xbus::detail::backend;
+    const Home home{"xbus-handles"};
+    Running r(home.root);
+    auto server = node(r.at, "server"), client = node(r.at, "client");
+    if (!memory_travels(*client)) skip("this system's local channel carries no memory");
+    constexpr std::size_t size = 4096;
+    const auto memory = [&](std::string_view of) {
+        std::vector<luban::xbus::Handle> made;
+        for (const char c : of) {
+            auto s = sys::create_shared("xbus-test", size);
+            expect(fatal(static_cast<bool>(s)));
+            std::ranges::fill(std::span(s->data, size), static_cast<std::byte>(c));
+            made.push_back(std::move(s->handle));
+            sys::unmap(*s);
+        }
+        return made;
+    };
+    const auto letters = [&](std::vector<luban::xbus::Handle> handles) {
+        std::string read;
+        for (auto& h : handles) {
+            auto s = sys::map_shared(std::move(h), size);
+            read += s ? static_cast<char>(s->data[size - 1]) : '?';
+            if (s) sys::unmap(*s);
+        }
+        return read;
+    };
+    std::string brought;
+    expect(fatal(static_cast<bool>(server->offer("service/echo", {}, [&](luban::xbus::Call c) {
+        brought = letters(c.take_handles());
+        c.reply_with("two", memory("xy"));
+        c.reply_with("none", {});
+        c.end();
+    }))));
+    // A frame larger than what is received at a time: its handles are still its own.
+    auto said = client->call_with("service/echo", std::string(300'000, 'b'), memory("abc"));
+    expect(fatal(static_cast<bool>(said))) << why(said);
+    expect(eq(brought, "abc"));
+    expect(fatal(eq(said->size(), 2u)));
+    expect(eq(letters(std::move((*said)[0].handles)), "xy"));
+    expect((*said)[1].handles.empty());
+    // One message says at most sixteen (openbus SPEC.md 4.3).
+    expect(!static_cast<bool>(client->call_with("service/echo", "", memory("abcdefghijklmnopq"))));
+}};
+
+// A name with a place of its own (a run's): what connects through it is placed there whatever it says,
+// and leaves with the name.
+UTest Xbus__ANamePlacesItsNodesAndTakesThemWithIt{"Xbus.ANamePlacesItsNodesAndTakesThemWithIt", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NAMES"}, [] {
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-place"};
+    Running r(home.root);
+    auto host = node(r.at, "host");
+    const auto name = [&](int run) { return luban::xbus::Address{"local", (home.root / std::format("run{}", run)).string()}; };
+    for (const int run : {1, 2}) expect(fatal(static_cast<bool>(r.router->listen(name(run), std::format("run/{}", run)))));
+    auto one = node(name(1), "run"), two = node(name(2), "run");
+    expect(eq(one->root(), "host/test/run/1"));
+    expect(eq(two->root(), "host/test/run/2"));
+    expect(static_cast<bool>(one->offer("inside/start", {}, [](luban::xbus::Call c) { c.reply("1"); c.end(); })));
+    expect(static_cast<bool>(two->offer("inside/start", {}, [](luban::xbus::Call c) { c.reply("2"); c.end(); })));
+    expect(!static_cast<bool>(one->offer("host/test/run/2/inside/ended"))) << "one run is not another";
+    for (const int run : {1, 2}) {
+        const auto said = host->call(std::format("run/{}/inside/start", run));
+        expect(fatal(static_cast<bool>(said)));
+        expect(eq(said->front(), std::to_string(run)));
+    }
+    // The router was restarted, or only its name: a node comes back to the name.
+    r.router->forget(name(1));
+    for (int k = 0; k < 100 && one->connected(); ++k) std::this_thread::sleep_for(20ms);
+    expect(!one->connected());
+    expect(!static_cast<bool>(host->call("run/1/inside/start", {}, 2s)));
+    expect(static_cast<bool>(host->call("run/2/inside/start"))) << "the other is as it was";
+    expect(static_cast<bool>(r.router->listen(name(1), "run/1")));
+    for (int k = 0; k < 250 && !one->connected(); ++k) std::this_thread::sleep_for(20ms);
+    expect(one->connected()) << "it finds the name again";
+    for (int k = 0; k < 100 && !host->call("run/1/inside/start", {}, 2s); ++k) std::this_thread::sleep_for(20ms);
+    expect(static_cast<bool>(host->call("run/1/inside/start"))) << "and says again what it offers";
+}};
+
+// A side that reads nothing keeps its own bytes waiting and nobody else's.
+UTest Xbus__ANodeThatReadsNothingHoldsNoOther{"Xbus.ANodeThatReadsNothingHoldsNoOther", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NAMES"}, [] {
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-deaf"};
+    Running r(home.root);
+    auto deaf = luban::xbus::RawConnection::connect(r.at);
+    expect(fatal(static_cast<bool>(deaf)));
+    const auto say = [&](openbus::Kind k, std::uint32_t channel, std::string payload) {
+        return (*deaf)->send(openbus::encode({.kind = static_cast<std::uint8_t>(k), .codec = static_cast<std::uint16_t>(openbus::Codec::fields),
+                                              .channel = channel, .payload = std::move(payload)}));
+    };
+    expect(say(openbus::Kind::hello, 0, openbus::Fields{{"node", "deaf"}, {"name", "deaf"}}.encode()));
+    expect(say(openbus::Kind::subscribe, 1, openbus::address(openbus::Fields{{"pattern", "topic/loud"}}, {})));
+    auto loud = node(r.at, "loud"), other = node(r.at, "other");
+    expect(static_cast<bool>(loud->offer("topic/loud", {.kind = openbus::EndpointKind::topic})));
+    expect(static_cast<bool>(other->offer("service/quick", {}, [](luban::xbus::Call c) { c.reply("here"); c.end(); })));
+    std::this_thread::sleep_for(100ms);
+    // Four megabytes nobody takes: far past what any connection holds, well below where the router lets go.
+    for (int k = 0; k < 64; ++k) expect(loud->publish("topic/loud", std::string(64u << 10, 'x')));
+    for (int k = 0; k < 20; ++k) {
+        const auto began = std::chrono::steady_clock::now();
+        const auto said = loud->call("service/quick", {}, 5s);
+        expect(fatal(static_cast<bool>(said))) << why(said);
+        expect(lt(std::chrono::steady_clock::now() - began, 2s));
+    }
+    // It is not lost for it: once it reads, everything is there in order.
+    std::size_t bytes = 0;
+    while (bytes < 4u << 20) {
+        const auto got = (*deaf)->receive(5s);
+        expect(fatal(got && !got->empty())) << bytes;
+        bytes += got->size();
+    }
+}};
+
 // A system's socket (design 2026-10-24 §3.3): asked for by the owner's side
 // (bus/system), it places whoever connects through it under the system's
 // path -- what it says of itself does not count: it cannot offer or publish
 // as the host or another system, nor be a link; it may still use the host's.
 UTest Xbus__ASystemsSocketPlacesItsNodesUnderTheSystem{"Xbus.ASystemsSocketPlacesItsNodesUnderTheSystem", tag{"luban"}, tag{"area:luban"}, clause{"LUBAN-BUS-DESKTOP"}, [] {
-    if constexpr (tk::is_windows) skip((std::ostringstream{} << "unix sockets for systems").str());
-    auto home = tk::Home::isolated("xbus-system-socket");
-    const auto at = luban::xbus::Address{"local", (home.root() / "router.sock").string()};
-    auto router = std::make_unique<luban::xbus::Router>(luban::xbus::RouterOptions{.root = "host/test", .listen = {at}, .log = home.root() / "router.ndjson",
-                                                                     .systems_dir = home.root() / "systems"});
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-system-socket"};
+    const auto at = luban::xbus::Address{"local", (home.root / "router.sock").string()};
+    auto router = std::make_unique<luban::xbus::Router>(luban::xbus::RouterOptions{.root = "host/test", .listen = {at}, .log = home.root / "router.ndjson",
+                                                                     .systems_dir = home.root / "systems"});
     expect(fatal(static_cast<bool>(router->listen())));
     std::atomic<bool> stop{false};
     std::jthread running([&] { router->run(stop); });
@@ -688,7 +854,7 @@ UTest Xbus__ASystemsSocketPlacesItsNodesUnderTheSystem{"Xbus.ASystemsSocketPlace
     auto host = node(at, "luban");
     expect(fatal(static_cast<bool>(host->offer("device/display/0", {.verb = "describe", .effect = "read"}, [](luban::xbus::Call c) { c.reply("a display"); c.end(); }))));
     const auto opened = host->call("bus/system", "box");
-    expect(fatal(static_cast<bool>(opened))) << opened.error().message;
+    expect(fatal(static_cast<bool>(opened))) << why(opened);
     const auto answer = Json::parse(opened->front());
     expect(eq(answer["root"], "host/test/system/box"));
     expect(fatal(static_cast<bool>(fs::exists(answer["socket"].get<std::string>()))));
@@ -712,7 +878,7 @@ UTest Xbus__ASystemsSocketPlacesItsNodesUnderTheSystem{"Xbus.ASystemsSocketPlace
     expect(!static_cast<bool>(inside->offer("host/test/system/other/service/x")));
     // But it uses what the host offers, and the host what it offers.
     const auto display = inside->call("host/test/device/display/0");
-    expect(fatal(static_cast<bool>(display))) << display.error().message;
+    expect(fatal(static_cast<bool>(display))) << why(display);
     expect(eq(display->front(), "a display"));
     expect(static_cast<bool>(host->call("host/test/system/box/service/xdesk/state")));
     // It cannot open sockets for others.

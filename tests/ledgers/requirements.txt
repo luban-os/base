@@ -333,6 +333,16 @@ OPENBUS-CONFORMANCE
 # subscribes then
 XBUS-NODE
 
+# a call and an answer bring what stands beside them (at most sixteen handles a message), each once and in
+# order, as what it is: memory everywhere a channel carries any, between ok images a directory as a
+# directory; a way that carries none refuses the caller instead of dropping them
+XBUS-HANDLES
+
+# one router has a name: a second is refused while the first runs, and what one that ended left there is taken
+# over; a name may have a place, under which what connects through it is told apart from every other name's; a
+# side that reads nothing holds nobody else
+XBUS-NAMES
+
 # two XBus routers linked over a pipe the program moves (a carrier's channel) offer each other
 # their endpoints with where they came through, route calls and subscriptions across, and withdraw
 # what came through a link that ends

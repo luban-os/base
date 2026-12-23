@@ -64,7 +64,7 @@ void Handle::reset() {
     v_ = -1;
 }
 
-std::expected<Handle, std::string> listen(std::string_view scheme, std::string_view where, bool shared) {
+std::expected<std::vector<Handle>, std::string> listen(std::string_view scheme, std::string_view where, bool shared) {
     (void)shared;   // a user's socket under the user's temporary place: the user's own
     if (!started_()) return std::unexpected("Winsock did not start");
     const auto path = path_(scheme, where);
@@ -81,7 +81,9 @@ std::expected<Handle, std::string> listen(std::string_view scheme, std::string_v
     if (::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || ::listen(s, 64) != 0)
         return std::unexpected("cannot listen at " + path->string());
     nonblocking_(s);
-    return h;
+    std::vector<Handle> one;
+    one.push_back(std::move(h));
+    return one;
 }
 
 std::expected<Handle, std::string> connect(std::string_view scheme, std::string_view where) {
@@ -105,23 +107,6 @@ Handle accept(const Handle& listener) {
     return Handle(static_cast<std::intptr_t>(s));
 }
 
-// No socketpair: a listener on a fresh local path, one connect, one accept.
-std::optional<std::array<Handle, 2>> pair() {
-    const auto name = std::format("pair-{}-{}", ::_getpid(), std::random_device{}());
-    auto l = listen("local", name);
-    if (!l) return std::nullopt;
-    auto c = connect("local", name);
-    if (!c) return std::nullopt;
-    Handle a;
-    for (int k = 0; k < 100 && !a.valid(); ++k) {
-        a = accept(*l);
-        if (!a.valid()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    forget("local", name);
-    if (!a.valid()) return std::nullopt;
-    return std::array<Handle, 2>{std::move(a), std::move(*c)};
-}
-
 std::string location(std::string_view scheme, std::string_view where) {
     const auto p = path_(scheme, where);
     return p ? p->string() : std::string(where);
@@ -141,24 +126,51 @@ std::optional<Received> read(const Handle& h, std::span<char> buf) {
     return Received{.bytes = static_cast<std::size_t>(n)};
 }
 
-bool handles_travel() { return false; }
+bool carries(const Handle&, const Handle&) { return false; }
 
-long write(const Handle& h, std::string_view bytes, std::span<const Handle* const> handles) {
+long write(const Handle& h, std::string_view bytes, std::span<Handle> handles) {
     if (!handles.empty()) return -1;   // no handles travel here
     const int n = ::send(sock_(h), bytes.data(), static_cast<int>(bytes.size()), 0);
     if (n == SOCKET_ERROR) return ::WSAGetLastError() == WSAEWOULDBLOCK ? 0 : -1;
     return n;
 }
 
-void wait(std::span<Ready> set, int timeout_ms) {
+// The word from another thread is a byte in a connection of its own: with no
+// socketpair here, a listener on a fresh local path, one connect, one accept.
+struct Loop::State {
+    Handle read_end, write_end;
+};
+
+Loop::Loop() : s_(std::make_unique<State>()) {
+    const auto name = std::format("pair-{}-{}", ::_getpid(), std::random_device{}());
+    auto l = listen("local", name);
+    if (!l) return;
+    if (auto c = connect("local", name)) {
+        for (int k = 0; k < 100 && !s_->read_end.valid(); ++k) {
+            s_->read_end = accept(l->front());
+            if (!s_->read_end.valid()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        s_->write_end = std::move(*c);
+    }
+    forget("local", name);
+}
+
+Loop::~Loop() = default;
+
+void Loop::wake() {
+    if (s_->write_end.valid()) (void)write(s_->write_end, "w");
+}
+
+void Loop::wait(std::span<Ready> set, int timeout_ms) {
     std::vector<WSAPOLLFD> p;
     for (const auto& r : set)
         p.push_back({r.handle ? sock_(*r.handle) : INVALID_SOCKET, static_cast<SHORT>(POLLRDNORM | (r.want_write ? POLLWRNORM : 0)), 0});
-    if (p.empty()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(std::max(timeout_ms, 0)));
-        return;
-    }
+    p.push_back({s_->read_end.valid() ? sock_(s_->read_end) : INVALID_SOCKET, POLLRDNORM, 0});
     ::WSAPoll(p.data(), static_cast<ULONG>(p.size()), timeout_ms);
+    if (p.back().revents & POLLRDNORM) {
+        std::array<char, 256> drain{};
+        (void)read(s_->read_end, drain);
+    }
     for (std::size_t k = 0; k < set.size(); ++k) {
         set[k].readable = (p[k].revents & POLLRDNORM) != 0;
         set[k].writable = (p[k].revents & POLLWRNORM) != 0;
@@ -185,14 +197,6 @@ void unmap(Shared& s) {
     if (s.data) ::UnmapViewOfFile(s.data);
     s.data = nullptr;
     s.handle.reset();
-}
-
-Handle duplicate(const Handle& h) {
-    HANDLE out = nullptr;
-    if (!::DuplicateHandle(::GetCurrentProcess(), reinterpret_cast<HANDLE>(h.value()), ::GetCurrentProcess(), &out, 0, FALSE,
-                           DUPLICATE_SAME_ACCESS))
-        return Handle();
-    return Handle(reinterpret_cast<std::intptr_t>(out));
 }
 
 std::uint64_t now_ns() {

@@ -91,7 +91,7 @@ void Handle::reset() {
     v_ = -1;
 }
 
-std::expected<Handle, std::string> listen(std::string_view scheme, std::string_view where, bool shared) {
+std::expected<std::vector<Handle>, std::string> listen(std::string_view scheme, std::string_view where, bool shared) {
     const auto path = path_(scheme, where);
     if (!path) return std::unexpected(std::format("this backend has no {}: addresses", scheme));
     if (connect(scheme, where)) return std::unexpected(std::format("a router already answers at {}", path->string()));
@@ -108,7 +108,9 @@ std::expected<Handle, std::string> listen(std::string_view scheme, std::string_v
     ::umask(old);
     if (rc != 0 || ::listen(fd_(h), 64) != 0) return std::unexpected(std::format("cannot listen at {}: {}", path->string(), std::strerror(errno)));
     nonblocking_(fd_(h));
-    return h;
+    std::vector<Handle> one;
+    one.push_back(std::move(h));
+    return one;
 }
 
 std::expected<Handle, std::string> connect(std::string_view scheme, std::string_view where) {
@@ -130,13 +132,6 @@ Handle accept(const Handle& listener) {
     nosigpipe_(fd);
     if (fd >= 0) nonblocking_(fd);
     return Handle(fd);
-}
-
-std::optional<std::array<Handle, 2>> pair() {
-    int sv[2];
-    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) return std::nullopt;
-    for (const int fd : sv) { cloexec_(fd); nosigpipe_(fd); nonblocking_(fd); }
-    return std::array<Handle, 2>{Handle(sv[0]), Handle(sv[1])};
 }
 
 std::string location(std::string_view scheme, std::string_view where) {
@@ -176,9 +171,9 @@ std::optional<Received> read(const Handle& h, std::span<char> buf) {
     return r;
 }
 
-bool handles_travel() { return true; }
+bool carries(const Handle&, const Handle&) { return sys::memory_travels(); }
 
-long write(const Handle& h, std::string_view bytes, std::span<const Handle* const> handles) {
+long write(const Handle& h, std::string_view bytes, std::span<Handle> handles) {
     iovec iov{const_cast<char*>(bytes.data()), bytes.size()};
     msghdr msg{};
     msg.msg_iov = &iov;
@@ -193,7 +188,7 @@ long write(const Handle& h, std::string_view bytes, std::span<const Handle* cons
         c->cmsg_type = SCM_RIGHTS;
         c->cmsg_len = CMSG_LEN(sizeof(int) * n);
         for (std::size_t k = 0; k < n; ++k) {
-            const int fd = fd_(*handles[k]);
+            const int fd = fd_(handles[k]);
             std::memcpy(CMSG_DATA(c) + k * sizeof(int), &fd, sizeof(int));
         }
     }
@@ -201,15 +196,40 @@ long write(const Handle& h, std::string_view bytes, std::span<const Handle* cons
     ssize_t n;
     do { n = ::sendmsg(fd_(h), &msg, kFlags); } while (n < 0 && errno == EINTR);
     if (n < 0) return errno == EAGAIN || errno == EWOULDBLOCK ? 0 : -1;
+    for (auto& given : handles) given.reset();
     return static_cast<long>(n);
 }
 
-void wait(std::span<Ready> set, int timeout_ms) {
+// The word from another thread is a byte in a socket of its own.
+struct Loop::State {
+    Handle read_end, write_end;
+};
+
+Loop::Loop() : s_(std::make_unique<State>()) {
+    int sv[2];
+    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) return;
+    for (const int fd : sv) { cloexec_(fd); nosigpipe_(fd); nonblocking_(fd); }
+    s_->read_end = Handle(sv[0]);
+    s_->write_end = Handle(sv[1]);
+}
+
+Loop::~Loop() = default;
+
+void Loop::wake() {
+    if (s_->write_end.valid()) (void)write(s_->write_end, "w");
+}
+
+void Loop::wait(std::span<Ready> set, int timeout_ms) {
     std::vector<pollfd> p;
-    p.reserve(set.size());
+    p.reserve(set.size() + 1);
     for (const auto& r : set) p.push_back({r.handle ? fd_(*r.handle) : -1, static_cast<short>(POLLIN | (r.want_write ? POLLOUT : 0)), 0});
+    p.push_back({fd_(s_->read_end), POLLIN, 0});
     int n;
     do { n = ::poll(p.data(), p.size(), timeout_ms); } while (n < 0 && errno == EINTR);
+    if (p.back().revents & POLLIN) {
+        std::array<char, 256> drain{};
+        (void)read(s_->read_end, drain);
+    }
     for (std::size_t k = 0; k < set.size(); ++k) {
         set[k].readable = (p[k].revents & POLLIN) != 0;
         set[k].writable = (p[k].revents & POLLOUT) != 0;
@@ -238,11 +258,6 @@ void unmap(Shared& s) {
     if (s.data) ::munmap(s.data, s.size);
     s.data = nullptr;
     s.handle.reset();
-}
-
-Handle duplicate(const Handle& h) {
-    const int fd = ::fcntl(fd_(h), F_DUPFD_CLOEXEC, 3);
-    return Handle(fd);
 }
 
 std::uint64_t now_ns() {

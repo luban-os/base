@@ -7,9 +7,19 @@ export module luban.xbus.node;
 
 import std;
 import openbus;
+import luban.xbus.detail.backend;
 export import luban.xbus.address;
 
 export namespace luban::xbus {
+
+// What travels beside a call or an answer, owned: its kind and its word are openkal's
+// (KAL_KIND_*) where the system keeps kinds apart, and a directory arrives as a directory.
+using Handle = detail::backend::Handle;
+
+struct Reply {
+    std::string body;
+    std::vector<Handle> handles;
+};
 
 struct NodeOptions {
     std::string name;
@@ -129,7 +139,11 @@ public:
     const std::string& actor() const { return actor_; }
     const std::string& body() const { return body_; }
     std::uint16_t codec() const { return codec_; }
-    bool reply(std::string_view body, std::uint16_t codec = 0) const;
+    // What the call brought, once: they are this side's from then.
+    std::vector<Handle> take_handles() const { return handles_ ? std::exchange(*handles_, {}) : std::vector<Handle>{}; }
+    bool reply(std::string_view body, std::uint16_t codec = 0) const { return reply_with(body, {}, codec); }
+    // False, and nothing sent, where the way back does not carry the handles.
+    bool reply_with(std::string_view body, std::vector<Handle> handles, std::uint16_t codec = 0) const;
     bool end() const;
     // A task's state (SPEC.md §9.2), as a reply.
     bool state(openbus::TaskState s, std::string_view detail = {}) const;
@@ -142,6 +156,7 @@ private:
     std::uint32_t channel_ { 0 };
     std::string path_, from_, actor_, body_;
     std::uint16_t codec_ { 0 };
+    std::shared_ptr<std::vector<Handle>> handles_;
     std::shared_ptr<std::atomic<bool>> cancelled_;
     std::shared_ptr<std::atomic<bool>> ended_;
 };
@@ -180,6 +195,11 @@ public:
     std::expected<std::vector<std::string>, CallError> call(std::string path, std::string_view body = {},
                                                            std::chrono::milliseconds timeout = std::chrono::seconds(5),
                                                            std::uint16_t codec = 0);
+    // With handles beside it, and what each reply brought (at most 16 a message). Refused where the way
+    // to the router does not carry them; one lost further on arrives as none.
+    std::expected<std::vector<Reply>, CallError> call_with(std::string path, std::string_view body, std::vector<Handle> handles,
+                                                          std::chrono::milliseconds timeout = std::chrono::seconds(5),
+                                                          std::uint16_t codec = 0);
     // Each reply as it comes; returns at the end.
     std::expected<void, CallError> call_each(std::string path, std::string_view body,
                                             const std::function<void(std::string_view reply)>& each,

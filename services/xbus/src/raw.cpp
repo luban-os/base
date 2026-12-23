@@ -9,6 +9,7 @@ namespace luban::xbus {
 namespace native = detail::backend;
 
 struct RawConnection::Impl {
+    native::Loop loop;
     native::Handle h;
 };
 
@@ -29,17 +30,20 @@ bool RawConnection::send(std::string_view bytes) {
         if (n < 0) return false;
         if (n == 0) {
             std::array<native::Ready, 1> r{{{.handle = &impl_->h, .want_write = true}}};
-            native::wait(r, 1000);
+            impl_->loop.wait(r, 1000);
             continue;
         }
         bytes.remove_prefix(static_cast<std::size_t>(n));
     }
+    // What was written leaves when its loop is next waited for: now.
+    std::array<native::Ready, 1> r{{{.handle = &impl_->h}}};
+    impl_->loop.wait(r, 0);
     return true;
 }
 
 std::optional<std::string> RawConnection::receive(std::chrono::milliseconds wait) {
     std::array<native::Ready, 1> r{{{.handle = &impl_->h}}};
-    native::wait(r, static_cast<int>(wait.count()));
+    impl_->loop.wait(r, static_cast<int>(wait.count()));
     if (!r[0].readable && !r[0].closed) return std::string{};
     std::array<char, 65536> buf{};
     auto got = native::read(impl_->h, buf);

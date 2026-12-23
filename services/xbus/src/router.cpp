@@ -15,6 +15,7 @@ namespace {
 using namespace detail;
 namespace native = detail::backend;
 using Handle = detail::backend::Handle;
+using Handles = std::vector<Handle>;
 
 using Json = nlohmann::json;
 using openbus::Fields;
@@ -93,6 +94,7 @@ struct Subscription {
 struct Router::Impl {
     RouterOptions o;
     std::string id = random_hex_(8);
+    native::Loop loop;                       // before what it waits for
     std::map<int, Client> clients;
     int next_client { 1 };
     std::map<std::string, Endpoint> endpoints;
@@ -148,7 +150,7 @@ struct Router::Impl {
 
     // Queued to a client; a reliable frame past its queue's limit ends it, a
     // latest or best-effort one is dropped and counted.
-    bool send(Client& c, const Frame& f, Handle h = {}) {
+    bool send(Client& c, const Frame& f, Handles handles = {}) {
         if (c.gone) return false;
         if (c.conn->queued_bytes() > o.queue_limit) {
             if (openbus::reliability_of(f.flags) != openbus::Reliability::reliable) {
@@ -160,9 +162,9 @@ struct Router::Impl {
             c.gone = true;
             return false;
         }
-        if (!c.conn->push(f, std::move(h))) {
+        if (!c.conn->push(f, std::move(handles))) {
             m_fallbacks.add();
-            note({{"event", "fallback"}, {"node", c.peer.node}, {"why", "this channel carries no handles"}});
+            note({{"event", "fallback"}, {"node", c.peer.node}, {"why", "this channel does not carry the frame's handles"}});
         }
         return true;
     }
@@ -315,7 +317,7 @@ struct Router::Impl {
         return openbus::address(out, env.body);
     }
 
-    void open_route(Client& c, Frame f, Handle h) {
+    void open_route(Client& c, Frame f, Handles handles) {
         auto env = openbus::open_envelope(f.payload);
         const auto path = env ? abs(c, env->fields.value("path")) : std::string{};
         const bool stream = f.is(Kind::stream_open);
@@ -347,11 +349,11 @@ struct Router::Impl {
         f.payload = rewrite(c, *env, path);
         f.channel = ch;
         trace(f, c.id, owner->id, path);
-        send(*owner, f, std::move(h));
+        send(*owner, f, std::move(handles));
     }
 
     // A frame on a mapped channel: to the other side, on its channel.
-    bool follow(Client& c, Frame f, Handle h) {
+    bool follow(Client& c, Frame f, Handles handles) {
         const auto it = routes.find({c.id, f.channel});
         if (it == routes.end()) return false;
         const auto r = it->second;
@@ -370,7 +372,7 @@ struct Router::Impl {
         }
         trace(f, c.id, r.other, r.path);
         f.channel = r.other_channel;
-        if (other) send(*other, f, std::move(h));
+        if (other) send(*other, f, std::move(handles));
         return true;
     }
 
@@ -495,9 +497,9 @@ struct Router::Impl {
         for (const auto& [cid, c] : clients) {
             if (c.gone || !c.hello) continue;
             Json n{{"node", c.peer.node}, {"name", c.peer.name}, {"actor", c.peer.actor}, {"identity", c.peer.identity},
-                   {"transport", c.conn->channel().transport()}, {"handles", c.conn->channel().carries_handles()}};
+                   {"transport", c.conn->channel().transport()}, {"handles", c.conn->channel().carries({})}};
             if (c.peer.link) links.push_back({{"router", c.peer.node}, {"root", c.peer.root}, {"transport", c.conn->channel().transport()},
-                                              {"handles", c.conn->channel().carries_handles()}});
+                                              {"handles", c.conn->channel().carries({})}});
             else nodes.push_back(std::move(n));
         }
         for (const auto& [path, e] : endpoints) {
@@ -579,15 +581,12 @@ struct Router::Impl {
             const auto at = (o.systems_dir / (name + ".sock")).string();
             const auto scope = o.root + "/system/" + name;
             if (std::ranges::none_of(listeners, [&](const Listening& l) { return l.scope == scope; })) {
-                std::error_code ec;
-                std::filesystem::create_directories(o.systems_dir, ec);
-                auto h = native::listen("unix", at, o.shared);
-                if (!h) {
-                    send(c, error_(f.channel, openbus::ErrorCode::gone, h.error()));
+                auto opened = open_name({"unix", at}, scope);
+                if (!opened) {
+                    send(c, error_(f.channel, openbus::ErrorCode::gone, opened.error()));
                     return;
                 }
-                listeners.push_back({Address{"unix", at}, std::move(*h), scope});
-                note({{"event", "listen"}, {"address", "unix:" + at}, {"root", scope}, {"by", c.peer.node}});
+                for (auto& l : *opened) listeners.push_back(std::move(l));
             }
             body = Json{{"socket", at}, {"root", scope}}.dump();
         }
@@ -729,12 +728,12 @@ struct Router::Impl {
         case Kind::call:
         case Kind::stream_open: {
             // Over a link, a delivery on a forwarded channel is not a call.
-            open_route(c, std::move(f), std::move(in.handle));
+            open_route(c, std::move(f), std::move(in.handles));
             break;
         }
         case Kind::reply: case Kind::reply_end: case Kind::cancel: case Kind::stream_data: case Kind::stream_close:
         case Kind::credit: case Kind::region_announce: case Kind::region_attach: case Kind::region_release: case Kind::error:
-            (void)follow(c, std::move(f), std::move(in.handle));
+            (void)follow(c, std::move(f), std::move(in.handles));
             break;
         case Kind::subscribe: subscribe(c, f); break;
         case Kind::unsubscribe: unsubscribe(c, f.channel); break;
@@ -777,15 +776,25 @@ struct Router::Impl {
     struct Listening {
         Address address;
         Handle handle;
-        std::string scope;   // a system's socket: where its nodes are placed
+        std::string scope;   // a name of its own: where its nodes are placed
     };
     std::vector<Listening> listeners;
-    std::array<Handle, 2> wake;              // a pipe's feeding thread knocks here
-    std::vector<std::shared_ptr<PipeEnd>> pipe_ends;
-    // Connections given from another thread (adopt, link): taken in at the next round.
+    // What another thread gives (adopt, link, listen, forget): taken in at the next round.
     struct Given { std::unique_ptr<Channel> channel; bool initiated_link { false }; };
     std::mutex given_m;
     std::vector<Given> given;
+    std::vector<Listening> given_names;
+    std::vector<Address> forgotten;
+
+    // The listeners at a name whose nodes are placed under `scope`.
+    std::expected<std::vector<Listening>, std::string> open_name(const Address& at, const std::string& scope) {
+        auto hs = native::listen(at.scheme, at.where, o.shared);
+        if (!hs) return std::unexpected(hs.error());
+        std::vector<Listening> out;
+        for (auto& h : *hs) out.push_back({at, std::move(h), scope});
+        note({{"event", "listen"}, {"address", at.text()}, {"at", native::location(at.scheme, at.where)}, {"root", scope.empty() ? o.root : scope}});
+        return out;
+    }
 
     void give(std::unique_ptr<Channel> ch, bool initiated_link) {
         {
@@ -797,19 +806,33 @@ struct Router::Impl {
 
     void take_given() {
         std::vector<Given> taking;
+        std::vector<Listening> names;
+        std::vector<Address> gone;
         {
             std::lock_guard l(given_m);
             taking.swap(given);
+            names.swap(given_names);
+            gone.swap(forgotten);
         }
         for (auto& g : taking) {
             auto& c = add(std::move(g.channel), g.initiated_link);
             if (g.initiated_link) c.conn->push(control_(Kind::hello, 0, hello_fields(true)));
         }
+        for (auto& l : names) listeners.push_back(std::move(l));
+        for (const auto& at : gone) {
+            std::set<std::string> scopes;
+            std::erase_if(listeners, [&](const Listening& l) {
+                if (l.address != at) return false;
+                if (!l.scope.empty()) scopes.insert(l.scope);
+                return true;
+            });
+            native::forget(at.scheme, at.where);
+            for (auto& [cid, c] : clients)
+                if (scopes.contains(c.scope)) c.gone = true;
+        }
     }
 
-    void knock() {
-        if (wake[1].valid()) (void)native::write(wake[1], "w");
-    }
+    void knock() { loop.wake(); }
 
     Client& add(std::unique_ptr<Channel> ch, bool initiated_link) {
         auto& c = clients[next_client];
@@ -829,8 +852,7 @@ struct Router::Impl {
     void round(int timeout_ms) {
         take_given();
         std::vector<native::Ready> set;
-        std::vector<int> ids;   // 0 the wake, -k a listener, else a client
-        if (wake[0].valid()) { set.push_back({.handle = &wake[0]}); ids.push_back(0); }
+        std::vector<int> ids;   // -k a listener, else a client
         for (std::size_t k = 0; k < listeners.size(); ++k) {
             set.push_back({.handle = &listeners[k].handle});
             ids.push_back(-static_cast<int>(k) - 1);
@@ -844,20 +866,12 @@ struct Router::Impl {
                 fed = true;
             }
         }
-        native::wait(set, timeout_ms);
+        loop.wait(set, timeout_ms);
         // What the round did, apart from waiting: its busy time.
         luban::telemetry::Span busy("round", &m_round, "xbus.router");
         bool worked = fed;
-        take_given();
         std::vector<int> ready;
         for (std::size_t k = 0; k < set.size(); ++k) {
-            if (ids[k] == 0) {
-                if (set[k].readable) {
-                    std::array<char, 256> drain{};
-                    (void)native::read(wake[0], drain);
-                }
-                continue;
-            }
             if (ids[k] < 0) {
                 if (!set[k].readable) continue;
                 auto& l = listeners[static_cast<std::size_t>(-ids[k] - 1)];
@@ -867,6 +881,7 @@ struct Router::Impl {
             }
             if (set[k].readable || set[k].closed) ready.push_back(ids[k]);
         }
+        take_given();
         // A pipe is read every round: what was fed knocked first.
         if (fed)
             for (auto& [cid, c] : clients)
@@ -925,7 +940,6 @@ std::expected<void, std::string> Router::Impl::connect_link(const Address& to) {
 
 Router::Router(RouterOptions o) : impl_(std::make_unique<Impl>()) {
     impl_->o = std::move(o);
-    if (auto w = native::pair()) impl_->wake = std::move(*w);
     if (impl_->o.root.empty()) impl_->o.root = host_root();
     impl_->log.open({.file = impl_->o.log, .component = "xbus-router"});
     luban::telemetry::provide("xbus.router." + impl_->id, [impl = impl_.get()] {
@@ -955,17 +969,33 @@ Router::Router(RouterOptions o) : impl_(std::make_unique<Impl>()) {
 
 Router::~Router() {
     luban::telemetry::withdraw("xbus.router." + impl_->id);
-    for (const auto& l : impl_->listeners) native::forget(l.address.scheme, l.address.where);
+    for (const auto* some : {&impl_->listeners, &impl_->given_names})
+        for (const auto& l : *some) native::forget(l.address.scheme, l.address.where);
 }
 
 std::expected<void, std::string> Router::listen() {
-    for (const auto& a : impl_->o.listen) {
-        auto h = native::listen(a.scheme, a.where, impl_->o.shared);
-        if (!h) return std::unexpected(h.error());
-        impl_->note({{"event", "listen"}, {"address", a.text()}, {"at", native::location(a.scheme, a.where)}, {"root", impl_->o.root}});
-        impl_->listeners.push_back({a, std::move(*h)});
-    }
+    for (const auto& a : impl_->o.listen)
+        if (auto heard = listen(a, {}); !heard) return heard;
     return {};
+}
+
+std::expected<void, std::string> Router::listen(const Address& at, std::string_view place) {
+    auto opened = impl_->open_name(at, place.empty() ? std::string{} : impl_->o.root + "/" + std::string(place));
+    if (!opened) return std::unexpected(opened.error());
+    {
+        std::lock_guard l(impl_->given_m);
+        for (auto& one : *opened) impl_->given_names.push_back(std::move(one));
+    }
+    impl_->knock();
+    return {};
+}
+
+void Router::forget(const Address& at) {
+    {
+        std::lock_guard l(impl_->given_m);
+        impl_->forgotten.push_back(at);
+    }
+    impl_->knock();
 }
 
 std::shared_ptr<PipeEnd> Router::adopt(Pipe p) { return impl_->add_pipe(std::move(p), false); }
