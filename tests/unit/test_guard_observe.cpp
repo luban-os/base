@@ -117,6 +117,22 @@ UTest Observe__RedactionKeepsNamesOnly{"Observe.RedactionKeepsNamesOnly", [] {
     expect(!static_cast<bool>(o::looks_secret("LANG")));
 }};
 
+// A phase that ends within two seconds is not announced; one that goes on is, once, in the program's own way.
+UTest Observe__TheProgramSaysThatAPhaseStillRuns{"Observe.TheProgramSaysThatAPhaseStillRuns", [] {
+    std::mutex m;
+    std::vector<std::string> said;
+    const auto heard = [&] { std::lock_guard lock(m); return said; };
+    o::set_announcer([&](std::string_view text) { std::lock_guard lock(m); said.emplace_back(text); });
+    { const o::Timed brief("brief", "a brief phase"); }
+    {
+        const o::Timed longer("longer", "a phase that goes on");
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds{30};
+        while (heard().empty() && std::chrono::steady_clock::now() < end) std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    }
+    o::set_announcer([](std::string_view) {});
+    expect(eq(heard(), (std::vector<std::string>{"a phase that goes on"})));
+}};
+
 UTest Observe__DestructiveRecordIsNeverRotatedAndCarriesIdentity{"Observe.DestructiveRecordIsNeverRotatedAndCarriesIdentity", [] {
     auto home = temp_dir("destructive");
     o::destructive::set_identity("9.9.9", "xlings subos remove x -y");

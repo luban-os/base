@@ -204,6 +204,16 @@ struct TimedWatch {
     std::thread thread;
 };
 
+namespace {
+std::function<void(std::string_view)>& announcer_() {
+    static auto& say = *new std::function<void(std::string_view)>(
+        [](std::string_view text) { std::cerr << "[xlings] " << text << "...\n"; });
+    return say;
+}
+}  // namespace
+
+void set_announcer(std::function<void(std::string_view)> say) { announcer_() = std::move(say); }
+
 Timed::Timed(std::string phase, std::string announce)
     : phase_(std::move(phase)), start_(std::chrono::steady_clock::now()) {
     ops::event("span", {{"span", phase_}, {"at", "begin"}});
@@ -211,8 +221,7 @@ Timed::Timed(std::string phase, std::string announce)
     watch_ = std::make_shared<TimedWatch>();
     watch_->thread = std::thread([w = watch_, text = std::move(announce)] {
         std::unique_lock lock(w->m);
-        if (!w->cv.wait_for(lock, std::chrono::seconds(2), [&] { return w->done; }))
-            std::cerr << "[xlings] " << text << "...\n";
+        if (!w->cv.wait_for(lock, std::chrono::seconds(2), [&] { return w->done; })) announcer_()(text);
     });
 }
 
