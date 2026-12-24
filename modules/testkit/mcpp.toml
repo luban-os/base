@@ -36,7 +36,7 @@ mcpplibs.os = "0.4.22"
 # The C standard library's macros (errno) as names: the tests read no C header (D25).
 mcpplibs.mwrap = { version = "2026.12.23.1", features = ["libc"] }
 luban.sha = { path = "../sha" }
-luban.platform = { path = "../../platform" }
+luban.platform = { path = "../platform" }
 
 # Windows' headers as the binding reads them (src/sys/windows.cpp).
 [target.windows.build]

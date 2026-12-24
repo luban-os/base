@@ -13,14 +13,16 @@ A part of [Luban OS](https://github.com/luban-os/luban), used by it, by [xlings]
 luban.subos = { git = "https://github.com/luban-os/base.git", rev = "<commit>" }
 ```
 
-| Directory | What it holds |
+| Package | What it holds |
 |---|---|
 | `specs/` | two specifications only Luban OS uses: `opensal` (a surface) and `openbus` (the bus) |
-| `subos/` | `luban.subos`: a system's root, its instance, declaration and policy, the start into a sandbox, images and carriers |
-| `platform/` | `luban.platform`: what a program asks of its system beyond `mcpplibs.os`, one unit per system |
-| `hostdoor/` | the two ends of the host door, by which a system reaches its host |
-| `services/` | `xbus`: the implementation of openbus, and its program |
-| `libs/` | libraries that know no system, package or machine, and `testkit` for the tests |
+| [`subos`](modules/subos) | a system's root, its instance, declaration and policy, the start into a sandbox, images and carriers |
+| [`platform`](modules/platform) | what a program asks of its system beyond `mcpplibs.os`, one unit per system |
+| [`hostdoor`](modules/hostdoor), [`hostdoor-host`](modules/hostdoor-host) | the two ends of the host door, by which a system reaches its host |
+| [`xbus`](modules/xbus) | the implementation of openbus, and its program |
+| [`archive`](modules/archive), [`git`](modules/git), [`http`](modules/http), [`okelf`](modules/okelf), [`sha`](modules/sha) | archives, repositories, downloads, ELF files, digests |
+| [`climodel`](modules/climodel), [`diag`](modules/diag), [`guard`](modules/guard), [`i18n`](modules/i18n), [`term`](modules/term) | a command line, a problem told, a yes, words, a terminal's screen |
+| [`journal`](modules/journal), [`telemetry`](modules/telemetry), [`runtime`](modules/runtime), [`testkit`](modules/testkit) | what happened, what a program says of itself, cancellation, what tests share |
 
 ## What it is not
 
@@ -42,4 +44,4 @@ mtest run --set full        # `mcpp test --workspace` runs the same programs
 
 ## License
 
-Apache-2.0. `libs/git` links libgit2 (GPL-2.0 with a linking exception), whose text goes with a program that links it.
+Apache-2.0. `modules/git` links libgit2 (GPL-2.0 with a linking exception), whose text goes with a program that links it.

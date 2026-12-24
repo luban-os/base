@@ -6,9 +6,9 @@
 #            Luban's, the desktop's or ohal's (luban.os, luban.service, xdesk.*, openhal.*);
 #            openkal.* in a service's backends and the tests of what only they have
 #   headers  a C or system header is read only in a binding unit: the platform module
-#            (platform/src), a package's unit for one target (subos/src/host, hostdoor/host/src,
-#            libs/*/src/{posix,linux,macos,windows}.cpp), a service's backends (services/*/src/backend),
-#            the test kit's system binding (libs/testkit/src/sys); nowhere a preprocessor branch
+#            (modules/platform/src), a package's unit for one target (modules/subos/src/host, modules/hostdoor-host/src,
+#            modules/*/src/{posix,linux,macos,windows}.cpp), a service's backends (modules/*/src/backend),
+#            the test kit's system binding (modules/testkit/src/sys); nowhere a preprocessor branch
 #   host     calls on the host whose answer differs in an ok image go through mcpplibs.os
 #            (tools/check_host_calls.sh, tools/host-calls.tsv)
 #   layout   a package says what it is in a README.md, tests excepted; a README has at most 50 lines
@@ -22,7 +22,7 @@ own="$(grep -rhoE '^export module [A-Za-z0-9_.]+' --include='*.cppm' --include='
 while IFS=: read -r file line rest; do
   module="$(sed -E 's/^[[:space:]]*(export[[:space:]]+)?import[[:space:]]+([A-Za-z0-9_.:]+).*/\2/' <<<"$rest")"
   case "$module" in std|std.*|mcpplibs.*|nlohmann.*|compat.*|:*) continue ;; esac
-  case "$file:$module" in ./services/*/src/backend/*:openkal.*|./services/*/tests/openkal/*:openkal.*) continue ;; esac
+  case "$file:$module" in ./modules/*/src/backend/*:openkal.*|./modules/*/tests/openkal/*:openkal.*) continue ;; esac
   grep -qxF "$module" <<<"$own" && continue
   echo "layers: $file:$line imports $module, which is not base's, a specification's or mcpp-index's"; fail=1
 done < <(grep -rnE --include='*.cpp' --include='*.cppm' '^[[:space:]]*(export[[:space:]]+)?import[[:space:]]+[A-Za-z0-9_.:]+;' . | grep -v '^\./target/')
@@ -38,7 +38,7 @@ for d in specs/*/; do
   done < <(grep -rnE --include='*.cpp' --include='*.cppm' '^[[:space:]]*(export[[:space:]]+)?import[[:space:]]+[A-Za-z0-9_.:]+;' "$d")
 done
 
-bind='^\./(platform/src/|subos/src/host/|hostdoor/host/src/|libs/[^/]+/src/(posix|linux|macos|windows)\.cpp:|services/[^/]+/src/backend/|libs/testkit/src/sys/)'
+bind='^\./modules/(platform/src/|subos/src/host/|hostdoor-host/src/|[^/]+/src/(posix|linux|macos|windows)\.cpp:|[^/]+/src/backend/|testkit/src/sys/)'
 hits="$(grep -rnE --include='*.cpp' --include='*.cppm' --include='*.mm' '^[[:space:]]*#[[:space:]]*(include|if|ifdef|ifndef|elif|define)\b' . \
         | grep -v '^\./target/' | grep -vE "$bind" || true)"
 if [[ -n "$hits" ]]; then echo "headers: a header or preprocessor branch outside the binding units:"; echo "$hits"; fail=1; fi

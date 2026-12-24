@@ -5,25 +5,25 @@
 members = [
     "specs/opensal",
     "specs/openbus",
-    "platform",
-    "subos",
-    "hostdoor/client",
-    "hostdoor/host",
-    "services/xbus",
-    "libs/sha",
-    "libs/archive",
-    "libs/okelf",
-    "libs/http",
-    "libs/git",
-    "libs/runtime",
-    "libs/testkit",
-    "libs/climodel",
-    "libs/diag",
-    "libs/guard",
-    "libs/i18n",
-    "libs/journal",
-    "libs/telemetry",
-    "libs/term",
+    "modules/platform",
+    "modules/subos",
+    "modules/hostdoor",
+    "modules/hostdoor-host",
+    "modules/xbus",
+    "modules/sha",
+    "modules/archive",
+    "modules/okelf",
+    "modules/http",
+    "modules/git",
+    "modules/runtime",
+    "modules/testkit",
+    "modules/climodel",
+    "modules/diag",
+    "modules/guard",
+    "modules/i18n",
+    "modules/journal",
+    "modules/telemetry",
+    "modules/term",
 ]
 
 # [workspace.target] is read from this version on; an older one builds the members without it.
@@ -69,22 +69,22 @@ mcpplibs.mwrap      = { version = "2026.12.23.1", features = ["libc", "libgit2"]
 nlohmann.json       = "3.12.0"
 opensal.opensal = { path = "specs/opensal" }
 openbus.openbus = { path = "specs/openbus" }
-luban.platform  = { path = "platform" }
-luban.subos     = { path = "subos" }
-luban.hostdoor  = { path = "hostdoor/client" }
-luban.hostdoor-host = { path = "hostdoor/host" }
-luban.xbus      = { path = "services/xbus" }
-luban.sha       = { path = "libs/sha" }
-luban.archive   = { path = "libs/archive" }
-luban.okelf      = { path = "libs/okelf" }
-luban.http      = { path = "libs/http" }
-luban.git       = { path = "libs/git" }
-luban.runtime   = { path = "libs/runtime" }
-luban.testkit   = { path = "libs/testkit" }
-luban.climodel  = { path = "libs/climodel" }
-luban.diag      = { path = "libs/diag" }
-luban.guard     = { path = "libs/guard" }
-luban.i18n      = { path = "libs/i18n" }
-luban.journal   = { path = "libs/journal" }
-luban.telemetry = { path = "libs/telemetry" }
-luban.term      = { path = "libs/term" }
+luban.platform  = { path = "modules/platform" }
+luban.subos     = { path = "modules/subos" }
+luban.hostdoor  = { path = "modules/hostdoor" }
+luban.hostdoor-host = { path = "modules/hostdoor-host" }
+luban.xbus      = { path = "modules/xbus" }
+luban.sha       = { path = "modules/sha" }
+luban.archive   = { path = "modules/archive" }
+luban.okelf      = { path = "modules/okelf" }
+luban.http      = { path = "modules/http" }
+luban.git       = { path = "modules/git" }
+luban.runtime   = { path = "modules/runtime" }
+luban.testkit   = { path = "modules/testkit" }
+luban.climodel  = { path = "modules/climodel" }
+luban.diag      = { path = "modules/diag" }
+luban.guard     = { path = "modules/guard" }
+luban.i18n      = { path = "modules/i18n" }
+luban.journal   = { path = "modules/journal" }
+luban.telemetry = { path = "modules/telemetry" }
+luban.term      = { path = "modules/term" }

@@ -17,6 +17,6 @@ auto who = door.call("identity");
 | `Client` | a verb called; an answer is a value, `Unavailable` or `Failed`, the last two with why |
 | `Transport` | the way between: in this process, over a channel, a program that is started, or none |
 
-- What a system answers is [hostdoor/host](../host)'s; this package makes no call on a system.
+- What a system answers is [hostdoor-host](../hostdoor-host)'s; this package makes no call on a system.
 
 `tests/unit/test_hostdoor.cpp` tests it.

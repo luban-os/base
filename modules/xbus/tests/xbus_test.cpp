@@ -1,4 +1,4 @@
-// XBus, openbus's implementation (base/services/xbus; design 2026-10-22):
+// XBus, openbus's implementation (design 2026-10-22):
 // its router passes openbus's conformance; its nodes offer, call,
 // subscribe, publish and get answers through the public interface only;
 // two routers linked over a pipe see each other's endpoints; a node finds

@@ -19,7 +19,7 @@
 # one of three CI platforms.
 #
 # Measured before the move, per flag:
-#   -DUNICODE/-D_UNICODE   not needed -- platform/windows.cpp calls the
+#   -DUNICODE/-D_UNICODE   not needed -- `platform` calls the
 #                          explicit `W` APIs (10 of them) and contains zero
 #                          TCHAR / _T() / LPCTSTR
 #   -DLIBARCHIVE_STATIC    not needed -- `archive` appears nowhere in platform
@@ -36,8 +36,8 @@ version   = "0.1.0"
 kind = "lib"
 
 [dependencies]
-luban.runtime = { path = "../libs/runtime" }   # cancellation
-luban.hostdoor = { path = "../hostdoor/client" }   # a host question an image cannot answer itself
+luban.runtime = { path = "../runtime" }   # cancellation
+luban.hostdoor = { path = "../hostdoor" }   # a host question an image cannot answer itself
 # The system below xlings (design 2026-12-11 §9): its platform constants and what it answers.
 # 0.4.11 (openkal 0.26.3: a channel that carries handles, a unit in the terminal's foreground,
 # a start without a controlling terminal; design O3, O4); 0.4.12 (openkal 0.26.4: output passed
@@ -69,7 +69,7 @@ sources = ["src/os/host/posix.cpp", "src/os/host/macos.cpp", "src/os/host/fs_mac
            "src/os/host/isolation_none.cpp", "src/os/host/net_notify_none.cpp", "src/os/host/root_mount_none.cpp",
            "src/os/host/process_posix.cpp"]
 
-# Loopback TCP fixtures use Winsock on Windows (administrator rights are the host door's: base/hostdoor/host).
+# Loopback TCP fixtures use Winsock on Windows (administrator rights are the host door's: modules/hostdoor-host).
 # bcrypt was named by a `#pragma comment` in a unit; the libraries a target links are named here.
 [target.windows.build]
 sources = ["src/os/host/windows.cpp", "src/os/host/fs_windows.cpp",

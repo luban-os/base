@@ -18,33 +18,33 @@ three. Headers and calls differ per system, and an image's C library answers som
 ## Parts
 
 ```text
- subos ---------------+                      services/xbus (and `xbus`)
+ subos ---------------+                      xbus (the library and the program)
    |                  |                                 |
- libs/okelf           |                                 |
+ okelf                |                                 |
    |                  |                                 |
- platform ----+     hostdoor/host                       |
+ platform ----+     hostdoor-host                       |
    |          |       |                                 |
- libs/runtime hostdoor/client                 specs/openbus, libs/telemetry
+ runtime      hostdoor                        openbus, telemetry
 ```
 
 | Part | What it answers | Uses |
 |---|---|---|
 | `specs/` | [openbus](../specs/openbus/SPEC.md), a bus; [opensal](../specs/opensal/SPEC.md), a surface | `std` |
-| `libs/` | digests, archives, ELF, HTTP, git, commands, diagnostics, tests' support | `platform`, in part |
-| `hostdoor/` | `client/`: the door's protocol; `host/`: what a host system answers | `mcpplibs.os` |
-| `platform/` | what a program asks of a system beyond `mcpplibs.os`, a unit each | `runtime`, `hostdoor/client` |
-| `subos/` | instances, policy, roots, sandboxes, sessions, images, carriers | `platform/`, `hostdoor/`, `libs/` |
-| `services/` | `xbus`: openbus's router, node library and program | `openbus`, `telemetry` |
+| `sha`, `archive`, `okelf`, `http`, `git`, `climodel`, `diag`, `guard`, `journal`, `testkit` and others | one thing each | `platform`, in part |
+| `hostdoor`, `hostdoor-host` | the door's protocol; what a host system answers | `mcpplibs.os` |
+| `platform` | what a program asks of a system beyond `mcpplibs.os`, a unit each | `runtime`, `hostdoor` |
+| `subos` | instances, policy, roots, sandboxes, sessions, images, carriers | `platform`, `hostdoor`, `okelf`, `journal`, `sha` |
+| `xbus` | openbus's router, node library and program | `openbus`, `telemetry` |
 
 ## How it goes
 
-A confined start, for a session (`subos/src/session/supervisor.cpp`) or a worker (`subos/src/sandbox/worker.cpp`):
+A confined start, for a session (`modules/subos/src/session/supervisor.cpp`) or a worker (`modules/subos/src/sandbox/worker.cpp`):
 
-1. `confine::start` (`subos/src/confine.cpp`) starts a backend's command, or the program itself, as one unit.
+1. `confine::start` (`modules/subos/src/confine.cpp`) starts a backend's command, or the program itself, as one unit.
 2. The program inside calls `confine::arrive`: over the channel at its input it says it is there, and waits.
 3. `start` then runs pasta into the new namespace if asked, and lets it go on. One that is late is ended.
 
-A host question (`subos/src/sandbox/door.cpp`) is answered in process natively; an image asks a program it names.
+A host question (`modules/subos/src/sandbox/door.cpp`) is answered in process natively; an image asks a program it names.
 
 ## Decisions
 
