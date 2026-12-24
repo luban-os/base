@@ -8,6 +8,8 @@ xlings' `.agents/docs/2026-12-11-ecosystem-unified-design.md` (supplement three:
 
 - **Placed and named by role**: `specs/`, `subos/`, `platform/`, `hostdoor/`, `services/`, `libs/`;
   a package's name is its modules' root (`luban.subos`), declared by full identity in a manifest.
+- **A package has a `README.md`** of at most 50 lines beside its manifest (`tools/lint.sh`, layout); a program lies in
+  the package of its library.
 - **One direction**: base imports the standard library, mcpp-index's libraries and itself; never
   `xlings.*`, Luban's, the desktop's or ohal's modules (`tools/lint.sh`, layers).
 - **System headers and calls** are read in binding units only (`platform/src`, a package's unit

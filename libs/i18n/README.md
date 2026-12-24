@@ -7,7 +7,9 @@ writes in English. The mechanism every program shares; the words are each
 program's.
 
 ```cpp
-import i18n;
+import luban.i18n;
+
+namespace i18n = luban::i18n;
 
 constexpr i18n::Entry kZh[] = {{"Apps", "应用"}, {"Workspace {}", "工作区 {}"}};
 i18n::set_default_domain("xdesk");

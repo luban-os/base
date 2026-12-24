@@ -8,7 +8,9 @@ platform or a transport: a bus, a control socket or a crash handler carries
 `telemetry::control`.
 
 ```cpp
-import telemetry;
+import luban.telemetry;
+
+namespace telemetry = luban::telemetry;
 
 telemetry::identify("xdesk");
 telemetry::log().open({.file = home / "logs" / "xdesk.ndjson", .component = "xdesk"});

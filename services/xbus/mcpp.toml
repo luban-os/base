@@ -1,6 +1,6 @@
 # XBus: a base service of Luban OS, openbus's implementation -- the router
 # (one per host and per system), the node library programs reach it with,
-# links between routers over any byte stream, and the `xbus` command (tool/).
+# links between routers over any byte stream, and the `xbus` command: a router, and what is on the bus, seen and used.
 # The system is met only under src/backend/ (luban.xbus.detail.backend); what
 # it measures and logs is the telemetry kit's.
 [package]
@@ -9,6 +9,10 @@ name      = "xbus"
 version   = "0.1.0"
 
 [targets.xbus]
+kind = "bin"
+main = "src/main.cpp"
+
+[targets.node]
 kind = "lib"
 
 [dependencies]
@@ -35,7 +39,7 @@ discover = ["tests/linux/*.cpp"]
 # The backend, one per target (src/backend/): chosen here, never by the preprocessor (design
 # 2026-12-11, principle 20, D26). An image's is openkal's, on every system.
 [build]
-sources = ["src/*.cppm", "src/*.cpp", "src/backend/backend.cppm"]
+sources = ["src/*.cppm", "src/*.cpp", "!src/main.cpp", "src/backend/backend.cppm"]
 
 [target.'cfg(os = "openkal")'.dependencies]
 mcpplibs.openkal = ">=0.27.4, <0.28.0"

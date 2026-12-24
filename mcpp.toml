@@ -10,7 +10,6 @@ members = [
     "hostdoor/client",
     "hostdoor/host",
     "services/xbus",
-    "services/xbus/tool",
     "libs/sha",
     "libs/archive",
     "libs/okelf",
