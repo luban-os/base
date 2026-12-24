@@ -240,8 +240,9 @@ struct Router::Impl {
         publish_topology();
     }
 
-    // Whether a node holds as much as one may: whoever is on the bus shares its memory with the others.
-    bool holds_enough(const Client& c, std::ptrdiff_t held) const { return !c.peer.link && std::cmp_greater_equal(held, o.held_limit); }
+    // Whether a node that is placed holds as much as one may, `held` counting it: whoever comes through a door shares the
+    // router's memory with the others.
+    bool holds_enough(const Client& c, const auto& held) const { return !c.scope.empty() && std::cmp_greater_equal(held(), o.held_limit); }
 
     void publish_topology() {
         const auto topic = o.root + "/bus/topology";
@@ -274,7 +275,7 @@ struct Router::Impl {
             if (!c.peer.link) send(c, error_(f.channel, openbus::ErrorCode::taken, path + " is offered by another node"));
             return;
         }
-        if (!endpoints.contains(path) && holds_enough(c, std::ranges::count_if(endpoints, [&](const auto& e) { return e.second.owner == c.id; }))) {
+        if (!endpoints.contains(path) && holds_enough(c, [&] { return std::ranges::count_if(endpoints, [&](const auto& e) { return e.second.owner == c.id; }); })) {
             send(c, error_(f.channel, openbus::ErrorCode::queue_full, std::format("one node offers {} endpoints at most", o.held_limit)));
             return;
         }
@@ -352,7 +353,7 @@ struct Router::Impl {
             send(c, error_(f.channel, openbus::ErrorCode::denied, "not allowed to " + std::string(stream ? "open " : "call ") + path));
             return;
         }
-        if (holds_enough(c, std::count_if(routes.lower_bound({c.id, 0}), routes.lower_bound({c.id + 1, 0}), [](const auto& r) { return r.second.caller; }))) {
+        if (holds_enough(c, [&] { return std::count_if(routes.lower_bound({c.id, 0}), routes.lower_bound({c.id + 1, 0}), [](const auto& r) { return r.second.caller; }); })) {
             send(c, error_(f.channel, openbus::ErrorCode::queue_full, std::format("one node has {} calls and streams open at most", o.held_limit)));
             return;
         }
@@ -464,7 +465,7 @@ struct Router::Impl {
             send(c, error_(f.channel, openbus::ErrorCode::denied, "not allowed to subscribe to " + pattern));
             return;
         }
-        if (holds_enough(c, std::ranges::count(subscriptions, c.id, &Subscription::client))) {
+        if (holds_enough(c, [&] { return std::ranges::count(subscriptions, c.id, &Subscription::client); })) {
             send(c, error_(f.channel, openbus::ErrorCode::queue_full, std::format("one node has {} subscriptions at most", o.held_limit)));
             return;
         }

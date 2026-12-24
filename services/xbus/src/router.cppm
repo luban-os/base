@@ -28,7 +28,8 @@ struct RouterOptions {
     bool shared { false };                // every user of the machine may connect (a system's router); else its owner
     std::filesystem::path log;            // its events, one JSON object a line; empty: none
     std::size_t queue_limit { 16u << 20 };
-    // What one node may hold at once of each: endpoints, subscriptions, calls and streams it opened. A link is not a node.
+    // What a node that is placed (`listen` with a place, a system's) may hold at once of each: endpoints, subscriptions, calls
+    // and streams it opened. The others are whoever the router works for, and hold what they need.
     std::size_t held_limit { 4096 };
     // How many connections come through one name that places its nodes: the rest is for the others.
     std::size_t placed_limit { 256 };

@@ -970,7 +970,9 @@ UTest Xbus__OneNodeHoldsSoMuchAndNoMore{"Xbus.OneNodeHoldsSoMuchAndNoMore", tag{
     if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
     const Home home{"xbus-holds"};
     Running r(home.root, "host/test", {}, 8, 3);
-    auto greedy = luban::xbus::RawConnection::connect(r.at);
+    const luban::xbus::Address door{"local", (home.root / "run0").string()};
+    expect(fatal(static_cast<bool>(r.router->listen(door, "run/0"))));
+    auto greedy = luban::xbus::RawConnection::connect(door);
     expect(fatal(static_cast<bool>(greedy)));
     openbus::Decoder from;
     // The answer on a channel; nothing where none comes in a moment.
@@ -997,9 +999,11 @@ UTest Xbus__OneNodeHoldsSoMuchAndNoMore{"Xbus.OneNodeHoldsSoMuchAndNoMore", tag{
     expect(!is_full(says(openbus::Kind::offer, 120, openbus::Fields{{"path", "service/of/0"}}.encode()))) << "what it has it may say again";
     for (std::uint32_t k = 0; k < 9; ++k) {
         expect(eq(is_full(says(openbus::Kind::subscribe, 200 + k, openbus::address(openbus::Fields{{"pattern", "topic/none"}}, {}))), k == 8)) << k;
-        expect(eq(is_full(says(openbus::Kind::call, 300 + k, openbus::address(openbus::Fields{{"path", "service/slow"}}, {}))), k == 8)) << k;
+        expect(eq(is_full(says(openbus::Kind::call, 300 + k, openbus::address(openbus::Fields{{"path", "host/test/service/slow"}}, {}))), k == 8)) << k;
     }
     expect(static_cast<bool>(other->ping()));
+    // Whoever the router works for holds what it needs: one that has a door for each of many runs has names for each.
+    for (int k = 0; k < 20; ++k) expect(static_cast<bool>(other->offer(std::format("service/more/{}", k), {}, [](luban::xbus::Call) {}))) << k;
     // Of the connections through a name.
     const luban::xbus::Address name{"local", (home.root / "run1").string()};
     expect(fatal(static_cast<bool>(r.router->listen(name, "run/1"))));
