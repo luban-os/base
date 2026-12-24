@@ -26,6 +26,9 @@ constexpr std::uint32_t kRouterChannel = 0x80000000u;
 constexpr std::size_t kPiece = 512u << 10;
 constexpr auto kRest = std::chrono::milliseconds(100);   // a listener's, whose connection could not be taken
 
+// What clients say of themselves is in it, and need not be text.
+std::string text_of(const Json& what) { return what.dump(-1, ' ', false, Json::error_handler_t::replace); }
+
 std::string random_hex_(int bytes) {
     std::random_device rd;
     std::string out;
@@ -237,6 +240,9 @@ struct Router::Impl {
         publish_topology();
     }
 
+    // Whether a node holds as much as one may: whoever is on the bus shares its memory with the others.
+    bool holds_enough(const Client& c, std::ptrdiff_t held) const { return !c.peer.link && std::cmp_greater_equal(held, o.held_limit); }
+
     void publish_topology() {
         const auto topic = o.root + "/bus/topology";
         for (const auto& s : subscriptions)
@@ -266,6 +272,10 @@ struct Router::Impl {
         }
         if (const auto it = endpoints.find(path); it != endpoints.end() && it->second.owner != c.id) {
             if (!c.peer.link) send(c, error_(f.channel, openbus::ErrorCode::taken, path + " is offered by another node"));
+            return;
+        }
+        if (!endpoints.contains(path) && holds_enough(c, std::ranges::count_if(endpoints, [&](const auto& e) { return e.second.owner == c.id; }))) {
+            send(c, error_(f.channel, openbus::ErrorCode::queue_full, std::format("one node offers {} endpoints at most", o.held_limit)));
             return;
         }
         Endpoint e{.owner = c.id, .kind = *kind, .meta = *fields, .retained = fields->value("retained") == "1"};
@@ -340,6 +350,10 @@ struct Router::Impl {
         if (!allowed(c, stream ? "open" : "call", path)) {
             ++it->second.stats.errors;
             send(c, error_(f.channel, openbus::ErrorCode::denied, "not allowed to " + std::string(stream ? "open " : "call ") + path));
+            return;
+        }
+        if (holds_enough(c, std::count_if(routes.lower_bound({c.id, 0}), routes.lower_bound({c.id + 1, 0}), [](const auto& r) { return r.second.caller; }))) {
+            send(c, error_(f.channel, openbus::ErrorCode::queue_full, std::format("one node has {} calls and streams open at most", o.held_limit)));
             return;
         }
         const auto ch = owner->channel();
@@ -450,6 +464,10 @@ struct Router::Impl {
             send(c, error_(f.channel, openbus::ErrorCode::denied, "not allowed to subscribe to " + pattern));
             return;
         }
+        if (holds_enough(c, std::ranges::count(subscriptions, c.id, &Subscription::client))) {
+            send(c, error_(f.channel, openbus::ErrorCode::queue_full, std::format("one node has {} subscriptions at most", o.held_limit)));
+            return;
+        }
         subscriptions.push_back({c.id, f.channel, pattern});
         // The retained topics' last word, at once.
         for (const auto& [path, e] : endpoints)
@@ -487,6 +505,7 @@ struct Router::Impl {
         for (auto& [cid, other] : clients) {
             if (cid == c.id || other.gone || !other.hello) continue;
             if (other.peer.link && scope < openbus::Scope::link) continue;
+            if (!c.scope.empty() && other.scope != c.scope) continue;    // one that is placed speaks to its place
             send(other, Frame{.kind = f.kind, .flags = f.flags, .codec = f.codec, .payload = openbus::address(out, env->body)});
         }
         trace(f, c.id, 0, "broadcast");
@@ -510,8 +529,8 @@ struct Router::Impl {
             if (!e.via.empty()) one["via"] = e.via;
             eps.push_back(std::move(one));
         }
-        return Json{{"router", id}, {"root", o.root}, {"openbus", std::string(openbus::kVersion)}, {"nodes", nodes},
-                    {"endpoints", eps}, {"links", links}}.dump();
+        return text_of(Json{{"router", id}, {"root", o.root}, {"openbus", std::string(openbus::kVersion)}, {"nodes", nodes},
+                    {"endpoints", eps}, {"links", links}});
     }
 
     std::string stats() const {
@@ -531,7 +550,7 @@ struct Router::Impl {
                              {"bytes_in", c.conn->bytes_in}, {"bytes_out", c.conn->bytes_out},
                              {"queued", c.conn->queued_bytes()}, {"dropped", c.dropped}, {"fallbacks", c.conn->fallbacks}});
         }
-        return Json{{"router", id}, {"root", o.root}, {"frames", frames}, {"endpoints", eps}, {"nodes", nodes}}.dump();
+        return text_of(Json{{"router", id}, {"root", o.root}, {"frames", frames}, {"endpoints", eps}, {"nodes", nodes}});
     }
 
     std::string verbs() const {
@@ -544,7 +563,7 @@ struct Router::Impl {
             if (const auto out2 = e.meta.get("output")) v["output"] = std::string(*out2);
             out.push_back(std::move(v));
         }
-        return out.dump();
+        return text_of(out);
     }
 
     // The router is an object on its own bus (SPEC.md §8.2): it is managed
@@ -563,7 +582,7 @@ struct Router::Impl {
             auto answer = luban::telemetry::control(body_in);
             if (answer.contains("telemetry") && answer.contains("state"))
                 answer["state"]["xbus.router." + id] = {{"topology", Json::parse(topology())}, {"stats", Json::parse(stats())}};
-            body = answer.dump(-1, ' ', false, Json::error_handler_t::replace);
+            body = text_of(answer);
         }
         else if (what == "system") {
             // A system's socket (design 2026-10-24 §3.3): its nodes are placed
@@ -590,7 +609,7 @@ struct Router::Impl {
                 }
                 for (auto& l : *opened) listeners.push_back(std::move(l));
             }
-            body = Json{{"socket", at}, {"root", scope}}.dump();
+            body = text_of(Json{{"socket", at}, {"root", scope}});
         }
         else if (what == "link" || what == "unlink") {
             if (c.peer.link || !allowed(c, what, path)) {
@@ -608,13 +627,13 @@ struct Router::Impl {
                     return;
                 }
                 note({{"event", "link"}, {"to", to->text()}, {"by", c.peer.node}, {"actor", c.peer.actor}});
-                body = Json{{"linked", to->text()}}.dump();
+                body = text_of(Json{{"linked", to->text()}});
             } else {
                 int gone = 0;
                 for (auto& [cid, l] : clients)
                     if (l.peer.link && (l.peer.node == body_in || l.peer.root == body_in)) { l.gone = true; ++gone; }
                 note({{"event", "unlink"}, {"which", body_in}, {"by", c.peer.node}, {"links", gone}});
-                body = Json{{"unlinked", gone}}.dump();
+                body = text_of(Json{{"unlinked", gone}});
             }
         } else {
             send(c, error_(f.channel, openbus::ErrorCode::not_found,
@@ -636,7 +655,7 @@ struct Router::Impl {
             if (l.peer.link && l.hello && !l.gone)
                 out.push_back({{"router", l.peer.node}, {"root", l.peer.root}, {"transport", l.conn->channel().transport()},
                                {"frames_in", l.conn->frames_in}, {"frames_out", l.conn->frames_out}});
-        return out.dump();
+        return text_of(out);
     }
 
     std::expected<void, std::string> connect_link(const Address& to);
@@ -887,7 +906,10 @@ struct Router::Impl {
                 auto h = native::accept(l.handle);
                 // One that waits and cannot be taken, for want of a descriptor or of room, waits a moment and not the router.
                 if (!h.valid()) l.rested = std::chrono::steady_clock::now() + kRest;
-                for (; h.valid(); h = native::accept(l.handle)) add(socket_channel(std::move(h)), false).scope = l.scope;
+                for (; h.valid(); h = native::accept(l.handle)) {
+                    if (!l.scope.empty() && std::cmp_greater_equal(std::ranges::count_if(clients, [&](const auto& c) { return c.second.scope == l.scope; }), o.placed_limit)) continue;
+                    add(socket_channel(std::move(h)), false).scope = l.scope;
+                }
                 worked = true;
                 continue;
             }

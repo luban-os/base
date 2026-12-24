@@ -352,7 +352,7 @@ XBUS-LINK
 # drops, fallbacks and a latency histogram; per node: frames, bytes, queue), bus/topology (nodes
 # with what their transport says, endpoints, links and the transport actually used) and bus/verbs,
 # publishes every routed frame on bus/trace while somebody listens, and logs connects, offers,
-# denials, slow consumers and fallbacks
+# denials, slow consumers and fallbacks; what a node says of itself need not be text, and harms nobody
 XBUS-OBSERVE
 
 # every node exposes and uses objects the same way; an object names the interfaces it implements

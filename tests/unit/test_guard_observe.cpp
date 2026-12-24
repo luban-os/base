@@ -86,6 +86,17 @@ UTest Observe__JournalAppendsReadsAndRotates{"Observe.JournalAppendsReadsAndRota
     fs::remove_all(dir);
 }};
 
+// A program's words and the names of files are written down as they are, and need not be text.
+UTest Observe__WhatIsNoTextIsWrittenDown{"Observe.WhatIsNoTextIsWrittenDown", [] {
+    auto dir = temp_dir("no-text");
+    const auto file = dir / "events.ndjson";
+    expect(static_cast<bool>(o::append_checked(file, {.kind = o::Kind::Lifecycle, .fields = {{"program", {"cat", "a\xff" "b"}}}})));
+    const auto lines = o::read(file);
+    expect(fatal(eq(lines.size(), std::size_t{1})));
+    expect(eq(lines[0]["program"][0], "cat") && eq(lines[0]["program"][1], "a\xef\xbf\xbd" "b"));
+    fs::remove_all(dir);
+}};
+
 UTest Observe__AppendNeverThrowsOnAnUnwritablePath{"Observe.AppendNeverThrowsOnAnUnwritablePath", [] {
     // A path whose parent is a regular file cannot be created.
     auto dir = temp_dir("unwritable");

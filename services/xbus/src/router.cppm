@@ -28,6 +28,10 @@ struct RouterOptions {
     bool shared { false };                // every user of the machine may connect (a system's router); else its owner
     std::filesystem::path log;            // its events, one JSON object a line; empty: none
     std::size_t queue_limit { 16u << 20 };
+    // What one node may hold at once of each: endpoints, subscriptions, calls and streams it opened. A link is not a node.
+    std::size_t held_limit { 4096 };
+    // How many connections come through one name that places its nodes: the rest is for the others.
+    std::size_t placed_limit { 256 };
     // Whether `peer` may `op` ("offer", "call", "subscribe", "publish", "open") the path, the router's own among them,
     // and is told of it ("resolve"); unset: everyone may.
     std::function<bool(const PeerInfo& peer, std::string_view op, std::string_view path)> allow;

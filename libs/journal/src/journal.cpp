@@ -77,7 +77,8 @@ bool rotate(const fs::path& file, int keep) {
 bool append_json_checked(const fs::path& file, const nlohmann::json& line,
                          JournalLimits limits) noexcept {
     try {
-        const auto text = line.dump() + '\n';
+        // What did something names itself, and that need not be text: it is written all the same.
+        const auto text = line.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + '\n';
         std::lock_guard lock(journal_mutex());
         std::error_code ec;
         if (file.has_parent_path()) {

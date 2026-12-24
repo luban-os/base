@@ -32,6 +32,9 @@ std::string utc_now_() {
     return std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now()));
 }
 
+// What others say of themselves may be in it, and need not be text.
+std::string text_of(const Json& what) { return what.dump(-1, ' ', false, Json::error_handler_t::replace); }
+
 std::string_view kind_name_(Record::Kind k) {
     switch (k) {
     case Record::Kind::log: return "log";
@@ -159,7 +162,7 @@ Json chrome_trace(const std::vector<Record>& records) {
 void mark(std::string_view name, std::string_view category, Json fields) {
     recorder().add(Record{.kind = Record::Kind::mark, .level = Level::info, .t_ns = now_ns(), .thread = thread_index(),
                           .category = std::string(category), .name = std::string(name),
-                          .fields = fields.is_null() ? std::string{} : fields.dump()});
+                          .fields = fields.is_null() ? std::string{} : text_of(fields)});
 }
 
 // ── the log ──────────────────────────────────────────────────────────
@@ -179,7 +182,7 @@ void Log::open(LogOptions o) {
         failed_ = true;
         recorder().add(Record{.kind = Record::Kind::log, .level = Level::warn, .t_ns = now_ns(), .thread = thread_index(),
                               .category = o_.component, .name = "log-unwritable",
-                              .fields = Json{{"file", o_.file.string()}}.dump()});
+                              .fields = text_of(Json{{"file", o_.file.string()}})});
         return;
     }
     const auto sz = std::filesystem::file_size(o_.file, ec);
@@ -213,7 +216,7 @@ void Log::write(Level lv, std::string_view event, Json fields) {
         std::lock_guard l(m_);
         component = o_.component;
     }
-    const auto text = fields.empty() ? std::string{} : fields.dump();
+    const auto text = fields.empty() ? std::string{} : text_of(fields);
     if (lv >= Level::debug)
         recorder().add(Record{.kind = Record::Kind::log, .level = lv, .t_ns = now_ns(), .thread = thread_index(),
                               .category = component, .name = std::string(event), .fields = text});
@@ -222,7 +225,7 @@ void Log::write(Level lv, std::string_view event, Json fields) {
     if (!component.empty()) line["component"] = component;
     line["event"] = event;
     for (auto it = fields.begin(); it != fields.end(); ++it) line[it.key()] = std::move(it.value());
-    const auto out = line.dump(-1, ' ', false, Json::error_handler_t::replace);
+    const auto out = text_of(line);
     std::lock_guard l(m_);
     if (!out_.is_open() || failed_) return;
     out_ << out << '\n';

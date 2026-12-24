@@ -60,7 +60,8 @@ repeated: their paths) and how it combines them (field `policy`). The bus
 neither knows nor cares that it is composite.
 
 2.9 Scopes, narrowest first: `node`, `host`, `system`, `link`, `network`. A
-broadcast and a discovery reach as far as their scope says.
+broadcast and a discovery reach as far as their scope says; a broadcast of a
+node that is placed (§7.5) reaches the nodes of its place.
 
 ## 3. Interactions
 
@@ -216,7 +217,10 @@ second), `coherent` (memory shared over it is coherent in hardware),
 
 7.4 A router sends control frames before interactive ones before bulk ones. A
 subscriber that does not keep up loses `latest` and `best-effort` messages
-(counted) and is disconnected for `reliable` ones after `limit-queue`.
+(counted) and is disconnected for `reliable` ones after `limit-queue`. What one
+node may hold at once -- endpoints, subscriptions, calls and streams it opened --
+is bounded: what goes beyond is `error(queue-full)`. What a node says of itself
+(`name`, `actor`, properties) need not be text, and a router tells of it all the same.
 
 7.5 **A system's socket.** A host's router may open a socket for one system
 on it -- a sandbox that shares the host's kernel and has no router of its
@@ -226,7 +230,8 @@ there is placed under that root whatever its `hello` says: its relative paths
 are taken from it, it offers and publishes only under it (`error(denied)`
 otherwise), and it is never a link (a router there could offer paths outside
 it). It calls, subscribes to and opens whatever the host's router offers, as
-far as it is allowed. Region handles cross the socket as on any other.
+far as it is allowed. Region handles cross the socket as on any other. A router
+bounds how many connections come through one such socket.
 
 ## 8. What a router tells
 
