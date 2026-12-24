@@ -5,5 +5,5 @@ characters and the escape sequences shells and full-screen programs use (xterm's
 in, a grid of cells and the replies a program waits for out. What it does not speak is counted, not
 guessed.
 
-A kit of base: the standard library only. Luban OS' console (`host/luban-os`) and the desktop's
+A kit of base: the standard library only. Luban OS' console (`native/host/luban-os`) and the desktop's
 terminal use it; neither owns it (design `2026-12-12-luban-repos-and-desktop-design.md` §3.2).
