@@ -115,7 +115,7 @@ jobs:
           - { repo: openxlings/xlings, build: "mcpp build && mcpp test --no-run" }
           - { repo: luban-os/ohal,     build: "mcpp build --workspace && mcpp test --no-run" }
           - { repo: luban-os/xdesk,    build: "mcpp build -p xdesk-app && mcpp test --no-run" }
-          - { repo: luban-os/luban,    build: "cd native && mcpp build -p luban-tool && mcpp build -p luban-os && mcpp test --no-run" }
+          - { repo: luban-os/luban,    build: "cd native && mcpp index update && mcpp build -p luban-tool && mcpp build -p luban-os && mcpp test --no-run" }
     steps:
       - uses: actions/checkout@v4
         with:
