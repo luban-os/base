@@ -102,8 +102,8 @@ jobs:
       - run: bash tools/ci/tools.sh okrun
       - run: bash tools/ci/run.sh out/${{ matrix.arch }}
 
-  # The repositories that take base by its branch build with what was just pushed (D75): xlings,
-  # ohal, xdesk and luban at their eco/split. A change here that breaks one of them is seen here.
+  # The repositories that use base, at the branch that is worked on, built with the base that is under test: their manifests name a
+  # commit of it, which is replaced here. A change that breaks one of them is seen here.
   dependents:
     needs: lint
     runs-on: ubuntu-24.04
@@ -112,15 +112,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { repo: openxlings/xlings, build: "mcpp build && mcpp test --no-run" }
-          - { repo: luban-os/ohal,     build: "mcpp build --workspace && mcpp test --no-run" }
-          - { repo: luban-os/xdesk,    build: "mcpp build -p xdesk-app && mcpp test --no-run" }
-          - { repo: luban-os/luban,    build: "cd native && mcpp index update && mcpp build -p luban-tool && mcpp build -p luban-os && mcpp test --no-run" }
+          - { repo: openxlings/xlings, ref: main,      build: "mcpp build && mcpp test --no-run" }
+          - { repo: luban-os/ohal,     ref: eco/split, build: "mcpp build --workspace && mcpp test --no-run" }
+          - { repo: luban-os/xdesk,    ref: eco/split, build: "mcpp build -p xdesk-app && mcpp test --no-run" }
+          - { repo: luban-os/luban,    ref: eco/split, build: "cd native && mcpp index update && mcpp build -p luban-tool && mcpp build -p luban-os && mcpp test --no-run" }
     steps:
       - uses: actions/checkout@v4
         with:
           repository: ${{ matrix.repo }}
-          ref: eco/split
+          ref: ${{ matrix.ref }}
 
       - name: Install xlings and the build tools (.xlings.json)
         run: |
@@ -132,6 +132,14 @@ jobs:
             [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
             sleep 60
           done
+
+      - name: Name the base that is under test
+        env:
+          BASE: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          grep -rlE 'luban-os/base\.git", *rev = "[0-9a-f]+"' --include=mcpp.toml . | tee named
+          xargs sed -E -i "s|(luban-os/base\.git\", *rev = \")[0-9a-f]+\"|\1$BASE\"|" < named
+          test -s named; rm named
 
       - name: ${{ matrix.repo }} with this base
         run: ${{ matrix.build }}

@@ -19,7 +19,7 @@ check exists so the fourth cannot happen again from a machine that has no way
 to observe it.
 
 The project's C++ has no preprocessor directive of its own
-(tools/lint_platform_branches.sh): NOMINMAX comes from the package's manifest,
+(tools/lint.sh): NOMINMAX comes from the package's manifest,
 `-DNOMINMAX` in the Windows target's cxxflags (`[target.windows.build]`), and
 a `#define NOMINMAX` above the include is accepted as well.
 """

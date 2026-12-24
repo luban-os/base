@@ -10,7 +10,7 @@
 # description, network and tools (src/sandbox, with the confined worker and the host door's client),
 # images and the carriers that run a root where the host has no Linux kernel (src/image,
 # src/carrier), and the light environment's kit (src/kit, design 2026-12-11 §5.8): the intent, the
-# backends and their selector, and the one entry a hook, a session and a declared environment take. It never imports xlings.* or Luban's system modules (tools/lint_layer_deps.sh).
+# backends and their selector, and the one entry a hook, a session and a declared environment take. It never imports xlings.* or Luban's system modules (tools/lint.sh).
 [package]
 namespace = "luban"
 name      = "subos"
