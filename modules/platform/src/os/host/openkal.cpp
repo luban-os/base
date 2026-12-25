@@ -193,6 +193,13 @@ std::optional<int> handoff_exec(const std::filesystem::path&, int, char*[]) { re
 
 namespace {
 os::fs::lock* held_(std::intptr_t h) { return reinterpret_cast<os::fs::lock*>(h); }
+
+// A program of Windows holds this lock by opening the file and sharing it with nobody (windows.cpp). An image that asks
+// for it meanwhile is refused as it is for a file that is not its user's to write; that one can still be read.
+bool held_without_sharing_(const std::filesystem::path& path) {
+    std::error_code ec;
+    return os::host() == os::platform::windows && std::filesystem::exists(path, ec) && !std::ifstream(path, std::ios::binary);
+}
 }  // namespace
 
 FileLock::FileLock(FileLock&& other) noexcept : handle_(std::exchange(other.handle_, -1)) {}
@@ -212,8 +219,9 @@ bool FileLock::try_acquire(const std::filesystem::path& path, std::string& error
     error.clear();
     auto taken = os::fs::lock::acquire(path, os::fs::lock::kind::exclusive, false);
     if (!taken) {
-        if (taken.error().code != os::errc::again)
-            error = std::format("failed to lock {}: {}", path.string(), taken.error().message());
+        const auto held = taken.error().code == os::errc::again
+            || (taken.error().code == os::errc::permission && held_without_sharing_(path));
+        if (!held) error = std::format("failed to lock {}: {}", path.string(), taken.error().message());
         return false;
     }
     handle_ = reinterpret_cast<std::intptr_t>(new os::fs::lock(std::move(*taken)));
