@@ -75,18 +75,24 @@ bool valid_pattern(std::string_view p) {
 
 bool matches(std::string_view pattern, std::string_view path) {
     const auto pat = segments(pattern), got = segments(path);
-    // Segment by segment; `**` tries every length it can take.
-    std::function<bool(std::size_t, std::size_t)> at = [&](std::size_t i, std::size_t j) -> bool {
-        if (i == pat.size()) return j == got.size();
-        if (pat[i] == "**") {
-            for (std::size_t k = j; k <= got.size(); ++k)
-                if (at(i + 1, k)) return true;
+    // Segment by segment. `**` takes nothing at first, and one segment more each time what follows it does not fit: of
+    // several the last alone has to be tried again, so that no pattern takes longer than its length times the path's.
+    constexpr auto none = static_cast<std::size_t>(-1);
+    std::size_t i = 0, j = 0, any = none, taken = 0;
+    while (j < got.size()) {
+        if (i < pat.size() && pat[i] == "**") {
+            any   = i++;
+            taken = j;
+        } else if (i < pat.size() && (pat[i] == "*" || pat[i] == got[j])) {
+            ++i, ++j;
+        } else if (any != none) {
+            i = any + 1;
+            j = ++taken;
+        } else {
             return false;
         }
-        if (j == got.size()) return false;
-        return (pat[i] == "*" || pat[i] == got[j]) && at(i + 1, j + 1);
-    };
-    return at(0, 0);
+    }
+    return std::all_of(pat.begin() + static_cast<std::ptrdiff_t>(i), pat.end(), [](std::string_view p) { return p == "**"; });
 }
 
 std::string_view name_of(EndpointKind k) { return kEndpointKinds[static_cast<std::size_t>(k)]; }

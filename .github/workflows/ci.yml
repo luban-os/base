@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # The repositories that depend on base (xlings, hal, xdesk, luban) are built against its branch by
+  # The repositories that depend on base (xlings, ohal, xdesk, luban) are built against its branch by
   # their own CI; this one runs base's tests on every system.
 
 concurrency:
@@ -14,6 +14,7 @@ concurrency:
 
 env:
   XLINGS_NON_INTERACTIVE: '1'
+  GITHUB_TOKEN: ${{ github.token }}
 
 jobs:
   lint:
@@ -36,29 +37,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install xlings (Unix)
-        if: runner.os != 'Windows'
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
-          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
-
-      - name: Install xlings (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          irm https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 | iex
-          "$env:USERPROFILE\.xlings\subos\current\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
-      - name: Install the build tools (.xlings.json)
-        run: |
-          for attempt in 1 2 3 4 5; do
-            if xlings install -y; then break; fi
-            [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
-            sleep 60
-          done
-          mcpp --version
-          mtest --version
+      - run: bash tools/ci/tools.sh mcpp mtest
 
       - name: Build every package
         run: mcpp build --workspace
@@ -86,8 +65,45 @@ jobs:
         run: |
           [ -f target/mtest/report.md ] && cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY" || true
 
-  # The repositories that take base by its branch build with what was just pushed (D75): xlings,
-  # hal, xdesk and luban at their eco/split. A change here that breaks one of them is seen here.
+  # The tests of the packages ok images use, as images: built once for each processor, and the same bytes run
+  # on every system.
+  images:
+    name: images (built once)
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/ci/tools.sh mcpp
+      - run: bash tools/ci/images.sh out
+      - uses: actions/upload-artifact@v4
+        with: { name: images, path: out/, retention-days: 7 }
+
+  run:
+    name: run (${{ matrix.host }})
+    needs: images
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: linux-x86_64,   os: ubuntu-24.04,     arch: x86_64 }
+          - { host: linux-aarch64,  os: ubuntu-24.04-arm, arch: aarch64 }
+          - { host: macos-aarch64,  os: macos-15,         arch: aarch64 }
+          - { host: windows-x86_64, os: windows-2025,     arch: x86_64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: images, path: out }
+      - run: bash tools/ci/tools.sh okrun
+      - run: bash tools/ci/run.sh out/${{ matrix.arch }}
+
+  # The repositories that use base, at the branch that is worked on, built with the base that is under test: their manifests name a
+  # commit of it, which is replaced here. A change that breaks one of them is seen here.
   dependents:
     needs: lint
     runs-on: ubuntu-24.04
@@ -96,15 +112,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { repo: openxlings/xlings, build: "mcpp build && mcpp test --no-run" }
-          - { repo: luban-os/hal,      build: "mcpp build --workspace && mcpp test --no-run" }
-          - { repo: luban-os/xdesk,    build: "mcpp build -p xdesk-app && mcpp test --no-run" }
-          - { repo: luban-os/luban,    build: "mcpp build -p luban-tool && mcpp build -p luban-os && mcpp test --no-run" }
+          - { repo: openxlings/xlings, ref: main,      build: "mcpp build && mcpp test --no-run" }
+          - { repo: luban-os/ohal,     ref: eco/split, build: "mcpp build --workspace && mcpp test --no-run" }
+          - { repo: luban-os/xdesk,    ref: eco/split, build: "mcpp build -p xdesk-app && mcpp test --no-run" }
+          - { repo: luban-os/luban,    ref: eco/split, build: "cd native && mcpp index update && mcpp build -p luban-tool && mcpp build -p luban-os && mcpp test --no-run" }
     steps:
       - uses: actions/checkout@v4
         with:
           repository: ${{ matrix.repo }}
-          ref: eco/split
+          ref: ${{ matrix.ref }}
 
       - name: Install xlings and the build tools (.xlings.json)
         run: |
@@ -116,6 +132,14 @@ jobs:
             [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
             sleep 60
           done
+
+      - name: Name the base that is under test
+        env:
+          BASE: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          grep -rlE 'luban-os/base\.git", *rev = "[0-9a-f]+"' --include=mcpp.toml . | tee named
+          xargs sed -E -i "s|(luban-os/base\.git\", *rev = \")[0-9a-f]+\"|\1$BASE\"|" < named
+          test -s named; rm named
 
       - name: ${{ matrix.repo }} with this base
         run: ${{ matrix.build }}

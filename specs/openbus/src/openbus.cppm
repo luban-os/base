@@ -55,6 +55,14 @@ inline constexpr std::uint16_t region_ref = 1u << 2;
 inline constexpr std::uint16_t more = 1u << 7;
 }  // namespace flag
 
+// With `descriptors`, bits 8-11 say how many travel beside the first.
+inline constexpr std::size_t kMaxDescriptors = 16;
+constexpr std::size_t descriptors_of(std::uint16_t flags) { return flags & flag::descriptors ? 1 + ((flags >> 8) & 15u) : 0; }
+constexpr std::uint16_t with_descriptors(std::uint16_t flags, std::size_t count) {
+    const auto none = static_cast<std::uint16_t>(flags & ~(flag::descriptors | 0x0f00u));
+    return count == 0 ? none : static_cast<std::uint16_t>(none | flag::descriptors | ((count - 1) << 8));
+}
+
 enum class Priority : std::uint8_t { control = 0, interactive = 1, bulk = 2 };
 enum class Reliability : std::uint8_t { reliable = 0, latest = 1, best_effort = 2 };
 constexpr Priority priority_of(std::uint16_t flags) { return static_cast<Priority>((flags >> 3) & 3); }

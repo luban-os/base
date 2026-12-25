@@ -14,7 +14,7 @@ rows() { grep -v '^#' "$1" | grep -v '^[[:space:]]*$'; }
 
 failed=0
 while IFS=$'\t' read -r pattern replacement reason; do
-    found=$(grep -rnE "$pattern" libs platform subos services hostdoor --include='*.cpp' --include='*.cppm' 2>/dev/null \
+    found=$(grep -rnE "$pattern" modules --include='*.cpp' --include='*.cppm' 2>/dev/null \
             | grep -v '/tests/')
     while IFS=$'\t' read -r file allowed _; do
         [ "$allowed" = "$pattern" ] || continue

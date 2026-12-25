@@ -1,4 +1,4 @@
-// openbus's model and wire (base/specs/openbus/SPEC.md): paths and
+// openbus's model and wire (specs/openbus/SPEC.md): paths and
 // patterns, frames, the fields codec, envelopes, region references, the
 // histogram a router reports with.
 import luban.testkit;
@@ -23,6 +23,34 @@ UTest Openbus__PathsAndPatterns{"Openbus.PathsAndPatterns", tag{"luban"}, tag{"a
     expect(static_cast<bool>(ob::matches("host/**/topic/x", "host/topic/x"))) << "** takes zero segments too";
     expect(static_cast<bool>(ob::matches("**", "a/b/c")));
     expect(!static_cast<bool>(ob::matches("a/*", "a")));
+
+    // Against every length each `**` can take, tried one after another, on patterns and paths of a few names.
+    const std::function<bool(std::span<const std::string>, std::span<const std::string>)> tried = [&](auto pattern, auto path) -> bool {
+        if (pattern.empty()) return path.empty();
+        if (pattern[0] != "**") return !path.empty() && (pattern[0] == "*" || pattern[0] == path[0]) && tried(pattern.subspan(1), path.subspan(1));
+        for (std::size_t n = 0; n <= path.size(); ++n)
+            if (tried(pattern.subspan(1), path.subspan(n))) return true;
+        return false;
+    };
+    const auto joined = [](const std::vector<std::string>& s) { return s | std::views::join_with('/') | std::ranges::to<std::string>(); };
+    std::mt19937 random{20261224};
+    int matched = 0;
+    for (int round = 0; round < 20000; ++round) {
+        std::vector<std::string> pattern(1 + random() % 6), path(1 + random() % 7);
+        for (auto& s : pattern) s = std::array{"a", "b", "*", "**"}[random() % 4];
+        for (auto& s : path) s = std::array{"a", "b"}[random() % 2];
+        const bool does = ob::matches(joined(pattern), joined(path));
+        expect(does == tried(pattern, path)) << joined(pattern) << " " << joined(path);
+        matched += does;
+    }
+    expect(matched > 1000 && matched < 19000);
+    // One that never fits is told as soon as any other: whoever sends a pattern does not hold the router.
+    std::string many = "a", deep = "a";
+    for (std::size_t k = 0; k + 3 < ob::kMaxSegments; ++k) deep += "/b";
+    for (std::size_t k = 0; 2 * k + 4 < ob::kMaxSegments; ++k) many += "/**/b";
+    const auto begun = std::chrono::steady_clock::now();
+    for (int k = 0; k < 1000; ++k) expect(!ob::matches(many + "/zz", deep));
+    expect(std::chrono::steady_clock::now() - begun < std::chrono::seconds{10});
     expect(eq(ob::endpoint_kind("device"), ob::EndpointKind::device));
 }};
 

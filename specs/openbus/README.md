@@ -18,4 +18,4 @@ The specification is [`SPEC.md`](SPEC.md); `openbus.conformance` checks a router
 through connections it is given. It depends on nothing but the C++ standard
 library.
 
-Implementations: XBus (`../../services/xbus`).
+Implementations: XBus (`../../modules/xbus`).

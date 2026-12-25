@@ -60,7 +60,8 @@ repeated: their paths) and how it combines them (field `policy`). The bus
 neither knows nor cares that it is composite.
 
 2.9 Scopes, narrowest first: `node`, `host`, `system`, `link`, `network`. A
-broadcast and a discovery reach as far as their scope says.
+broadcast and a discovery reach as far as their scope says; a broadcast of a
+node that is placed (§7.5) reaches the nodes of its place.
 
 ## 3. Interactions
 
@@ -69,7 +70,7 @@ broadcast and a discovery reach as far as their scope says.
 | call | `call` → `reply`... `reply-end`; `cancel` | A request and one or more replies. A call may carry a deadline; past it the router answers `error(deadline)`. |
 | publish/subscribe | `subscribe`, `unsubscribe`, `publish` | A topic's messages to every subscriber whose pattern matches. A topic offered `retained` keeps its last message for a new subscriber. |
 | broadcast | `broadcast` | To every node in the scope; delivery is not promised. |
-| stream | `stream-open`, `stream-data`, `credit`, `stream-close` | An ordered flow between two endpoints, both ways, with credit: a sender sends no more than it was granted (payload bytes). The opener names its window in the envelope (field `credit`); the other side grants its own with a first `credit` frame (field `bytes`), which is the stream's acceptance, and each grants again what it has read. |
+| stream | `stream-open`, `stream-data`, `credit`, `stream-close` | An ordered flow between two endpoints, both ways, with credit: a sender sends no more than it was granted (payload bytes). The opener names its window in the envelope (field `credit`); the other side grants its own with a first `credit` frame (field `bytes`), which is the stream's acceptance, and each grants again what it has read. Its data and its end are frames of one priority: the end arrives after all that was written. |
 | event | `event` | A 64-bit value; events not yet read may be merged into one (the last value, a count). |
 | region | `region-announce`, `region-attach`, `region-release` | Memory both sides map (§6). Messages refer into it by offset; nothing is copied. |
 
@@ -105,7 +106,10 @@ the 64-bit trace identifier, the 64-bit span); bit 1 `descriptors` (the
 transport carried descriptors with this frame); bit 2 `region-ref` (the payload
 is a region reference, §6.4); bits 3-4 priority (0 control, 1 interactive,
 2 bulk); bits 5-6 reliability (0 reliable, 1 latest, 2 best-effort); bit 7
-`more` (a fragment; the next frame of the channel continues it).
+`more` (a fragment; the next frame of the channel continues it); bits 8-11, with
+`descriptors`, how many descriptors travel beside the first, so at most 16. A
+frame's descriptors travel whole or not at all: where the way to the receiver
+does not carry one of them, the frame arrives with none and without the flag.
 
 4.4 Codecs: 0 raw bytes, 1 JSON (UTF-8), 2 fields (§4.5); 0x100 and above are an
 endpoint's own, named in its offer. A router never decodes a payload it only
@@ -131,7 +135,9 @@ a stream, a request to the router -- and are unique on that connection while
 open. A router's channels have the high bit set, a node's do not, so the two
 never meet on one connection. A router maps a channel on one connection to a channel of its own on the
 other; replies, stream data, credit, cancels and region frames follow the
-mapping back.
+mapping back. A channel ends with its connection: what was asked on it is
+answered `gone` on the asking side, and the answering side sends nothing for it
+on the next connection, where the same number is another's.
 
 ## 5. Connecting, discovery, liveness
 
@@ -211,7 +217,10 @@ second), `coherent` (memory shared over it is coherent in hardware),
 
 7.4 A router sends control frames before interactive ones before bulk ones. A
 subscriber that does not keep up loses `latest` and `best-effort` messages
-(counted) and is disconnected for `reliable` ones after `limit-queue`.
+(counted) and is disconnected for `reliable` ones after `limit-queue`. What one
+node may hold at once -- endpoints, subscriptions, calls and streams it opened --
+is bounded: what goes beyond is `error(queue-full)`. What a node says of itself
+(`name`, `actor`, properties) need not be text, and a router tells of it all the same.
 
 7.5 **A system's socket.** A host's router may open a socket for one system
 on it -- a sandbox that shares the host's kernel and has no router of its
@@ -221,7 +230,8 @@ there is placed under that root whatever its `hello` says: its relative paths
 are taken from it, it offers and publishes only under it (`error(denied)`
 otherwise), and it is never a link (a router there could offer paths outside
 it). It calls, subscribes to and opens whatever the host's router offers, as
-far as it is allowed. Region handles cross the socket as on any other.
+far as it is allowed. Region handles cross the socket as on any other. A router
+bounds how many connections come through one such socket.
 
 ## 8. What a router tells
 
@@ -246,8 +256,10 @@ reported as a bucket's upper bound.
 (read), `bus/telemetry` (§8.3), `bus/link` (its body an address: link this
 router to the router there; effect `external`), `bus/unlink` (its body a router or a root),
 `bus/system` (§7.5, where the router opens systems' sockets), and the topic
-`bus/trace`. Joining two machines' buses is a call; who may make it is the
-router's authorization, like any call's.
+`bus/trace`. Every one of them is called, and told of by `resolve`, under the
+router's authorization, like any other endpoint: a node that is kept to its
+own scope sees neither the bus nor who else is on it. Joining two machines'
+buses is a call, and who may make it is decided the same way.
 
 8.3 **Everything on the bus is observable the same way**: an endpoint that
 implements `openbus.telemetry@0.1` answers its process's telemetry. A router

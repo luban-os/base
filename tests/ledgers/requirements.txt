@@ -333,6 +333,16 @@ OPENBUS-CONFORMANCE
 # subscribes then
 XBUS-NODE
 
+# a call and an answer bring what stands beside them (at most sixteen handles a message), each once and in
+# order, as what it is: memory everywhere a channel carries any, between ok images a directory as a
+# directory; a way that carries none refuses the caller instead of dropping them
+XBUS-HANDLES
+
+# one router has a name: a second is refused while the first runs, and what one that ended left there is taken
+# over; a name may have a place, under which what connects through it is told apart from every other name's; a
+# side that reads nothing holds nobody else
+XBUS-NAMES
+
 # two XBus routers linked over a pipe the program moves (a carrier's channel) offer each other
 # their endpoints with where they came through, route calls and subscriptions across, and withdraw
 # what came through a link that ends
@@ -342,7 +352,7 @@ XBUS-LINK
 # drops, fallbacks and a latency histogram; per node: frames, bytes, queue), bus/topology (nodes
 # with what their transport says, endpoints, links and the transport actually used) and bus/verbs,
 # publishes every routed frame on bus/trace while somebody listens, and logs connects, offers,
-# denials, slow consumers and fallbacks
+# denials, slow consumers and fallbacks; what a node says of itself need not be text, and harms nobody
 XBUS-OBSERVE
 
 # every node exposes and uses objects the same way; an object names the interfaces it implements

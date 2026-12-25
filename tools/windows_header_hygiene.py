@@ -19,7 +19,7 @@ check exists so the fourth cannot happen again from a machine that has no way
 to observe it.
 
 The project's C++ has no preprocessor directive of its own
-(tools/lint_platform_branches.sh): NOMINMAX comes from the package's manifest,
+(tools/lint.sh): NOMINMAX comes from the package's manifest,
 `-DNOMINMAX` in the Windows target's cxxflags (`[target.windows.build]`), and
 a `#define NOMINMAX` above the include is accepted as well.
 """
@@ -31,7 +31,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 # Every tree that holds this project's own C++ -- NOT just `src`.
 #
-# `platform/` is the main place <windows.h>
+# `modules/platform` is the main place <windows.h>
 # is included. A scanner rooted at `src` alone would have gone on printing
 # "ok (N modules)" while checking none of them: fewer files found reads
 # exactly like fewer violations. Roots that do not exist are skipped, so this
@@ -88,7 +88,7 @@ if failures:
     for f in failures:
         print(f"  {f}", file=sys.stderr)
     print("\n  Add \"-DNOMINMAX\" to the package's [target.windows.build] cxxflags, as "
-          "platform/mcpp.toml does.", file=sys.stderr)
+          "modules/platform/mcpp.toml does.", file=sys.stderr)
     sys.exit(1)
 
 print(f"windows header hygiene: ok ({checked} module(s) include <windows.h>, "

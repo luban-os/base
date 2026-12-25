@@ -1,6 +1,6 @@
-# How base's tests are run and judged (mcpplibs.mtest): the C++ program `mcpp test` builds
-# (tests/unit), and the requirement ledgers its cases' clauses meet. CI runs mtest's set `full`
-# (every case), which the ledgers are judged by.
+# How base's tests are run and judged (mcpplibs.mtest): the C++ programs `mcpp test --workspace` builds
+# (tests/unit, and a package's own beside it), and the requirement ledgers their cases' clauses meet. CI
+# runs mtest's set `full` (every case), which the ledgers are judged by.
 
 [project]
 store = ".mtest"
@@ -8,6 +8,7 @@ jobs  = 0
 
 [host]
 kind = "mcpp"
+args = ["--workspace"]
 
 [ledger.requirements]
 file     = "tests/ledgers/requirements.txt"
