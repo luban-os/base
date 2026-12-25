@@ -113,9 +113,9 @@ jobs:
       matrix:
         include:
           - { repo: openxlings/xlings, ref: main,      build: "mcpp build && mcpp test --no-run" }
-          - { repo: luban-os/ohal,     ref: eco/split, build: "mcpp build --workspace && mcpp test --no-run" }
+          - { repo: luban-os/ohal,     ref: main,      build: "mcpp build --workspace && mcpp test --no-run" }
           - { repo: luban-os/xdesk,    ref: eco/split, build: "mcpp build -p xdesk-app && mcpp test --no-run" }
-          - { repo: luban-os/luban,    ref: eco/split, build: "cd native && mcpp index update && mcpp build -p luban-tool && mcpp build -p luban-os && mcpp test --no-run" }
+          - { repo: luban-os/luban,    ref: main,      build: "mcpp build --workspace --target x86_64-openkal && cd native && mcpp index update && mcpp build -p luban-tool && mcpp build -p luban-os && mcpp test --no-run" }
     steps:
       - uses: actions/checkout@v4
         with:
