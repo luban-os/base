@@ -50,7 +50,7 @@ UTest StdLoader__TheDecisionIsTheRootsStateOfTheStandardPath{"StdLoader.TheDecis
     // A link to nowhere cannot be mounted over.
     const auto dangling = home.root() / "dangling";
     fs::create_directories(dangling);
-    fs::create_symlink("/nonexistent", dangling / "lib64");
+    fs::create_symlink("nowhere", dangling / "lib64");
     expect(eq(sl::decide(dangling, x64(), true), sl::Need::Unprovided));
     // A root whose directory links to a real one is merged there.
     const auto linked = home.root() / "linked";
