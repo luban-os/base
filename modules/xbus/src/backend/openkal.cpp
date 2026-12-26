@@ -35,6 +35,9 @@ import openkal.process;
 import openkal.env;
 import openkal.map;
 
+// Resolved by a loader that has it (openkal 0.27.6). Without it a connection is waited for as long as the system does.
+extern "C" [[gnu::weak]] int kal_timeout_conn_open(kal_uintptr shape, const struct kal_place* at, kal_u64 timeout_ns, struct kal_conn* out);
+
 namespace luban::xbus::detail::backend {
 
 namespace {
@@ -47,6 +50,7 @@ constexpr std::uintptr_t kMessages = m::KAL_CONN_MESSAGE_M | m::KAL_CONN_HANDLES
 constexpr std::size_t kPiece = 65536;                    // what is received, and sent, at a time
 constexpr std::size_t kBrought = 64;                     // the most handles one of openkal's messages brings
 constexpr auto kLinger = std::chrono::milliseconds(200);
+constexpr auto kTaken = std::chrono::seconds(2);         // how long a connection waits where so many wait already that none is let in
 
 bool passes_memory() { return kal::conn::has(kal::conn::stream_handles); }
 
@@ -260,12 +264,14 @@ Handle connection(std::uintptr_t word, bool messages) {
     return owned(std::move(s));
 }
 
-std::optional<Handle> reach(const fs::path& path, bool messages) {
+std::expected<Handle, int> reach(const fs::path& path, bool messages) {
     const auto p = place(path);
-    if (!p) return std::nullopt;
+    if (!p) return std::unexpected(int{kal_err_not_found});
     const auto at = p->at();
+    const auto shape = messages ? kMessages : passes_memory() ? m::KAL_CONN_HANDLES_M : 0;
     kal_conn c {};
-    if (kal_conn_open(messages ? kMessages : passes_memory() ? m::KAL_CONN_HANDLES_M : 0, &at, &c) != kal_ok) return std::nullopt;
+    const int e = kal_timeout_conn_open ? kal_timeout_conn_open(shape, &at, std::chrono::nanoseconds(kTaken).count(), &c) : kal_conn_open(shape, &at, &c);
+    if (e != kal_ok) return std::unexpected(e);
     return connection(c.h, messages);
 }
 
@@ -317,10 +323,16 @@ void Loop::wait(std::span<Ready> set, int timeout_ms) {
 std::expected<Handle, std::string> connect(std::string_view scheme, std::string_view where) {
     const auto at = names(scheme, where);
     if (!at) return std::unexpected(std::format("this backend has no {}: addresses", scheme));
-    if (at->messages)
-        if (auto h = reach(*at->messages, true)) return std::move(*h);
+    const auto nobody_taken = [&] { return std::unexpected(std::format("what is at {} takes no connection", location(scheme, where))); };
+    if (at->messages) {
+        auto h = reach(*at->messages, true);
+        if (h) return std::move(*h);
+        if (h.error() == kal_err_again) return nobody_taken();
+    }
     // A router with a backend of descriptors is at a stream.
-    if (auto h = reach(at->bytes.value_or(at->messages.value_or(fs::path{})), false)) return std::move(*h);
+    auto h = reach(at->bytes.value_or(at->messages.value_or(fs::path{})), false);
+    if (h) return std::move(*h);
+    if (h.error() == kal_err_again) return nobody_taken();
     return std::unexpected(std::format("nothing answers at {}", location(scheme, where)));
 }
 

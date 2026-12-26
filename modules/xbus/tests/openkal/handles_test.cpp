@@ -14,6 +14,8 @@ import luban.xbus.node;
 import luban.xbus.raw;
 import mcpplibs.mtest;
 
+extern "C" [[gnu::weak]] int kal_timeout_conn_open(kal_uintptr shape, const struct kal_place* at, kal_u64 timeout_ns, struct kal_conn* out);
+
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
@@ -226,4 +228,22 @@ UTest Xbus__WhatARouterLeftAtItsNameIsNobodys{"Xbus.WhatARouterLeftAtItsNameIsNo
     const Address at{"local", (home.root / "bus").string()};
     Running r({at});
     expect(static_cast<bool>(node(at, "client")->ping()));
+}};
+
+// A router that stands still lets so many wait and no more: whoever comes after them is told so, and does not wait with them.
+UTest Xbus__ARouterThatStandsStillHoldsNobody{"Xbus.ARouterThatStandsStillHoldsNobody", tag{"area:luban"}, clause{"XBUS-LISTEN"}, [] {
+    if (!kal_timeout_conn_open) skip("this loader is older than openkal 0.27.6");
+    const Home home("xbus-still");
+    const Address at{"local", (home.root / "bus").string()};
+    luban::xbus::Router router({.root = "host/test", .listen = {at}});
+    expect(fatal(static_cast<bool>(router.listen())));    // and is never run
+    std::vector<std::unique_ptr<luban::xbus::RawConnection>> wait;
+    auto began = std::chrono::steady_clock::now();
+    for (;; began = std::chrono::steady_clock::now()) {
+        auto one = luban::xbus::RawConnection::connect(at);
+        if (!one) break;
+        wait.push_back(std::move(*one));
+        expect(fatal(lt(wait.size(), 5000uz))) << "every one of them is let wait";
+    }
+    expect(lt(std::chrono::steady_clock::now() - began, 10s));
 }};
