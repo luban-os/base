@@ -23,16 +23,6 @@ std::string_view os_name() {
     }
 }
 
-// Where xlings was started. A directory removed under the caller has no name: the start is not
-// refused for it, and the run directory is the file system's root (as a program started from there
-// runs, mcpplibs.os 0.4.11).
-std::string gRundir = [] {
-    std::error_code ec;
-    auto here = std::filesystem::current_path(ec);
-    return ec || here.empty() ? std::string("/") : here.string();
-}();
-
-
 namespace {
 std::filesystem::path& host_door_program_() {
     static std::filesystem::path program;
@@ -65,14 +55,6 @@ bool remove_empty_directory(const std::filesystem::path& path) {
     return std::filesystem::remove(path, ec) && !ec;
 }
 
-
-[[nodiscard]] std::string get_rundir() {
-        return gRundir;
-    }
-
-void set_rundir(const std::string& dir) {
-        gRundir = dir;
-    }
 
 [[nodiscard]] std::string get_system_language() {
         // Read the environment, NOT `std::locale("")`.

@@ -112,10 +112,6 @@ namespace platform {
     export using platform_impl::create_dir_link;
     export using platform_impl::dir_link_target;
 
-    export [[nodiscard]] std::string get_rundir();
-
-    export void set_rundir(const std::string& dir);
-
     export [[nodiscard]] std::string get_system_language();
 
     export std::pair<int, std::string> run_command_capture(const std::string& cmd);
