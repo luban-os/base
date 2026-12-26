@@ -37,3 +37,23 @@ UTest Xbus__ARouterWithoutADescriptorLeftRests{"Xbus.ARouterWithoutADescriptorLe
     std::error_code ec;
     fs::remove_all(root, ec);
 }};
+
+// A router that stands still lets so many wait and no more: whoever comes after them is told so, and does not wait with them.
+UTest Xbus__ARouterThatStandsStillHoldsNobody{"Xbus.ARouterThatStandsStillHoldsNobody", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-LISTEN"}, [] {
+    const auto root = fs::temp_directory_path() / std::format("xbus-still-{:x}", std::random_device{}());
+    fs::create_directories(root);
+    const luban::xbus::Address at{"local", (root / "bus").string()};
+    luban::xbus::Router router({.root = "host/test", .listen = {at}});
+    expect(fatal(static_cast<bool>(router.listen())));    // and is never run
+    std::vector<std::unique_ptr<luban::xbus::RawConnection>> wait;
+    auto began = std::chrono::steady_clock::now();
+    for (;; began = std::chrono::steady_clock::now()) {
+        auto one = luban::xbus::RawConnection::connect(at);
+        if (!one) break;
+        wait.push_back(std::move(*one));
+        expect(fatal(lt(wait.size(), 5000uz))) << "every one of them is let wait";
+    }
+    expect(lt(std::chrono::steady_clock::now() - began, 10s));
+    std::error_code ec;
+    fs::remove_all(root, ec);
+}};
