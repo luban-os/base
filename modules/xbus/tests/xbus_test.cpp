@@ -217,6 +217,55 @@ UTest Xbus__ANodeFindsItsRouterAgainAndSaysEverythingAgain{"Xbus.ANodeFindsItsRo
     expect(eq(welcomes.load(), 2)) << "a node is told of each router that answers it";
 }};
 
+// A router may see the end of a node's connection after the node's next one: what was offered over the first is not lost.
+UTest Xbus__WhatIsTakenIsOfferedUntilItIsFree{"Xbus.WhatIsTakenIsOfferedUntilItIsFree", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-taken"};
+    const luban::xbus::Address at{"local", (home.root / "router.sock").string()};
+    const auto offers = [](luban::xbus::RawConnection& c, std::string_view path) {
+        const auto frame = [](openbus::Kind kind, const openbus::Fields& fields) {
+            return openbus::encode({.kind = static_cast<std::uint8_t>(kind), .codec = static_cast<std::uint16_t>(openbus::Codec::fields), .payload = fields.encode()});
+        };
+        return c.send(frame(openbus::Kind::hello, {{"node", "one"}, {"name", "one"}}) + frame(openbus::Kind::offer, {{"path", std::string(path)}, {"kind", "service"}}));
+    };
+    {
+        // The end of the first and all of the second are read in one round.
+        luban::xbus::Router router({.root = "host/test", .listen = {at}, .log = {}});
+        expect(fatal(static_cast<bool>(router.listen())));
+        const auto rounds = [&] { for (int k = 0; k < 20; ++k) router.run_once(5); };
+        auto first = luban::xbus::RawConnection::connect(at);
+        expect(fatal(first && offers(**first, "service/a")));
+        rounds();
+        auto second = luban::xbus::RawConnection::connect(at);
+        expect(fatal(static_cast<bool>(second)));
+        rounds();
+        first->reset();
+        expect(offers(**second, "service/a"));
+        rounds();
+        expect(router.topology_json().contains("host/test/service/a")) << router.topology_json();
+    }
+    Running r(home.root);
+    auto held = luban::xbus::RawConnection::connect(r.at);
+    expect(fatal(held && offers(**held, "service/a")));
+    auto client = node(r.at, "client");
+    const auto answers = [&](std::string_view path) {
+        for (int k = 0; k < 100; ++k, std::this_thread::sleep_for(50ms))
+            if (client->call(std::string(path), {}, 1s)) return true;
+        return false;
+    };
+    // Offered before the router is there: the router is told of it when it answers.
+    const luban::xbus::Address later{"local", (home.root / "later.sock").string()};
+    auto server = luban::xbus::Node::connect({.name = "server", .router = later, .connect_wait = 200ms, .patient = true});
+    expect(fatal(static_cast<bool>(server)));
+    const auto yes = [](luban::xbus::Call c) { c.reply("yes"); c.end(); };
+    for (const auto* path : {"service/a", "service/b"}) expect(static_cast<bool>((*server)->offer(path, {}, yes)));
+    expect(fatal(static_cast<bool>(r.router->listen(later, {}))));
+    expect(answers("service/b"));
+    expect(!static_cast<bool>(client->call("service/a", {}, 300ms))) << "it is the other's";
+    held->reset();
+    expect(answers("service/a"));
+}};
+
 // A channel is one connection's: what is answered late is not the answer to another's question.
 UTest Xbus__ACallOfARouterThatIsGoneIsAnsweredToNobody{"Xbus.ACallOfARouterThatIsGoneIsAnsweredToNobody", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
     if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");

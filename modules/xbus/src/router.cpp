@@ -936,7 +936,10 @@ struct Router::Impl {
                     c->conn->push(error_(0, openbus::ErrorCode::too_large, "a frame larger than 1 MiB"));
                     (void)c->conn->flush();
                 }
+                // At once: what it offered may be offered again by whoever is read next.
                 c->gone = true;
+                drop(*c);
+                clients.erase(id);
             }
         }
         // Everything queued this round, written; the gone ones dropped.

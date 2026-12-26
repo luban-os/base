@@ -26,6 +26,9 @@ Frame control_(Kind k, std::uint32_t channel, const Fields& f) {
 
 constexpr std::size_t kPiece = 512u << 10;   // an answer larger than a frame comes as several replies
 constexpr auto kJson = static_cast<std::uint16_t>(openbus::Codec::json);
+constexpr auto kAgain = std::chrono::milliseconds(100);     // a path that is taken: doubling to
+constexpr auto kLongest = std::chrono::milliseconds(2000);
+constexpr std::uint32_t kOffering = 0x40000000u;            // of a channel an offer is made on
 
 CallError error_of_(const Frame& f) {
     const auto fields = Fields::decode(f.payload);
@@ -114,6 +117,12 @@ struct Node::Impl {
     luban::telemetry::Counter& m_stream_bytes = luban::telemetry::metrics().counter("xbus.node.stream_bytes");
     std::map<std::string, Offered> offered;                     // by the path as given
     std::map<std::string, std::string> absolute;                 // given -> absolute (the router's answer)
+    // Offered again to a router that answers again: by the channel, until it says of each. One that is taken is asked for
+    // again after a moment, until it is this node's: it may be a connection of this node's own that the router has not
+    // seen the end of, or a service whose place this node takes.
+    struct Again { std::string path; std::chrono::milliseconds rest { kAgain }; std::chrono::steady_clock::time_point at {}; };
+    std::map<std::uint32_t, Again> restoring;
+    std::vector<Again> refused;
     struct Sub { std::string pattern; MessageHandler handler; };
     std::map<std::uint32_t, Sub> subs;
     // A call this node made: its replies, its end.
@@ -315,15 +324,45 @@ struct Node::Impl {
         answering.clear();
         for (auto& [ch, st] : streams) st->end(why);
         streams.clear();
+        restoring.clear();
+        refused.clear();
         cv.notify_all();
     }
 
     // After a welcome: what this node had, offered and subscribed again.
     void restore() {
-        for (const auto& [path, of] : offered) conn->push(offer_frame(path, of.o, 0));
+        for (const auto& [path, of] : offered) offer_again({.path = path});
         for (const auto& [ch, s] : subs)
             if (ch != 0) conn->push(Frame{.kind = static_cast<std::uint8_t>(Kind::subscribe), .channel = ch,
                              .payload = openbus::address(Fields{{"pattern", s.pattern}}, {})});
+    }
+
+    void offer_again(Again one) {
+        const auto of = offered.find(one.path);
+        if (of == offered.end()) return;             // withdrawn meanwhile
+        const auto ch = channel() | kOffering;
+        conn->push(offer_frame(one.path, of->second.o, ch));
+        restoring.emplace(ch, std::move(one));
+    }
+
+    // The router's answer to one of them.
+    void refuse(std::uint32_t ch, const CallError& e) {
+        auto one = std::move(restoring.extract(ch).mapped());
+        if (one.rest == kAgain)
+            luban::telemetry::log().warn("xbus-refused", {{"node", id}, {"name", o.name}, {"path", one.path}, {"code", openbus::name_of(e.code)}, {"message", e.message}});
+        if (e.code != openbus::ErrorCode::taken) return;
+        one.at = std::chrono::steady_clock::now() + one.rest;
+        one.rest = std::min(one.rest * 2, kLongest);
+        refused.push_back(std::move(one));
+    }
+
+    void offer_refused() {
+        if (refused.empty()) return;
+        const auto now = std::chrono::steady_clock::now();
+        const auto due = std::ranges::stable_partition(refused, [&](const Again& one) { return one.at > now; });
+        std::vector<Again> these(std::make_move_iterator(due.begin()), std::make_move_iterator(due.end()));
+        refused.erase(due.begin(), due.end());
+        for (auto& one : these) offer_again(std::move(one));
     }
 
     Frame offer_frame(const std::string& path, const OfferOptions& oo, std::uint32_t ch) {
@@ -386,7 +425,10 @@ struct Node::Impl {
         }
         case Kind::resolved: {
             std::lock_guard l(m);
-            if (auto it = pending.find(f.channel); it != pending.end()) {
+            if (const auto one = restoring.find(f.channel); one != restoring.end()) {
+                if (const auto fields = Fields::decode(f.payload)) absolute[one->second.path] = fields->value("path");
+                restoring.erase(one);
+            } else if (auto it = pending.find(f.channel); it != pending.end()) {
                 const auto fields = Fields::decode(f.payload);
                 if (fields) {
                     Resolved r{.path = fields->value("path"),
@@ -397,7 +439,7 @@ struct Node::Impl {
                     for (const auto i : fields->all("interface")) r.interfaces.emplace_back(i);
                     it->second->resolved.push_back(std::move(r));
                     // An offer's answer is its one resolved frame.
-                    if (it->second->each == nullptr && it->second->replies.empty() && f.channel & 0x40000000u) finish(f.channel, std::nullopt);
+                    if (it->second->each == nullptr && it->second->replies.empty() && f.channel & kOffering) finish(f.channel, std::nullopt);
                 }
             }
             break;
@@ -419,11 +461,7 @@ struct Node::Impl {
         case Kind::error: {
             std::lock_guard l(m);
             if (pending.contains(f.channel)) finish(f.channel, error_of_(f));
-            else if (f.channel == 0) {
-                // What restore() said again and the router refused (a path taken meanwhile).
-                const auto e = error_of_(f);
-                luban::telemetry::log().warn("xbus-refused", {{"node", id}, {"name", o.name}, {"code", openbus::name_of(e.code)}, {"message", e.message}});
-            }
+            else if (restoring.contains(f.channel)) refuse(f.channel, error_of_(f));
             break;
         }
         case Kind::call: {
@@ -547,7 +585,7 @@ struct Node::Impl {
             }
             if (!h) {
                 std::this_thread::sleep_for(backoff);
-                backoff = std::min(backoff * 2, std::chrono::milliseconds(2000));
+                backoff = std::min(backoff * 2, kLongest);
                 if (open()) backoff = std::chrono::milliseconds(100);
                 continue;
             }
@@ -564,6 +602,7 @@ struct Node::Impl {
             for (auto& i : in) handle(std::move(i));
             {
                 std::lock_guard l(m);
+                if (alive) offer_refused();
                 if (alive && conn->pending() && !(alive = conn->flush())) why = "a write to the router failed";
                 if (!alive) {
                     luban::telemetry::log().warn("xbus-lost", {{"node", id}, {"name", o.name}, {"why", why}});
@@ -659,7 +698,7 @@ std::expected<void, CallError> Node::offer(std::string path, OfferOptions o, Cal
 }
 
 std::expected<void, CallError> Node::offer_(std::string path, OfferOptions o, CallHandler handler, StreamHandler stream, StreamOptions so) {
-    const auto ch = impl_->channel() | 0x40000000u;
+    const auto ch = impl_->channel() | kOffering;
     auto p = std::make_shared<Impl::Pending>();
     {
         std::lock_guard l(impl_->m);

@@ -188,7 +188,7 @@ public:
     std::string router() const;
     bool connected() const;
 
-    // Not connected: kept, and offered when the router answers (a taken path is then only logged).
+    // Not connected: kept, and offered when the router answers; one that is taken then, until it is this node's.
     std::expected<void, CallError> offer(std::string path, OfferOptions o = {}, CallHandler handler = {});
     // A stream endpoint: each opening is handed to `handler` (on the node's thread).
     std::expected<void, CallError> offer_stream(std::string path, OfferOptions o, StreamHandler handler, StreamOptions so = {});
