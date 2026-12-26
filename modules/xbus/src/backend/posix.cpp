@@ -13,6 +13,7 @@ module;
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -117,6 +118,9 @@ std::expected<Handle, std::string> connect(std::string_view scheme, std::string_
     if (!path) return std::unexpected(std::format("this backend has no {}: addresses", scheme));
     Handle h(socket_());
     if (!h.valid()) return std::unexpected(std::format("no socket: {}", std::strerror(errno)));
+    // Where so many wait already that none is let in, as at a router that stands still, a connection waits as long as this.
+    const timeval most {.tv_sec = 2, .tv_usec = 0};
+    ::setsockopt(fd_(h), SOL_SOCKET, SO_SNDTIMEO, &most, sizeof most);
     Address a;
     if (!address_(*path, a) || ::connect(fd_(h), reinterpret_cast<sockaddr*>(&a.addr), a.len) != 0)
         return std::unexpected(std::format("nothing answers at {}", path->string()));
