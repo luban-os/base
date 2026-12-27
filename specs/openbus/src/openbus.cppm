@@ -32,6 +32,13 @@ bool matches(std::string_view pattern, std::string_view path);
 bool meet(std::string_view pattern, std::string_view other);
 std::vector<std::string_view> segments(std::string_view p);
 
+// A tree is offered as `<path>/**`: that path, and nothing where it is none (SPEC.md §5.6).
+std::optional<std::string_view> tree_of(std::string_view offered);
+// What may be offered: a path, or a tree.
+bool valid_offer(std::string_view p);
+// Under which names somebody may answer at a path, the nearest first: its own, and each tree that has it.
+std::vector<std::string> answers_at(std::string_view path);
+
 enum class EndpointKind : std::uint8_t { service, topic, device, stream, region };
 std::string_view name_of(EndpointKind k);
 std::optional<EndpointKind> endpoint_kind(std::string_view s);
@@ -54,7 +61,8 @@ struct Permissions {
     static Permissions under(std::string_view path);   // everything there and beneath it, and nothing else
     std::vector<std::string>&       of(May what);
     const std::vector<std::string>& of(May what) const;
-    bool allows(May what, std::string_view path) const;
+    bool allows(May what, std::string_view path) const;    // of a tree that is offered: all of it
+    bool names_any(std::string_view offered) const;           // whether something of it may be used in some way
     bool operator==(const Permissions&) const = default;
 };
 

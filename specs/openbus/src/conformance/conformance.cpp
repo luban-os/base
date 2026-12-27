@@ -138,6 +138,33 @@ Report check(const Connect& connect) {
         expect(false, "a second call reaches the callee");
     }
 
+    // §5.6: a tree answers for all that is beneath it, and what is offered nearer for itself.
+    b.send(control(Kind::offer, 11, Fields{{"path", "service/conf/tree/**"}, {"kind", "service"}}));
+    expect(static_cast<bool>(b.wait([](const Frame& f) { return f.channel == 11 && f.is(Kind::resolved); })), "a tree is offered as a path is");
+    b.send(control(Kind::offer, 12, Fields{{"path", "service/conf/tree/near"}, {"kind", "service"}}));
+    (void)b.on(12);
+    a.send(control(Kind::offer, 13, Fields{{"path", "service/conf/tree/mine"}, {"kind", "service"}}));
+    const auto in_it = a.on(13);
+    expect(in_it && in_it->is(Kind::error) && Fields::decode(in_it->payload)->value("code") == "taken", "what is in a tree is its node's alone");
+    const auto found_at = [&](std::uint32_t channel, std::string_view pattern) {
+        a.send(control(Kind::resolve, channel, Fields{{"pattern", std::string(pattern)}}));
+        std::vector<std::string> paths;
+        while (auto f = a.on(channel)) {
+            if (f->is(Kind::reply_end)) break;
+            if (f->is(Kind::resolved)) paths.push_back(Fields::decode(f->payload)->value("path"));
+        }
+        return paths;
+    };
+    expect(found_at(14, "service/conf/tree/any/where") == std::vector{root + "/service/conf/tree/**"}, "a path in a tree is resolved to the tree");
+    expect(found_at(15, "service/conf/tree/near") == std::vector{root + "/service/conf/tree/near"}, "and one that is offered itself to itself");
+    a.send(addressed_(Kind::call, 16, Fields{{"path", "service/conf/tree/any/where"}}, "in it"));
+    if (const auto call = b.kind(Kind::call); expect(call.has_value(), "a call into a tree reaches its node")) {
+        const auto env = envelope_of(*call);
+        expect(env && env->value("path") == root + "/service/conf/tree/any/where", "which is told the path that was called");
+        b.send(Frame{.kind = static_cast<std::uint8_t>(Kind::reply_end), .channel = call->channel});
+        (void)a.on(16);
+    }
+
     // §3: publish/subscribe with a pattern; a retained topic.
     b.send(control(Kind::offer, 10, Fields{{"path", "topic/conf/news"}, {"kind", "topic"}, {"retained", "1"}}));
     (void)b.on(10);

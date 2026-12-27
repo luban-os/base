@@ -193,6 +193,29 @@ UTest Xbus__NodesOfferCallSubscribeAndPublish{"Xbus.NodesOfferCallSubscribeAndPu
     expect(eq(after.error().code, openbus::ErrorCode::not_found));
 }};
 
+// One that answers for a thousand names offers one.
+UTest Xbus__ATreeIsOfferedOnce{"Xbus.ATreeIsOfferedOnce", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-tree"};
+    Running    r(home.root);
+    auto       offers = node(r.at, "offers"), asks = node(r.at, "asks");
+    const auto until = [](const auto& so) {
+        for (int i = 0; i < 500 && !so(); ++i) std::this_thread::sleep_for(10ms);
+        return so();
+    };
+    const auto echo = [](std::string_view as) { return [as](luban::xbus::Call c) { c.reply(std::format("{} {}", as, c.path().substr(c.path().rfind('/') + 1))), c.end(); }; };
+    expect(offers->offer("run/5/outside/**", {}, echo("tree")).has_value() && offers->offer("run/5/outside/near", {}, echo("near")).has_value());
+    const auto says = [&](std::string path) { return asks->call(std::move(path), "", 5s).transform([](const auto& all) { return all.front(); }).value_or("nothing"); };
+    expect(eq(says("run/5/outside/start"), "tree start") && eq(says("run/5/outside/near"), "near near") && eq(says("run/5/other"), "nothing") && eq(says("run/6/outside/start"), "nothing"));
+    expect(!asks->offer("run/5/outside/start", {}, echo("another")).has_value()) << "what is in a tree is its node's alone";
+    const auto found = asks->resolve("run/*/**");
+    expect(found && eq(found->size(), 2u));
+    offers->withdraw("run/5/outside/near");
+    expect(until([&] { return says("run/5/outside/near") == "tree near"; }));
+    offers->withdraw("run/5/outside/**");
+    expect(until([&] { return says("run/5/outside/start") == "nothing"; }) && asks->offer("run/5/outside/start", {}, echo("another")).has_value());
+}};
+
 UTest Xbus__ANodeFindsItsRouterAgainAndSaysEverythingAgain{"Xbus.ANodeFindsItsRouterAgainAndSaysEverythingAgain", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
     if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
     const Home home{"xbus-reconnect"};

@@ -73,6 +73,20 @@ bool valid_pattern(std::string_view p) {
            && std::ranges::all_of(s, [](std::string_view x) { return x == "*" || x == "**" || valid_segment(x); });
 }
 
+std::optional<std::string_view> tree_of(std::string_view offered) {
+    return offered.size() > 3 && offered.ends_with("/**") ? std::optional{offered.substr(0, offered.size() - 3)} : std::nullopt;
+}
+bool valid_offer(std::string_view p) { return p.size() <= kMaxPath && valid_path(tree_of(p).value_or(p)); }
+std::vector<std::string> answers_at(std::string_view path) {
+    std::vector<std::string> out {std::string{path}};
+    for (auto rest = path;;) {
+        out.push_back(std::string{rest} + "/**");
+        const auto cut = rest.rfind('/');
+        if (cut == rest.npos) return out;
+        rest = rest.substr(0, cut);
+    }
+}
+
 bool matches(std::string_view pattern, std::string_view path) {
     const auto pat = segments(pattern), got = segments(path);
     // Segment by segment. `**` takes nothing at first, and one segment more each time what follows it does not fit: of
@@ -137,7 +151,14 @@ std::vector<std::string>& Permissions::of(May what) {
 }
 const std::vector<std::string>& Permissions::of(May what) const { return const_cast<Permissions*>(this)->of(what); }
 bool Permissions::allows(May what, std::string_view path) const {
-    return std::ranges::any_of(of(what), [&](const std::string& pattern) { return matches(pattern, path); });
+    const auto tree = what == May::offer ? tree_of(path) : std::nullopt;
+    return std::ranges::any_of(of(what), [&](const std::string& pattern) { return tree ? pattern.ends_with("**") && matches(pattern, *tree) : matches(pattern, path); });
+}
+bool Permissions::names_any(std::string_view offered) const {
+    const bool tree = tree_of(offered).has_value();
+    return std::ranges::any_of(std::array{May::call, May::open, May::subscribe, May::publish, May::offer}, [&](May what) {
+        return std::ranges::any_of(of(what), [&](const std::string& pattern) { return tree ? meet(pattern, offered) : matches(pattern, offered); });
+    });
 }
 
 // ── frames ──────────────────────────────────────────────────────────

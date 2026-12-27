@@ -122,8 +122,9 @@ struct Source {
     int outstanding { 0 };                   // operations not handed back
     bool released { false }, failed { false }, ended { false };
     bool receiving { false }, sending { false };
-    // What came and was not read yet; the connections not taken yet.
-    std::vector<char> in;
+    // What came and was not read yet; the connections not taken yet. Of its room nothing is written that did not come: a
+    // connection that says little costs a page, and there may be thousands.
+    std::unique_ptr<char[]> in;
     std::size_t in_size { 0 }, in_at { 0 };
     kal_message room {};
     std::array<kal_handle, kBrought> brought {};
@@ -168,8 +169,8 @@ struct Loop::State {
             submit(s, kal_event_accept(queue, kal_listener{s.word}, tag(s, false)), s.receiving);
             return;
         }
-        s.in.resize(kPiece);
-        s.room = {sizeof(kal_message), s.in.data(), s.in.size(), s.brought.data(), s.messages || passes_memory() ? s.brought.size() : 0};
+        if (!s.in) s.in = std::make_unique_for_overwrite<char[]>(kPiece);
+        s.room = {sizeof(kal_message), s.in.get(), kPiece, s.brought.data(), s.messages || passes_memory() ? s.brought.size() : 0};
         submit(s, kal_event_recv(queue, kal_conn{s.word}, &s.room, tag(s, false)), s.receiving);
     }
 
@@ -404,7 +405,7 @@ std::optional<Received> read(const Handle& h, std::span<char> buf) {
     if (!s) return std::nullopt;
     if (s->in_at < s->in_size) {
         Received r{.bytes = std::min(buf.size(), s->in_size - s->in_at), .handles = std::exchange(s->handles, {})};
-        std::memcpy(buf.data(), s->in.data() + s->in_at, r.bytes);
+        std::memcpy(buf.data(), s->in.get() + s->in_at, r.bytes);
         s->in_at += r.bytes;
         return r;
     }

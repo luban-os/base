@@ -35,7 +35,7 @@ characters.
 
 2.5 A **pattern** is a path whose segments may be `*` (exactly one segment) or
 `**` (any number of segments, zero included). Patterns are used to subscribe
-and to discover, never to offer.
+and to discover; of them a tree alone is offered (§5.6).
 
 2.6 **One way in.** There are no clients and servers on the bus, no upper or
 lower side: every node exposes objects (offers endpoints), discovers objects
@@ -165,6 +165,18 @@ link ends, every endpoint learnt through it is withdrawn.
 5.5 Devices are discovered by their hardware layer (openhal) and offered by the
 node that owns them, at `device/<class>/<n>`, with fields describing the
 resource: `capacity`, `free`, `bandwidth`, `latency` (§7.3).
+
+5.6 **A tree.** A node that answers for whatever is beneath a path offers all of
+it at once, as `<path>/**`, of kind `service`, `device` or `stream`: the names in
+it are its own to know, and cost the router nothing. A call or a stream goes to
+the endpoint offered at its path; where there is none, to the nearest tree above
+it (`a/b/**` has `a/b` and all beneath). What is in a tree is its node's alone:
+an offer of another's there is `error(taken)`; one that was there before the tree
+stays. `resolve` answers a tree at the path it
+was offered at: for a pattern that names that path, and for a path that has no
+endpoint of its own and is in it. Offering one takes permission for all of it: a
+pattern of `offer` that ends in `**` and names its path. A connection is told of
+a tree where it may use something in it.
 
 ## 6. Regions
 

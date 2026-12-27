@@ -116,7 +116,7 @@ std::unique_ptr<Channel> pipe_channel(Pipe p, std::function<void()> wake, std::s
 }
 
 bool Conn::read(std::vector<Incoming>& out, std::string* error) {
-    std::array<char, 65536> buf{};
+    std::array<char, 65536> buf;    // nothing of it is read that was not written
     for (int round = 0; round < 16; ++round) {
         auto got = channel_->read(buf);
         if (!got) return false;

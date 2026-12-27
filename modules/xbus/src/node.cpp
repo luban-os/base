@@ -116,7 +116,7 @@ struct Node::Impl {
     luban::telemetry::Counter& m_region_fallbacks = luban::telemetry::metrics().counter("xbus.node.region_fallbacks");
     luban::telemetry::Counter& m_stream_bytes = luban::telemetry::metrics().counter("xbus.node.stream_bytes");
     std::map<std::string, Offered> offered;                     // by the path as given
-    std::map<std::string, std::string> absolute;                 // given -> absolute (the router's answer)
+    std::map<std::string, std::string> places;                   // the same by the path as the router has it
     // Offered again to a router that answers again: by the channel, until it says of each. One that is taken is asked for
     // again after a moment, until it is this node's: it may be a connection of this node's own that the router has not
     // seen the end of, or a service whose place this node takes.
@@ -329,8 +329,21 @@ struct Node::Impl {
         cv.notify_all();
     }
 
+    std::string place_of(const std::string& given) const { return given.starts_with("host/") ? given : root + "/" + given; }
+    // Who answers at a path: what is offered there, or the nearest tree that has it.
+    const Offered* answering_at(const std::string& path) const {
+        for (const auto& name : openbus::answers_at(path)) {
+            const auto it = places.find(name);
+            const auto of = offered.find(it == places.end() ? name : it->second);
+            if (of != offered.end()) return &of->second;
+        }
+        return nullptr;
+    }
+
     // After a welcome: what this node had, offered and subscribed again.
     void restore() {
+        places.clear();    // the root may be another
+        for (const auto& given : offered | std::views::keys) places[place_of(given)] = given;
         for (const auto& [path, of] : offered) offer_again({.path = path});
         for (const auto& [ch, s] : subs)
             if (ch != 0) conn->push(Frame{.kind = static_cast<std::uint8_t>(Kind::subscribe), .channel = ch,
@@ -426,7 +439,6 @@ struct Node::Impl {
         case Kind::resolved: {
             std::lock_guard l(m);
             if (const auto one = restoring.find(f.channel); one != restoring.end()) {
-                if (const auto fields = Fields::decode(f.payload)) absolute[one->second.path] = fields->value("path");
                 restoring.erase(one);
             } else if (auto it = pending.find(f.channel); it != pending.end()) {
                 const auto fields = Fields::decode(f.payload);
@@ -473,11 +485,7 @@ struct Node::Impl {
             std::uint64_t of_era = 0;
             {
                 std::lock_guard l(m);
-                for (const auto& [given, of] : offered) {
-                    const auto a = absolute.find(given);
-                    const auto placed = a != absolute.end() ? a->second : given.starts_with("host/") ? given : root + "/" + given;
-                    if (placed == path || given == path) { handler = of.handler; break; }
-                }
+                if (const auto* of = answering_at(path)) handler = of->handler;
                 answering[f.channel] = cancelled;
                 of_era = era;
             }
@@ -513,11 +521,7 @@ struct Node::Impl {
             StreamOptions so;
             {
                 std::lock_guard l(m);
-                for (const auto& [given, of] : offered) {
-                    const auto a = absolute.find(given);
-                    const auto placed = a != absolute.end() ? a->second : given.starts_with("host/") ? given : root + "/" + given;
-                    if (placed == path || given == path) { handler = of.stream; so = of.so; break; }
-                }
+                if (const auto* of = answering_at(path)) handler = of->stream, so = of->so;
             }
             if (!handler) {
                 (void)send_with(control_(Kind::error, f.channel, Fields{{"code", std::string(openbus::name_of(openbus::ErrorCode::not_found))},
@@ -705,6 +709,7 @@ std::expected<void, CallError> Node::offer_(std::string path, OfferOptions o, Ca
         impl_->offered[path] = {o, std::move(handler), std::move(stream), so};
         // Said when the router answers (restore()).
         if (!impl_->welcomed) return {};
+        impl_->places[impl_->place_of(path)] = path;
     }
     auto answer = impl_->ask(impl_->offer_frame(path, o, ch), p, std::chrono::seconds(5));
     if (!answer) {
@@ -712,10 +717,9 @@ std::expected<void, CallError> Node::offer_(std::string path, OfferOptions o, Ca
         if (answer.error().code == openbus::ErrorCode::gone) return {};
         std::lock_guard l(impl_->m);
         impl_->offered.erase(path);
+        impl_->places.erase(impl_->place_of(path));
         return std::unexpected(answer.error());
     }
-    std::lock_guard l(impl_->m);
-    if (!(*answer)->resolved.empty()) impl_->absolute[path] = (*answer)->resolved.front().path;
     return {};
 }
 
@@ -723,6 +727,7 @@ void Node::withdraw(const std::string& path) {
     {
         std::lock_guard l(impl_->m);
         impl_->offered.erase(path);
+        impl_->places.erase(impl_->place_of(path));
     }
     impl_->send(control_(Kind::withdraw, 0, Fields{{"path", path}}));
 }

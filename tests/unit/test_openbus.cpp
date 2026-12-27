@@ -78,6 +78,22 @@ UTest Openbus__PathsAndPatterns{"Openbus.PathsAndPatterns", tag{"luban"}, tag{"a
     expect(eq(ob::endpoint_kind("device"), ob::EndpointKind::device));
 }};
 
+UTest Openbus__ATreeIsAllBeneathAPath{"Openbus.ATreeIsAllBeneathAPath", tag{"luban"}, tag{"area:luban"}, clause{"OPENBUS-MODEL"}, [] {
+    expect(eq(openbus::tree_of("a/b/**").value_or(""), std::string_view{"a/b"}) && !openbus::tree_of("a/b") && !openbus::tree_of("**") && !openbus::tree_of("/**"));
+    for (const auto* good : {"a", "a/b/**", "a/**"}) expect(openbus::valid_offer(good)) << good;
+    for (const auto* bad : {"", "**", "a/*", "a/**/b", "a/*/**", "A/**", "a//**"}) expect(!openbus::valid_offer(bad)) << bad;
+    expect(openbus::answers_at("a/b/c") == std::vector<std::string>{"a/b/c", "a/b/c/**", "a/b/**", "a/**"});
+    // Offering one takes all of it; whoever may use anything in it knows of it.
+    openbus::Permissions may;
+    may.offer = {"a/*", "b/**", "c/**/d", "e/f"};
+    for (const auto* yes : {"b/**", "b/x/**", "a/x", "e/f"}) expect(may.allows(openbus::May::offer, yes)) << yes;
+    for (const auto* no : {"a/**", "a/x/**", "c/**", "c/x/d/**", "e/**", "e/f/**"}) expect(!may.allows(openbus::May::offer, no)) << no;
+    openbus::Permissions calls;
+    calls.call = {"run/5/outside/start", "x/*/y"};
+    expect(calls.names_any("run/5/outside/**") && calls.names_any("x/**") && calls.names_any("run/**") && !calls.names_any("run/6/**") && !calls.names_any("run/5/outside/stop"));
+    expect(!calls.allows(openbus::May::call, "run/5/outside/**"));
+}};
+
 UTest Openbus__FramesRoundTripAndAStreamIsCutAnywhere{"Openbus.FramesRoundTripAndAStreamIsCutAnywhere", tag{"luban"}, tag{"area:luban"}, clause{"OPENBUS-MODEL"}, [] {
     ob::Frame f{.kind = static_cast<std::uint8_t>(ob::Kind::reply), .flags = ob::with_priority(0, ob::Priority::bulk),
                 .codec = 1, .channel = 77, .seq = 5, .trace = 0xdeadbeef, .payload = "{\"ok\":true}"};

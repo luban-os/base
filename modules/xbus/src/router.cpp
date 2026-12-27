@@ -94,7 +94,7 @@ struct Route {
     int other { 0 };
     std::uint32_t other_channel { 0 };
     Kind kind { Kind::call };
-    std::string path;
+    std::string path, at;            // that was called, and the endpoint that answers there
     std::uint64_t started { 0 };
     bool caller { false };           // this side opened it
 };
@@ -113,7 +113,7 @@ struct Router::Impl {
     native::Loop loop;                       // before what it waits for
     std::map<int, Client> clients;
     int next_client { 1 };
-    std::map<std::string, Endpoint> endpoints;
+    std::map<std::string, Endpoint, std::less<>> endpoints;
     std::map<std::pair<int, std::uint32_t>, Route> routes;
     std::vector<Subscription> subscriptions;
     // A subscription forwarded over a link: (link, its channel there) -> (subscriber, its channel).
@@ -159,9 +159,7 @@ struct Router::Impl {
     }
     bool allowed(const Client& c, May what, std::string_view path) { return c.permissions.allows(what, path) || noted_as_denied(c, what, path); }
     // What one may do nothing with it is not told of.
-    static bool is_told(const Client& c, std::string_view path) {
-        return std::ranges::any_of(std::array{May::call, May::open, May::subscribe, May::publish, May::offer}, [&](May what) { return c.permissions.allows(what, path); });
-    }
+    static bool is_told(const Client& c, std::string_view offered) { return c.permissions.names_any(offered); }
     // A broadcast has no path: it is as a publication there, by whoever sends it and for whoever hears it (SPEC.md §7.6).
     std::string broadcasts(const Client& c) const { return abs(c, "bus/broadcast"); }
 
@@ -212,6 +210,23 @@ struct Router::Impl {
     }
 
     // ── endpoints ────────────────────────────────────────────────────
+
+    // Those a pattern may name: all that begin as it does before its first wildcard. Whoever asks for one of thousands is not
+    // told slower than by a router that has few.
+    auto near(std::string_view pattern) {
+        auto begins = std::string(pattern.substr(0, pattern.find('*')));
+        if (begins.ends_with('/')) begins.pop_back();    // `a/**` names `a` as well
+        const auto first = endpoints.lower_bound(begins);
+        if (begins.empty()) return std::ranges::subrange(first, endpoints.end());
+        ++begins.back();
+        return std::ranges::subrange(first, endpoints.lower_bound(begins));
+    }
+    // Who answers at a path: what is offered there, or the nearest tree that has it (SPEC.md §5.6).
+    auto answering(std::string_view path) {
+        for (const auto& name : openbus::answers_at(path))
+            if (const auto it = endpoints.find(name); it != endpoints.end()) return it;
+        return endpoints.end();
+    }
 
     // Who offers it: its node, also when it was learnt over a link (the
     // offer carries the node and name it came from).
@@ -276,7 +291,8 @@ struct Router::Impl {
         auto fields = Fields::decode(f.payload);
         const auto path = fields ? abs(c, fields->value("path")) : std::string{};
         const auto kind = fields ? openbus::endpoint_kind(fields->value("kind", "service")) : std::nullopt;
-        if (!fields || !openbus::valid_path(path) || !kind) {
+        const bool answers = kind && (kind == openbus::EndpointKind::service || kind == openbus::EndpointKind::device || kind == openbus::EndpointKind::stream);
+        if (!fields || !openbus::valid_offer(path) || !kind || (openbus::tree_of(path) && !answers)) {
             if (!c.peer.link) send(c, error_(f.channel, openbus::ErrorCode::malformed, "an offer names a path and a kind"));
             return;
         }
@@ -289,10 +305,12 @@ struct Router::Impl {
             if (!c.peer.link) send(c, error_(f.channel, openbus::ErrorCode::denied, "not this node's to offer"));
             return;
         }
-        if (const auto it = endpoints.find(path); it != endpoints.end() && it->second.owner != c.id) {
-            if (!c.peer.link) send(c, error_(f.channel, openbus::ErrorCode::taken, path + " is offered by another node"));
-            return;
-        }
+        // What is offered already, and what is in another's tree, is another's.
+        for (const auto& name : openbus::answers_at(openbus::tree_of(path).value_or(path)))
+            if (const auto it = endpoints.find(name); it != endpoints.end() && it->second.owner != c.id && (name == path || openbus::tree_of(name))) {
+                if (!c.peer.link) send(c, error_(f.channel, openbus::ErrorCode::taken, name + " is offered by another node"));
+                return;
+            }
         if (!endpoints.contains(path) && holds_enough(c, [&] { return std::ranges::count_if(endpoints, [&](const auto& e) { return e.second.owner == c.id; }); })) {
             send(c, error_(f.channel, openbus::ErrorCode::queue_full, std::format("one node offers {} endpoints at most", o.held_limit)));
             return;
@@ -309,21 +327,28 @@ struct Router::Impl {
         publish_topology();
     }
 
+    // An answer to `resolve`, where whoever asks may know of it and it does what is asked for (SPEC.md §2.7).
+    bool tell(Client& c, std::uint32_t channel, const std::string& path, const Endpoint& e, std::string_view interface) {
+        if (!is_told(c, path) || (!interface.empty() && !std::ranges::contains(e.meta.all("interface"), interface))) return false;
+        const auto [node, name] = origin(e);
+        Fields r{{"path", path}, {"kind", std::string(openbus::name_of(e.kind))}, {"node", node}, {"name", name}};
+        std::string via;
+        for (const auto& v : e.via) via += (via.empty() ? "" : ",") + v;
+        if (!via.empty()) r.add("via", via);
+        for (const auto i : e.meta.all("interface")) r.add("interface", std::string(i));
+        send(c, control_(Kind::resolved, channel, r));
+        return true;
+    }
+
     void resolve(Client& c, const Frame& f) {
         const auto fields = Fields::decode(f.payload);
         const auto pattern = abs_pattern(c, fields ? fields->value("pattern", "**") : std::string("**"));
         const auto wanted = fields ? fields->value("interface") : std::string{};
-        for (const auto& [path, e] : endpoints) {
-            if (!openbus::matches(pattern, path) || !is_told(c, path)) continue;
-            // By what it does (SPEC.md §2.7): an interface it names.
-            if (!wanted.empty() && !std::ranges::contains(e.meta.all("interface"), std::string_view(wanted))) continue;
-            const auto [node, name] = origin(e);
-            Fields r{{"path", path}, {"kind", std::string(openbus::name_of(e.kind))}, {"node", node}, {"name", name}};
-            std::string via;
-            for (const auto& v : e.via) via += (via.empty() ? "" : ",") + v;
-            if (!via.empty()) r.add("via", via);
-            for (const auto i : e.meta.all("interface")) r.add("interface", std::string(i));
-            send(c, control_(Kind::resolved, f.channel, r));
+        if (pattern.contains('*')) {
+            for (const auto& [path, e] : near(pattern))
+                if (openbus::matches(pattern, path)) tell(c, f.channel, path, e, wanted);
+        } else if (const auto it = answering(pattern); it != endpoints.end()) {
+            tell(c, f.channel, it->first, it->second, wanted);
         }
         send(c, Frame{.kind = static_cast<std::uint8_t>(Kind::reply_end), .channel = f.channel});
     }
@@ -360,7 +385,7 @@ struct Router::Impl {
             else send(c, error_(f.channel, openbus::ErrorCode::denied, "not allowed to call " + path));
             return;
         }
-        const auto it = endpoints.find(path);
+        const auto it = answering(path);
         Client* owner = it == endpoints.end() ? nullptr : client(it->second.owner);
         if (!owner) {
             send(c, error_(f.channel, openbus::ErrorCode::not_found, "nothing is offered at " + path));
@@ -377,8 +402,8 @@ struct Router::Impl {
         }
         const auto ch = owner->channel();
         const auto now = native::now_ns();
-        routes[{c.id, f.channel}] = Route{owner->id, ch, stream ? Kind::stream_open : Kind::call, path, now, true};
-        routes[{owner->id, ch}] = Route{c.id, f.channel, stream ? Kind::stream_open : Kind::call, path, now, false};
+        routes[{c.id, f.channel}] = Route{owner->id, ch, stream ? Kind::stream_open : Kind::call, path, it->first, now, true};
+        routes[{owner->id, ch}] = Route{c.id, f.channel, stream ? Kind::stream_open : Kind::call, path, it->first, now, false};
         ++it->second.stats.calls;
         it->second.stats.bytes += f.payload.size();
         f.payload = rewrite(c, *env, path);
@@ -393,7 +418,7 @@ struct Router::Impl {
         if (it == routes.end()) return false;
         const auto r = it->second;
         Client* other = client(r.other);
-        const auto ep = endpoints.find(r.path);
+        const auto ep = endpoints.find(r.at);
         if (ep != endpoints.end()) {
             ep->second.stats.bytes += f.payload.size();
             if (f.is(Kind::reply)) ++ep->second.stats.replies;
@@ -493,7 +518,7 @@ struct Router::Impl {
         }
         subscriptions.push_back({c.id, f.channel, pattern});
         // The retained topics' last word, at once.
-        for (const auto& [path, e] : endpoints)
+        for (const auto& [path, e] : near(pattern))
             if (e.last && openbus::matches(pattern, path) && c.permissions.allows(May::subscribe, path))
                 send(c, Frame{.kind = static_cast<std::uint8_t>(Kind::publish), .channel = f.channel, .payload = *e.last});
         // Over every other link, for what is published beyond it.
