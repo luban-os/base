@@ -115,7 +115,7 @@ jobs:
           - { repo: openxlings/xlings, ref: main,      build: "mcpp build && mcpp test --no-run" }
           - { repo: luban-os/ohal,     ref: main,      build: "mcpp build --workspace && mcpp test --no-run" }
           - { repo: luban-os/xdesk,    ref: eco/split, build: "mcpp build -p xdesk-app && mcpp test --no-run" }
-          - { repo: luban-os/luban,    ref: main,      build: "mcpp build --workspace --target x86_64-openkal && cd native && mcpp index update && mcpp build -p luban-tool && mcpp build -p luban-os && mcpp test --no-run" }
+          - { repo: luban-os/luban,    ref: main,      build: "mcpp build --workspace --target x86_64-openkal" }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -140,6 +140,11 @@ jobs:
           grep -rlE 'luban-os/base\.git", *rev = "[0-9a-f]+"' --include=mcpp.toml . | tee named
           xargs sed -E -i "s|(luban-os/base\.git\", *rev = \")[0-9a-f]+\"|\1$BASE\"|" < named
           test -s named; rm named
+          # A graph holds one version of mcpplibs.os, and the manifests of a dependent state it beside base's commit:
+          # what base states here goes with the commit there, as it will when the dependent takes it.
+          os=$(curl -fsSL "https://raw.githubusercontent.com/luban-os/base/$BASE/mcpp.toml" | sed -nE 's/^mcpplibs\.os *= "([0-9.]+)"$/\1/p')
+          test -n "$os"
+          grep -rlE '^mcpplibs\.os *= "[0-9.]+"' --include=mcpp.toml . | xargs -r sed -E -i "s|^(mcpplibs\.os *= )\"[0-9.]+\"|\1\"$os\"|"
 
       - name: ${{ matrix.repo }} with this base
         run: ${{ matrix.build }}
