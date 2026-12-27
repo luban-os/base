@@ -65,9 +65,7 @@ struct DownloadOptions {
     int connectTimeoutSec { 30 };
     int maxTimeSec        { 600 };
     int totalTimeoutSec   { 0 }; // zero keeps the historical no-total-bound policy
-    // Stall watchdog (0.4.49; see
-    // .agents/docs/2026-06-04-github-asset-adaptive-mirror.md):
-    // abort an attempt whose windowed average speed stays below
+    // Stall watchdog: abort an attempt whose windowed average speed stays below
     // lowSpeedLimitBytes for lowSpeedTimeSec, and move to the next
     // candidate URL. 0 in either field disables.
     int lowSpeedLimitBytes { 10 * 1024 };
