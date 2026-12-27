@@ -37,7 +37,7 @@ luban.subos = { git = "https://github.com/luban-os/base.git", rev = "<commit>" }
 ## Build and test
 
 ```bash
-xlings install              # mcpp and mtest, as .xlings.json pins them
+xlings install              # mcpp and mtest, as xlings.toml pins them
 mcpp build --workspace
 mtest run --set full        # `mcpp test --workspace` runs the same programs
 ```

@@ -122,14 +122,14 @@ jobs:
           repository: ${{ matrix.repo }}
           ref: ${{ matrix.ref }}
 
-      - name: Install xlings and the build tools (.xlings.json)
+      - name: Install xlings and the build tools (xlings.toml)
         run: |
           curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
           echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.xlings/subos/current/bin:$PATH"
           for attempt in 1 2 3 4 5; do
             if xlings install -y; then break; fi
-            [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
+            [ "$attempt" = 5 ] && { echo "::error::the tools of xlings.toml could not be installed"; exit 1; }
             sleep 60
           done
 
