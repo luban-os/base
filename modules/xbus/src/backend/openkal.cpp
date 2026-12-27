@@ -50,6 +50,7 @@ constexpr std::uintptr_t kMessages = m::KAL_CONN_MESSAGE_M | m::KAL_CONN_HANDLES
 constexpr std::size_t kPiece = 65536;                    // what is received, and sent, at a time
 constexpr std::size_t kBrought = 64;                     // the most handles one of openkal's messages brings
 constexpr auto kLinger = std::chrono::milliseconds(200);
+constexpr int kGone = 128;                               // so many that came and went, one after the other, before the listener rests
 constexpr auto kTaken = std::chrono::seconds(2);         // how long a connection waits where so many wait already that none is let in
 
 bool passes_memory() { return kal::conn::has(kal::conn::stream_handles); }
@@ -128,6 +129,7 @@ struct Source {
     std::array<kal_handle, kBrought> brought {};
     std::vector<Handle> handles;
     std::deque<std::uintptr_t> accepted;
+    int gone { 0 };                          // the last ones to come were gone before they were taken
     // What was written and has not left; what is leaving.
     std::string out, leaving;
     std::vector<Handle> out_handles, leaving_handles;
@@ -200,8 +202,9 @@ struct Loop::State {
         } else {
             s.receiving = false;
             if (s.what == Source::What::listener) {
-                if (c.result == 0 && c.word) s.accepted.push_back(c.word);
-                else if (c.result != -kal_err_closed) s.failed = s.ended = true;
+                // Only a want of room is the listener's own, and lasts. Anything else was one connection's, and it has gone.
+                if (c.result == 0 && c.word) { s.accepted.push_back(c.word); s.gone = 0; }
+                else if (c.result == -kal_err_no_memory || (c.result != -kal_err_closed && ++s.gone >= kGone)) { s.failed = s.ended = true; s.gone = 0; }
             } else if (c.result <= 0) {
                 s.ended = true;
                 s.failed = s.failed || (c.result < 0 && c.result != -kal_err_closed);

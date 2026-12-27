@@ -217,6 +217,25 @@ UTest Xbus__ANodeFindsItsRouterAgainAndSaysEverythingAgain{"Xbus.ANodeFindsItsRo
     expect(eq(welcomes.load(), 2)) << "a node is told of each router that answers it";
 }};
 
+// Whoever only looks whether a router is there connects and leaves. Many at once keep nobody waiting.
+UTest Xbus__WhoComesAndGoesHoldsUpNobody{"Xbus.WhoComesAndGoesHoldsUpNobody", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
+    if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
+    const Home home{"xbus-gone"};
+    const luban::xbus::Address at{"local", (home.root / "router.sock").string()};
+    luban::xbus::Router router({.root = "host/test", .listen = {at}, .log = {}});
+    expect(fatal(static_cast<bool>(router.listen())));
+    int came = 0;
+    for (int k = 0; k < 60; ++k) came += luban::xbus::RawConnection::connect(at) ? 1 : 0;
+    expect(ge(came, 30));    // as many as the listener lets wait
+    std::atomic<bool> stop { false };
+    const std::jthread runs{[&] { router.run(stop); }};
+    const auto from = std::chrono::steady_clock::now();
+    const auto met = luban::xbus::Node::connect({.name = "client", .router = at, .telemetry = false});
+    const auto took = std::chrono::steady_clock::now() - from;
+    stop = true;
+    expect(static_cast<bool>(met) && took < 1s) << why(met) << " after " << std::chrono::duration_cast<std::chrono::milliseconds>(took).count() << " ms";
+}};
+
 // A router may see the end of a node's connection after the node's next one: what was offered over the first is not lost.
 UTest Xbus__WhatIsTakenIsOfferedUntilItIsFree{"Xbus.WhatIsTakenIsOfferedUntilItIsFree", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
     if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
