@@ -27,7 +27,7 @@ Frame control_(Kind k, std::uint32_t channel, const Fields& f) {
 constexpr std::size_t kPiece = 512u << 10;   // an answer larger than a frame comes as several replies
 constexpr auto kJson = static_cast<std::uint16_t>(openbus::Codec::json);
 constexpr auto kAgain = std::chrono::milliseconds(100);     // a path that is taken: doubling to
-constexpr auto kLongest = std::chrono::milliseconds(2000);
+constexpr auto kLongest = std::chrono::milliseconds(500);
 constexpr std::uint32_t kOffering = 0x40000000u;            // of a channel an offer is made on
 
 CallError error_of_(const Frame& f) {
@@ -572,7 +572,7 @@ struct Node::Impl {
     }
 
     // The node's thread: read, dispatch, write; when the router goes away,
-    // connect again (100 ms, doubling to 2 s) and say everything again.
+    // connect again (100 ms, doubling to half a second) and say everything again.
     void loop() {
         luban::telemetry::name_thread("xbus-node " + o.name);
         auto backoff = std::chrono::milliseconds(100);
