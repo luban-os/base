@@ -39,12 +39,14 @@ struct Pipe {
     std::function<void()> close;
 };
 
-// The router's end of a pipe: what arrives on it is fed here, from any thread.
+// The router's end of a pipe: what arrives on it is fed here, from any thread, also when the router is no more.
 class PipeEnd {
 public:
     virtual ~PipeEnd() = default;
     virtual void feed(std::string_view bytes) = 0;
     virtual void closed() = 0;
+    // Whether so little waits to be read that more may be fed, waited for at most so long; whoever feeds what strangers send asks.
+    virtual bool has_room(std::chrono::milliseconds most) = 0;
 };
 
 }  // namespace luban::xbus

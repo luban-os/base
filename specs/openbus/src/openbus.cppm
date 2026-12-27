@@ -12,7 +12,7 @@ import std;
 
 export namespace openbus {
 
-inline constexpr std::string_view kVersion = "0.2";
+inline constexpr std::string_view kVersion = "0.3";
 inline constexpr std::uint8_t kWireVersion = 1;
 inline constexpr std::size_t kHeaderSize = 24;
 inline constexpr std::size_t kMaxPayload = 1u << 20;
@@ -28,6 +28,8 @@ bool valid_path(std::string_view p);
 bool valid_pattern(std::string_view p);
 // Whether `path` is one of those `pattern` names.
 bool matches(std::string_view pattern, std::string_view path);
+// Whether some path is one of those that both name.
+bool meet(std::string_view pattern, std::string_view other);
 std::vector<std::string_view> segments(std::string_view p);
 
 enum class EndpointKind : std::uint8_t { service, topic, device, stream, region };
@@ -37,6 +39,24 @@ std::optional<EndpointKind> endpoint_kind(std::string_view s);
 enum class Scope : std::uint8_t { node, host, system, link, network };
 std::string_view name_of(Scope s);
 std::optional<Scope> scope(std::string_view s);
+
+// ── permissions (SPEC.md §7.6) ──────────────────────────────────────
+
+enum class May : std::uint8_t { offer, call, open, subscribe, publish };
+std::string_view name_of(May what);
+
+// What whoever is at the other end of a connection may do: for each thing the patterns of the paths it may name.
+// Nothing written: nothing.
+struct Permissions {
+    std::vector<std::string> offer, call, open, subscribe, publish;
+
+    static Permissions all();                          // of whoever a router works for
+    static Permissions under(std::string_view path);   // everything there and beneath it, and nothing else
+    std::vector<std::string>&       of(May what);
+    const std::vector<std::string>& of(May what) const;
+    bool allows(May what, std::string_view path) const;
+    bool operator==(const Permissions&) const = default;
+};
 
 // ── frames (SPEC.md §4) ─────────────────────────────────────────────
 

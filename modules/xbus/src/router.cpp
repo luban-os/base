@@ -21,6 +21,7 @@ using Json = nlohmann::json;
 using openbus::Fields;
 using openbus::Frame;
 using openbus::Kind;
+using openbus::May;
 
 constexpr std::uint32_t kRouterChannel = 0x80000000u;
 constexpr std::size_t kPiece = 512u << 10;
@@ -45,11 +46,22 @@ Frame error_(std::uint32_t channel, openbus::ErrorCode code, std::string_view me
     return control_(Kind::error, channel, Fields{{"code", std::string(openbus::name_of(code))}, {"message", std::string(message)}});
 }
 
+// Who is on the other side of a connection.
+struct Peer {
+    std::string node;        // its openbus identifier
+    std::string name;
+    std::string actor;       // openas text form
+    std::string identity;    // what the transport says of it ("uid 1000, pid 42"), empty when nothing
+    bool link { false };     // another router
+    std::string root;        // a link's root
+};
+
 // One connected side: a node, or another router (a link).
 struct Client {
     int id { 0 };
     std::unique_ptr<Conn> conn;
-    PeerInfo peer;
+    Peer peer;
+    Permissions permissions;         // of whole paths
     bool hello { false };
     bool initiated_link { false };   // this side said hello on it (link())
     std::uint32_t next_channel { 1 };
@@ -141,11 +153,17 @@ struct Router::Impl {
         log.write(trouble ? luban::telemetry::Level::warn : luban::telemetry::Level::info, event, std::move(fields));
     }
 
-    bool allowed(const Client& c, std::string_view op, std::string_view path) {
-        if (!o.allow || o.allow(c.peer, op, path)) return true;
-        note({{"event", "denied"}, {"node", c.peer.node}, {"actor", c.peer.actor}, {"op", op}, {"path", path}});
+    bool noted_as_denied(const Client& c, May what, std::string_view path) {
+        note({{"event", "denied"}, {"node", c.peer.node}, {"actor", c.peer.actor}, {"op", openbus::name_of(what)}, {"path", path}});
         return false;
     }
+    bool allowed(const Client& c, May what, std::string_view path) { return c.permissions.allows(what, path) || noted_as_denied(c, what, path); }
+    // What one may do nothing with it is not told of.
+    static bool is_told(const Client& c, std::string_view path) {
+        return std::ranges::any_of(std::array{May::call, May::open, May::subscribe, May::publish, May::offer}, [&](May what) { return c.permissions.allows(what, path); });
+    }
+    // A broadcast has no path: it is as a publication there, by whoever sends it and for whoever hears it (SPEC.md §7.6).
+    std::string broadcasts(const Client& c) const { return abs(c, "bus/broadcast"); }
 
     Client* client(int id) {
         auto it = clients.find(id);
@@ -224,7 +242,7 @@ struct Router::Impl {
 
     void propagate_offer(const std::string& path, const Endpoint& e) {
         for (auto& [cid, c] : clients) {
-            if (!c.peer.link || c.gone || cid == e.owner || !c.hello) continue;
+            if (!c.peer.link || c.gone || cid == e.owner || !c.hello || !is_told(c, path)) continue;
             if (std::ranges::contains(e.via, c.peer.node)) continue;
             send(c, control_(Kind::offer, 0, offer_fields(path, e)));
         }
@@ -267,7 +285,7 @@ struct Router::Impl {
             send(c, error_(f.channel, openbus::ErrorCode::denied, "a node of " + c.scope + " offers under it, not " + path));
             return;
         }
-        if (!allowed(c, "offer", path)) {
+        if (!allowed(c, May::offer, path)) {
             if (!c.peer.link) send(c, error_(f.channel, openbus::ErrorCode::denied, "not this node's to offer"));
             return;
         }
@@ -296,7 +314,7 @@ struct Router::Impl {
         const auto pattern = abs_pattern(c, fields ? fields->value("pattern", "**") : std::string("**"));
         const auto wanted = fields ? fields->value("interface") : std::string{};
         for (const auto& [path, e] : endpoints) {
-            if (!openbus::matches(pattern, path) || (o.allow && !o.allow(c.peer, "resolve", path))) continue;
+            if (!openbus::matches(pattern, path) || !is_told(c, path)) continue;
             // By what it does (SPEC.md §2.7): an interface it names.
             if (!wanted.empty() && !std::ranges::contains(e.meta.all("interface"), std::string_view(wanted))) continue;
             const auto [node, name] = origin(e);
@@ -338,7 +356,7 @@ struct Router::Impl {
             return;
         }
         if (path.starts_with(o.root + "/bus/") && !stream) {
-            if (allowed(c, "call", path)) own(c, f, path);
+            if (allowed(c, May::call, path)) own(c, f, path);
             else send(c, error_(f.channel, openbus::ErrorCode::denied, "not allowed to call " + path));
             return;
         }
@@ -348,7 +366,7 @@ struct Router::Impl {
             send(c, error_(f.channel, openbus::ErrorCode::not_found, "nothing is offered at " + path));
             return;
         }
-        if (!allowed(c, stream ? "open" : "call", path)) {
+        if (!allowed(c, stream ? May::open : May::call, path)) {
             ++it->second.stats.errors;
             send(c, error_(f.channel, openbus::ErrorCode::denied, "not allowed to " + std::string(stream ? "open " : "call ") + path));
             return;
@@ -404,7 +422,7 @@ struct Router::Impl {
         for (const auto& s : subscriptions) {
             if (!openbus::matches(s.pattern, path)) continue;
             Client* c = client(s.client);
-            if (!c || (c->peer.link && s.client == origin)) continue;
+            if (!c || (c->peer.link && s.client == origin) || !c->permissions.allows(May::subscribe, path)) continue;
             Frame out = f;
             out.channel = s.channel;
             out.payload = payload;
@@ -426,7 +444,9 @@ struct Router::Impl {
         // A link's delivery to a subscription forwarded to it.
         if (c.peer.link)
             if (const auto fw = forwarded.find({c.id, f.channel}); fw != forwarded.end()) {
-                if (Client* to = client(fw->second.first)) {
+                const auto path = env ? env->fields.value("path") : std::string{};
+                if (!allowed(c, May::publish, path)) return;
+                if (Client* to = client(fw->second.first); to && to->permissions.allows(May::subscribe, path)) {
                     Frame out = f;
                     out.channel = fw->second.second;
                     send(*to, out);
@@ -438,7 +458,7 @@ struct Router::Impl {
             send(c, error_(f.channel, openbus::ErrorCode::malformed, "a publication names its path"));
             return;
         }
-        if (!within(c, path) || !allowed(c, "publish", path)) {
+        if (!within(c, path) || !allowed(c, May::publish, path)) {
             send(c, error_(f.channel, openbus::ErrorCode::denied, "not allowed to publish " + path));
             return;
         }
@@ -461,7 +481,9 @@ struct Router::Impl {
             send(c, error_(f.channel, openbus::ErrorCode::malformed, "a subscription names its pattern"));
             return;
         }
-        if (!allowed(c, "subscribe", pattern)) {
+        // It carries what it names and what may be subscribed to: where the two have nothing in common, nothing.
+        if (std::ranges::none_of(c.permissions.subscribe, [&](const std::string& may) { return openbus::meet(may, pattern); })) {
+            static_cast<void>(noted_as_denied(c, May::subscribe, pattern));
             send(c, error_(f.channel, openbus::ErrorCode::denied, "not allowed to subscribe to " + pattern));
             return;
         }
@@ -472,7 +494,7 @@ struct Router::Impl {
         subscriptions.push_back({c.id, f.channel, pattern});
         // The retained topics' last word, at once.
         for (const auto& [path, e] : endpoints)
-            if (e.last && openbus::matches(pattern, path))
+            if (e.last && openbus::matches(pattern, path) && c.permissions.allows(May::subscribe, path))
                 send(c, Frame{.kind = static_cast<std::uint8_t>(Kind::publish), .channel = f.channel, .payload = *e.last});
         // Over every other link, for what is published beyond it.
         for (auto& [lid, l] : clients) {
@@ -499,7 +521,7 @@ struct Router::Impl {
 
     void broadcast(Client& c, const Frame& f) {
         auto env = openbus::open_envelope(f.payload);
-        if (!env) return;
+        if (!env || !allowed(c, May::publish, broadcasts(c))) return;
         const auto scope = openbus::scope(env->fields.value("scope", "host")).value_or(openbus::Scope::host);
         Fields out{{"scope", std::string(openbus::name_of(scope))}};
         out.add("from", c.peer.link ? env->fields.value("from") : c.peer.node);
@@ -507,6 +529,7 @@ struct Router::Impl {
             if (cid == c.id || other.gone || !other.hello) continue;
             if (other.peer.link && scope < openbus::Scope::link) continue;
             if (!c.scope.empty() && other.scope != c.scope) continue;    // one that is placed speaks to its place
+            if (!other.permissions.allows(May::subscribe, broadcasts(other))) continue;
             send(other, Frame{.kind = f.kind, .flags = f.flags, .codec = f.codec, .payload = openbus::address(out, env->body)});
         }
         trace(f, c.id, 0, "broadcast");
@@ -592,7 +615,7 @@ struct Router::Impl {
             const bool fine = !name.empty() && name.size() <= 64 && std::ranges::all_of(name, [](char ch) {
                 return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.';
             });
-            if (c.peer.link || !c.scope.empty() || o.systems_dir.empty() || !allowed(c, "system", path)) {
+            if (c.peer.link || !c.scope.empty() || o.systems.dir.empty()) {
                 send(c, error_(f.channel, openbus::ErrorCode::denied, "not allowed to open a system's socket here"));
                 return;
             }
@@ -600,10 +623,10 @@ struct Router::Impl {
                 send(c, error_(f.channel, openbus::ErrorCode::malformed, "bus/system takes a system's bus name (a-z, 0-9, -, _, .)"));
                 return;
             }
-            const auto at = (o.systems_dir / (name + ".sock")).string();
+            const auto at = (o.systems.dir / (name + ".sock")).string();
             const auto scope = o.root + "/system/" + name;
             if (std::ranges::none_of(listeners, [&](const Listening& l) { return l.scope == scope; })) {
-                auto opened = open_name({"unix", at}, scope);
+                auto opened = open_name({"unix", at}, scope, o.systems.permissions);
                 if (!opened) {
                     send(c, error_(f.channel, openbus::ErrorCode::gone, opened.error()));
                     return;
@@ -613,22 +636,23 @@ struct Router::Impl {
             body = text_of(Json{{"socket", at}, {"root", scope}});
         }
         else if (what == "link" || what == "unlink") {
-            if (c.peer.link || !allowed(c, what, path)) {
+            if (c.peer.link) {
                 send(c, error_(f.channel, openbus::ErrorCode::denied, "not allowed to " + what + " this bus"));
                 return;
             }
             if (what == "link") {
-                const auto to = Address::parse(body_in);
-                if (!to) {
-                    send(c, error_(f.channel, openbus::ErrorCode::malformed, "bus/link takes an address (local:..., unix:...)"));
+                const auto asked = link_asked(body_in);
+                if (!asked) {
+                    send(c, error_(f.channel, openbus::ErrorCode::malformed, "bus/link takes an address (local:..., unix:...), or {\"to\": <address>, \"permissions\": {\"call\": [...], ...}}"));
                     return;
                 }
-                if (auto linked = connect_link(*to); !linked) {
+                const auto& [to, permissions] = *asked;
+                if (auto linked = connect_link(to, permissions); !linked) {
                     send(c, error_(f.channel, openbus::ErrorCode::gone, linked.error()));
                     return;
                 }
-                note({{"event", "link"}, {"to", to->text()}, {"by", c.peer.node}, {"actor", c.peer.actor}});
-                body = text_of(Json{{"linked", to->text()}});
+                note({{"event", "link"}, {"to", to.text()}, {"by", c.peer.node}, {"actor", c.peer.actor}});
+                body = text_of(Json{{"linked", to.text()}});
             } else {
                 int gone = 0;
                 for (auto& [cid, l] : clients)
@@ -650,6 +674,26 @@ struct Router::Impl {
         send(c, Frame{.kind = static_cast<std::uint8_t>(Kind::reply_end), .channel = f.channel});
     }
 
+    // Where to, and what the other side may do here: nothing where the call does not say.
+    static std::optional<std::pair<Address, Permissions>> link_asked(const std::string& body) {
+        if (const auto to = Address::parse(body)) return std::pair{*to, Permissions{}};
+        const auto is = Json::parse(body, nullptr, false);
+        if (!is.is_object() || !is.value("to", Json{}).is_string()) return std::nullopt;
+        const auto to = Address::parse(is["to"].get<std::string>());
+        const auto permissions = permissions_of(is.value("permissions", Json::object()));
+        return to && permissions ? std::optional{std::pair{*to, *permissions}} : std::nullopt;
+    }
+    static std::optional<Permissions> permissions_of(const Json& is) {
+        if (!is.is_object()) return std::nullopt;
+        Permissions out;
+        for (const auto what : {May::offer, May::call, May::open, May::subscribe, May::publish})
+            for (const auto& one : is.value(openbus::name_of(what), Json::array())) {
+                if (!one.is_string() || !openbus::valid_pattern(one.get<std::string>())) return std::nullopt;
+                out.of(what).push_back(one.get<std::string>());
+            }
+        return out;
+    }
+
     std::string links_json() const {
         Json out = Json::array();
         for (const auto& [cid, l] : clients)
@@ -659,7 +703,7 @@ struct Router::Impl {
         return text_of(out);
     }
 
-    std::expected<void, std::string> connect_link(const Address& to);
+    std::expected<void, std::string> connect_link(const Address& to, Permissions permissions);
 
     // ── connections ──────────────────────────────────────────────────
 
@@ -675,7 +719,7 @@ struct Router::Impl {
     // subscription forwarded over it.
     void link_up(Client& l) {
         for (const auto& [path, e] : endpoints)
-            if (e.owner != l.id && !std::ranges::contains(e.via, l.peer.node)) send(l, control_(Kind::offer, 0, offer_fields(path, e)));
+            if (e.owner != l.id && !std::ranges::contains(e.via, l.peer.node) && is_told(l, path)) send(l, control_(Kind::offer, 0, offer_fields(path, e)));
         for (const auto& s : subscriptions) {
             if (s.client == l.id) continue;
             const auto ch = l.channel();
@@ -696,7 +740,6 @@ struct Router::Impl {
         // offer paths outside it.
         c.peer.link = c.scope.empty() && std::ranges::contains(fields->all("feature"), "link");
         c.peer.root = fields->value("root");
-        c.peer.scope = c.scope;
         c.hello = true;
         Fields w = hello_fields(false, c.scope);
         w.add("scope", c.peer.link ? "link" : "host");
@@ -800,30 +843,31 @@ struct Router::Impl {
         Address address;
         Handle handle;
         std::string scope;   // a name of its own: where its nodes are placed
+        Permissions permissions;
         std::chrono::steady_clock::time_point rested {};   // looked at again from then on
     };
     std::vector<Listening> listeners;
     // What another thread gives (adopt, link, listen, forget): taken in at the next round.
-    struct Given { std::unique_ptr<Channel> channel; bool initiated_link { false }; };
+    struct Given { std::unique_ptr<Channel> channel; bool initiated_link { false }; Permissions permissions; };
     std::mutex given_m;
     std::vector<Given> given;
     std::vector<Listening> given_names;
     std::vector<Address> forgotten;
 
     // The listeners at a name whose nodes are placed under `scope`.
-    std::expected<std::vector<Listening>, std::string> open_name(const Address& at, const std::string& scope) {
+    std::expected<std::vector<Listening>, std::string> open_name(const Address& at, const std::string& scope, const Permissions& permissions) {
         auto hs = native::listen(at.scheme, at.where, o.shared);
         if (!hs) return std::unexpected(hs.error());
         std::vector<Listening> out;
-        for (auto& h : *hs) out.push_back({at, std::move(h), scope});
+        for (auto& h : *hs) out.push_back({at, std::move(h), scope, permissions});
         note({{"event", "listen"}, {"address", at.text()}, {"at", native::location(at.scheme, at.where)}, {"root", scope.empty() ? o.root : scope}});
         return out;
     }
 
-    void give(std::unique_ptr<Channel> ch, bool initiated_link) {
+    void give(std::unique_ptr<Channel> ch, bool initiated_link, Permissions permissions) {
         {
             std::lock_guard l(given_m);
-            given.push_back({std::move(ch), initiated_link});
+            given.push_back({std::move(ch), initiated_link, std::move(permissions)});
         }
         knock();
     }
@@ -839,7 +883,7 @@ struct Router::Impl {
             gone.swap(forgotten);
         }
         for (auto& g : taking) {
-            auto& c = add(std::move(g.channel), g.initiated_link);
+            auto& c = add(std::move(g.channel), g.initiated_link, {}, g.permissions);
             if (g.initiated_link) c.conn->push(control_(Kind::hello, 0, hello_fields(true)));
         }
         for (auto& l : names) listeners.push_back(std::move(l));
@@ -858,18 +902,22 @@ struct Router::Impl {
 
     void knock() { loop.wake(); }
 
-    Client& add(std::unique_ptr<Channel> ch, bool initiated_link) {
+    Client& add(std::unique_ptr<Channel> ch, bool initiated_link, const std::string& scope, const Permissions& permissions) {
         auto& c = clients[next_client];
         c.id = next_client++;
         c.peer.identity = ch->identity();
         c.conn = std::make_unique<Conn>(std::move(ch));
         c.initiated_link = initiated_link;
+        c.scope          = scope;
+        // As it reads a path that does not begin at the top: from where it is placed.
+        for (const auto what : {May::offer, May::call, May::open, May::subscribe, May::publish})
+            for (const auto& pattern : permissions.of(what)) c.permissions.of(what).push_back(abs_pattern(c, pattern));
         return c;
     }
 
-    std::shared_ptr<PipeEnd> add_pipe(Pipe p, bool initiated_link) {
+    std::shared_ptr<PipeEnd> add_pipe(Pipe p, bool initiated_link, Permissions permissions) {
         std::shared_ptr<PipeEnd> end;
-        give(pipe_channel(std::move(p), [this] { knock(); }, &end), initiated_link);
+        give(pipe_channel(std::move(p), [this] { knock(); }, &end), initiated_link, std::move(permissions));
         return end;
     }
 
@@ -909,7 +957,7 @@ struct Router::Impl {
                 if (!h.valid()) l.rested = std::chrono::steady_clock::now() + kRest;
                 for (; h.valid(); h = native::accept(l.handle)) {
                     if (!l.scope.empty() && std::cmp_greater_equal(std::ranges::count_if(clients, [&](const auto& c) { return c.second.scope == l.scope; }), o.placed_limit)) continue;
-                    add(socket_channel(std::move(h)), false).scope = l.scope;
+                    add(socket_channel(std::move(h)), false, l.scope, l.permissions);
                 }
                 worked = true;
                 continue;
@@ -969,10 +1017,10 @@ struct Router::Impl {
     }
 };
 
-std::expected<void, std::string> Router::Impl::connect_link(const Address& to) {
+std::expected<void, std::string> Router::Impl::connect_link(const Address& to, Permissions permissions) {
     auto h = native::connect(to.scheme, to.where);
     if (!h) return std::unexpected(h.error());
-    give(socket_channel(std::move(*h)), true);
+    give(socket_channel(std::move(*h)), true, std::move(permissions));
     return {};
 }
 
@@ -986,7 +1034,7 @@ Router::Router(RouterOptions o) : impl_(std::make_unique<Impl>()) {
     });
     // The router's own endpoints: it is an object of its bus, openbus.router.
     const auto router_object = [](std::string verb, std::string effect) {
-        return Fields{{"verb", std::move(verb)}, {"effect", std::move(effect)}, {"interface", "openbus.router@0.2"}};
+        return Fields{{"verb", std::move(verb)}, {"effect", std::move(effect)}, {"interface", "openbus.router@0.3"}};
     };
     for (const auto* what : {"stats", "topology", "verbs", "links"})
         impl_->endpoints[impl_->o.root + "/bus/" + what] = Endpoint{.owner = 0, .kind = openbus::EndpointKind::service,
@@ -994,11 +1042,11 @@ Router::Router(RouterOptions o) : impl_(std::make_unique<Impl>()) {
     for (const auto* what : {"link", "unlink"})
         impl_->endpoints[impl_->o.root + "/bus/" + what] = Endpoint{.owner = 0, .kind = openbus::EndpointKind::service,
                                                                     .meta = router_object(std::string("bus-") + what, "external")};
-    if (!impl_->o.systems_dir.empty())
+    if (!impl_->o.systems.dir.empty())
         impl_->endpoints[impl_->o.root + "/bus/system"] = Endpoint{.owner = 0, .kind = openbus::EndpointKind::service,
                                                                    .meta = router_object("bus-system", "reversible")};
     impl_->endpoints[impl_->o.root + "/bus/trace"] = Endpoint{.owner = 0, .kind = openbus::EndpointKind::topic,
-                                                              .meta = Fields{{"interface", "openbus.router@0.2"}}};
+                                                              .meta = Fields{{"interface", "openbus.router@0.3"}}};
     auto told = router_object("telemetry", "reversible");
     told.add("interface", "openbus.telemetry@0.1");
     impl_->endpoints[impl_->o.root + "/bus/telemetry"] = Endpoint{.owner = 0, .kind = openbus::EndpointKind::service, .meta = std::move(told)};
@@ -1013,12 +1061,12 @@ Router::~Router() {
 
 std::expected<void, std::string> Router::listen() {
     for (const auto& a : impl_->o.listen)
-        if (auto heard = listen(a, {}); !heard) return heard;
+        if (auto heard = listen(a, {}, impl_->o.permissions); !heard) return heard;
     return {};
 }
 
-std::expected<void, std::string> Router::listen(const Address& at, std::string_view place) {
-    auto opened = impl_->open_name(at, place.empty() ? std::string{} : impl_->o.root + "/" + std::string(place));
+std::expected<void, std::string> Router::listen(const Address& at, std::string_view place, Permissions permissions) {
+    auto opened = impl_->open_name(at, place.empty() ? std::string{} : impl_->o.root + "/" + std::string(place), permissions);
     if (!opened) return std::unexpected(opened.error());
     {
         std::lock_guard l(impl_->given_m);
@@ -1036,11 +1084,62 @@ void Router::forget(const Address& at) {
     impl_->knock();
 }
 
-std::shared_ptr<PipeEnd> Router::adopt(Pipe p) { return impl_->add_pipe(std::move(p), false); }
+std::shared_ptr<PipeEnd> Router::adopt(Pipe p, Permissions permissions) { return impl_->add_pipe(std::move(p), false, std::move(permissions)); }
 
-std::expected<void, std::string> Router::link(const Address& to) { return impl_->connect_link(to); }
+std::expected<void, std::string> Router::link(const Address& to, Permissions permissions) { return impl_->connect_link(to, std::move(permissions)); }
 
-std::shared_ptr<PipeEnd> Router::link(Pipe p) { return impl_->add_pipe(std::move(p), true); }
+std::shared_ptr<PipeEnd> Router::link(Pipe p, Permissions permissions) { return impl_->add_pipe(std::move(p), true, std::move(permissions)); }
+
+void carry(Router& router, Carrier of, Permissions permissions, Side side) {
+    struct Out {
+        std::mutex              lock;
+        std::condition_variable more;
+        std::string             waits;
+        bool                    over { false };
+    };
+    constexpr std::size_t kWaits = 16u << 20;
+    const auto out  = std::make_shared<Out>();
+    const auto stop = [out, end = of.end] {
+        {
+            const std::scoped_lock held{out->lock};
+            if (std::exchange(out->over, true)) return;
+        }
+        out->more.notify_all();
+        if (end) end();
+    };
+    Pipe pipe {.send = [out](std::string_view bytes) {
+                   const std::scoped_lock held{out->lock};
+                   if (out->over || out->waits.size() + bytes.size() > kWaits) return false;
+                   out->waits += bytes;
+                   out->more.notify_all();
+                   return true;
+               },
+               .close = stop};
+    const auto   end = side == Side::opened ? router.link(std::move(pipe), std::move(permissions)) : router.adopt(std::move(pipe), std::move(permissions));
+    std::jthread writes{[&] {
+        for (std::string piece;; piece.clear()) {
+            {
+                std::unique_lock held{out->lock};
+                out->more.wait(held, [&] { return out->over || !out->waits.empty(); });
+                if (out->waits.empty()) return;
+                piece.swap(out->waits);
+            }
+            if (!of.write(piece)) return stop();
+        }
+    }};
+    const auto over = [&] {
+        const std::scoped_lock held{out->lock};
+        return out->over;
+    };
+    for (std::vector<char> piece(1u << 16); !over();) {
+        if (!end->has_room(std::chrono::milliseconds{200})) continue;
+        const auto n = of.read(piece, std::chrono::milliseconds{1000});
+        if (!n) break;
+        if (*n > 0) end->feed({piece.data(), *n});
+    }
+    end->closed();
+    stop();
+}
 
 void Router::run_once(int timeout_ms) { impl_->round(timeout_ms); }
 

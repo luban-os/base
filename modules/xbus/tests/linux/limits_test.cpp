@@ -15,7 +15,7 @@ UTest Xbus__ARouterWithoutADescriptorLeftRests{"Xbus.ARouterWithoutADescriptorLe
     const auto root = fs::temp_directory_path() / std::format("xbus-limits-{:x}", std::random_device{}());
     fs::create_directories(root);
     const luban::xbus::Address at{"local", (root / "bus").string()};
-    luban::xbus::Router router({.root = "host/test", .listen = {at}});
+    luban::xbus::Router router({.root = "host/test", .listen = {at}, .permissions = openbus::Permissions::all()});
     expect(fatal(static_cast<bool>(router.listen())));
     auto waiting = luban::xbus::RawConnection::connect(at);
     expect(fatal(static_cast<bool>(waiting)));
@@ -43,7 +43,7 @@ UTest Xbus__ARouterThatStandsStillHoldsNobody{"Xbus.ARouterThatStandsStillHoldsN
     const auto root = fs::temp_directory_path() / std::format("xbus-still-{:x}", std::random_device{}());
     fs::create_directories(root);
     const luban::xbus::Address at{"local", (root / "bus").string()};
-    luban::xbus::Router router({.root = "host/test", .listen = {at}});
+    luban::xbus::Router router({.root = "host/test", .listen = {at}, .permissions = openbus::Permissions::all()});
     expect(fatal(static_cast<bool>(router.listen())));    // and is never run
     std::vector<std::unique_ptr<luban::xbus::RawConnection>> wait;
     auto began = std::chrono::steady_clock::now();

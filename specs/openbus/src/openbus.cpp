@@ -95,10 +95,50 @@ bool matches(std::string_view pattern, std::string_view path) {
     return std::all_of(pat.begin() + static_cast<std::ptrdiff_t>(i), pat.end(), [](std::string_view p) { return p == "**"; });
 }
 
+bool meet(std::string_view pattern, std::string_view other) {
+    const auto a = segments(pattern), b = segments(other);
+    // From the end: whether what is left of each names some path together. `**` ends here, or takes one segment more of the other's.
+    std::vector<char> next(b.size() + 1, 0), now(b.size() + 1, 0);
+    for (auto i = a.size() + 1; i-- > 0;) {
+        for (auto j = b.size() + 1; j-- > 0;) {
+            const bool any_a = i < a.size() && a[i] == "**", any_b = j < b.size() && b[j] == "**";
+            if (i == a.size() && j == b.size()) now[j] = 1;
+            else if (any_a || any_b) now[j] = (any_a && next[j]) || (any_b && now[j + 1]) || (any_a && j < b.size() && now[j + 1]) || (any_b && i < a.size() && next[j]);
+            else now[j] = i < a.size() && j < b.size() && (a[i] == b[j] || a[i] == "*" || b[j] == "*") && next[j + 1];
+        }
+        std::swap(next, now);
+    }
+    return next[0] != 0;
+}
+
 std::string_view name_of(EndpointKind k) { return kEndpointKinds[static_cast<std::size_t>(k)]; }
 std::optional<EndpointKind> endpoint_kind(std::string_view s) { return lookup_<EndpointKind>(s, kEndpointKinds); }
 std::string_view name_of(Scope s) { return kScopes[static_cast<std::size_t>(s)]; }
 std::optional<Scope> scope(std::string_view s) { return lookup_<Scope>(s, kScopes); }
+
+// ── permissions ─────────────────────────────────────────────────────
+
+std::string_view name_of(May what) { return std::array<std::string_view, 5>{"offer", "call", "open", "subscribe", "publish"}[static_cast<std::size_t>(what)]; }
+
+Permissions Permissions::all() { return under({}); }
+Permissions Permissions::under(std::string_view path) {
+    const std::vector<std::string> there {path.empty() ? std::string{"**"} : std::string{path} + "/**"};
+    return {.offer = there, .call = there, .open = there, .subscribe = there, .publish = there};
+}
+std::vector<std::string>& Permissions::of(May what) {
+    switch (what) {
+        case May::offer: return offer;
+        case May::call: return call;
+        case May::open: return open;
+        case May::subscribe: return subscribe;
+        case May::publish: break;
+    }
+    return publish;
+}
+const std::vector<std::string>& Permissions::of(May what) const { return const_cast<Permissions*>(this)->of(what); }
+bool Permissions::allows(May what, std::string_view path) const {
+    return std::ranges::any_of(of(what), [&](const std::string& pattern) { return matches(pattern, path); });
+}
 
 // ── frames ──────────────────────────────────────────────────────────
 

@@ -51,6 +51,8 @@ A host question (`modules/subos/src/sandbox/door.cpp`) is answered in process na
 | Decision | Because | Instead of |
 |---|---|---|
 | `subos` is handed `Ports` and the door program | base imports none of its users | importing `xlings.*` |
+| What a connection may do is a list written by whoever makes it (openbus §7.6) | it can be read, compared and told; one that is forgotten permits nothing | a function each router brings |
+| A program saves content and another goes on from it (openbus §13) | it crosses versions, systems and processors, and holds no secret | a copy of its memory |
 | An environment with no kernel boundary is refused | a view or a redirect is not a boundary | starting with less |
 
 ## What holds it
