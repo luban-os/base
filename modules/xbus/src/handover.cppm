@@ -216,9 +216,8 @@ std::expected<Handover::About, std::string> Handover::about() const {
     if (const auto it = is->find("reads"); it != is->end() && it->is_array())
         for (const auto& one : *it)
             if (one.is_string()) out.reads.push_back(one.get<std::string>());
-    if (const auto it = is->find("state"); it != is->end())
-        for (std::size_t i = 0; i < std::size(kStates); ++i)
-            if (*it == kStates[i]) out.state = static_cast<State>(i);
+    if (const auto it = is->find("state"); it != is->end() && it->is_string())
+        if (const auto at = std::ranges::find(kStates, it->get<std::string>()); at != std::end(kStates)) out.state = static_cast<State>(at - std::begin(kStates));
     return out;
 }
 
