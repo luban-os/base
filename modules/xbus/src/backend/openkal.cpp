@@ -364,7 +364,8 @@ std::expected<std::vector<Handle>, std::string> listen(std::string_view scheme, 
         const auto here = p->at();
         kal_listener l {};
         if (const int e = kal_conn_listen(messages ? kMessages : passes_memory() ? m::KAL_CONN_HANDLES_M : 0, &here, &l); e != kal_ok)
-            return std::unexpected(std::format("cannot listen at {} (openkal {})", path->string(), e));
+            return std::unexpected(e == kal_err_not_supported ? std::format("cannot listen at {}: a file system like that one holds no sockets", path->string())
+                                                              : std::format("cannot listen at {} (openkal {})", path->string(), e));
         auto s = std::make_unique<Source>();
         s->what = Source::What::listener;
         s->messages = messages;
