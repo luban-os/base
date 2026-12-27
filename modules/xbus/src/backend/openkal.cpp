@@ -355,6 +355,8 @@ std::expected<std::vector<Handle>, std::string> listen(std::string_view scheme, 
     // A router with a backend of descriptors holds no lock; it answers.
     if (held == kal_err_again || (at->bytes && reach(*at->bytes, false)) || (held != kal_ok && at->messages && reach(*at->messages, true)))
         return std::unexpected(std::format("a router already answers at {}", first.string()));
+    // Where nothing comes of it, whoever tries again finds nobody.
+    const std::unique_ptr<kal_file, void (*)(kal_file*)> held_until {&lock, [](kal_file* one) { if (one->h) kal::fs::close(*one); }};
     std::vector<Handle> out;
     for (const auto& [path, messages] : {std::pair{at->messages, true}, std::pair{at->bytes, false}}) {
         if (!path) continue;
