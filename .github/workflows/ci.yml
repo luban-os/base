@@ -140,11 +140,15 @@ jobs:
           grep -rlE 'luban-os/base\.git", *rev = "[0-9a-f]+"' --include=mcpp.toml . | tee named
           xargs sed -E -i "s|(luban-os/base\.git\", *rev = \")[0-9a-f]+\"|\1$BASE\"|" < named
           test -s named; rm named
-          # A graph holds one version of mcpplibs.os, and the manifests of a dependent state it beside base's commit:
-          # what base states here goes with the commit there, as it will when the dependent takes it.
+          # A graph holds one version of mcpplibs.os and of mcpplibs.cmdline, and the manifests of a dependent state
+          # them beside base's commit: what base states here goes with the commit there, as it will when the
+          # dependent takes it.
           os=$(curl -fsSL "https://raw.githubusercontent.com/luban-os/base/$BASE/mcpp.toml" | sed -nE 's/^mcpplibs\.os *= "([0-9.]+)"$/\1/p')
           test -n "$os"
           grep -rlE '^mcpplibs\.os *= "[0-9.]+"' --include=mcpp.toml . | xargs -r sed -E -i "s|^(mcpplibs\.os *= )\"[0-9.]+\"|\1\"$os\"|"
+          cmdline=$(curl -fsSL "https://raw.githubusercontent.com/luban-os/base/$BASE/modules/climodel/mcpp.toml" | sed -nE 's/^mcpplibs\.cmdline *= *\{ *version *= *"([0-9.]+)".*/\1/p')
+          test -n "$cmdline"
+          grep -rlE '^mcpplibs\.cmdline *= *\{ *version *= *"[0-9.]+"' --include=mcpp.toml . | xargs -r sed -E -i "s|^(mcpplibs\.cmdline *= *\{ *version *= *)\"[0-9.]+\"|\1\"$cmdline\"|"
 
       - name: ${{ matrix.repo }} with this base
         run: ${{ matrix.build }}
