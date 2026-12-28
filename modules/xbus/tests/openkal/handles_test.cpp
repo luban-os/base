@@ -134,6 +134,35 @@ UTest Xbus__HandlesArriveAsWhatTheyAre{"Xbus.HandlesArriveAsWhatTheyAre", tag{"a
     expect(eq(content(file(mine, "note")), "inside the directory"));
 }};
 
+// A handle that names nothing goes nowhere, and what is said beside it is heard, over the connection there was. On some systems a
+// directory is a file as well, and arrives.
+UTest Xbus__AHandleThatIsNothingEndsNoConnection{"Xbus.AHandleThatIsNothingEndsNoConnection", tag{"area:luban"}, clause{"XBUS-HANDLES"}, [] {
+    const Home home{"xbus-nothing"};
+    const Address at{"local", (home.root / "bus").string()};
+    Running r({at});
+    auto server = node(at, "server");
+    std::atomic<int> welcomes {0};
+    auto client = luban::xbus::Node::connect({.name = "client", .router = at, .welcomed = [&] { ++welcomes; }});
+    expect(fatal(client.has_value()));
+    std::vector<std::string> heard;
+    expect(fatal(static_cast<bool>(server->offer("service/hold", {}, [&](luban::xbus::Call c) {
+        heard.push_back(std::format("{} {}", c.body(), c.take_handles().size()));
+        c.reply("held");
+        c.end();
+    }))));
+    const Handle mine = directory(home.root);
+    std::vector<Handle> with;
+    with.push_back(Handle::lent(mine.value(), m::KAL_KIND_FILE_M));
+    const auto said = (*client)->call_with("service/hold", "one", std::move(with), 5s);
+    expect(fatal(said.has_value())) << (said ? "" : said.error().message);
+    expect(eq(said->front().body, "held") && heard.size() == 1 && heard.front().starts_with("one "));
+    // The next one brings what it has.
+    std::vector<Handle> after;
+    after.push_back(Handle::lent(mine.value(), mine.kind()));
+    expect((*client)->call_with("service/hold", "two", std::move(after), 5s).has_value() && eq(heard.back(), "two 1"));
+    expect(eq(welcomes.load(), 1)) << "it was the same connection all along";
+}};
+
 // By bytes, as a program with a backend of descriptors comes: everything but what only a message carries.
 // An answer brings one end of a connection: it is whoever's it was sent to, and its end there is the end here.
 UTest Xbus__AConnectionsStreamComesWithAnAnswer{"Xbus.AConnectionsStreamComesWithAnAnswer", tag{"area:luban"}, clause{"XBUS-HANDLES"}, [] {
