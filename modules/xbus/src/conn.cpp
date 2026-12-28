@@ -35,7 +35,17 @@ private:
 class PipeChannel final : public Channel, public PipeEnd {
 public:
     PipeChannel(Pipe p, std::function<void()> wake) : pipe_(std::move(p)), wake_(std::move(wake)) {}
-    ~PipeChannel() override { if (pipe_.close) pipe_.close(); }
+    // The router has done with it: from here on nothing of it is touched, and what is fed goes nowhere.
+    void let_go() {
+        {
+            std::lock_guard l(m_);
+            wake_   = {};
+            closed_ = true;
+            inbox_.clear();
+        }
+        read_.notify_all();
+        if (pipe_.close) pipe_.close();
+    }
     const backend::Handle* waitable() const override { return nullptr; }
     std::optional<backend::Received> read(std::span<char> buf) override {
         std::lock_guard l(m_);
@@ -46,6 +56,7 @@ public:
         const auto n = std::min(buf.size(), inbox_.size());
         std::memcpy(buf.data(), inbox_.data(), n);
         inbox_.erase(0, n);
+        read_.notify_all();
         return backend::Received{.bytes = n};
     }
     long write(std::string_view bytes, std::span<backend::Handle> handles) override {
@@ -56,17 +67,26 @@ public:
     std::string identity() const override { return {}; }
     std::string transport() const override { return "pipe"; }
     void feed(std::string_view bytes) override {
-        { std::lock_guard l(m_); inbox_.append(bytes); }
+        std::lock_guard l(m_);
+        if (closed_) return;
+        inbox_.append(bytes);
         if (wake_) wake_();
     }
     void closed() override {
-        { std::lock_guard l(m_); closed_ = true; }
+        std::lock_guard l(m_);
+        closed_ = true;
         if (wake_) wake_();
     }
+    bool has_room(std::chrono::milliseconds most) override {
+        std::unique_lock l(m_);
+        return read_.wait_for(l, most, [&] { return closed_ || inbox_.size() < kInbox; }) && !closed_;
+    }
 private:
+    static constexpr std::size_t kInbox = 4u << 20;
     Pipe pipe_;
     std::function<void()> wake_;
     std::mutex m_;
+    std::condition_variable read_;
     std::string inbox_;
     bool closed_ { false };
 };
@@ -88,6 +108,7 @@ std::unique_ptr<Channel> pipe_channel(Pipe p, std::function<void()> wake, std::s
         bool carries(const backend::Handle&) const override { return false; }
         std::string identity() const override { return {}; }
         std::string transport() const override { return "pipe"; }
+        ~Holder() override { if (c) c->let_go(); }
     };
     auto h = std::make_unique<Holder>();
     h->c = std::move(c);
@@ -95,7 +116,7 @@ std::unique_ptr<Channel> pipe_channel(Pipe p, std::function<void()> wake, std::s
 }
 
 bool Conn::read(std::vector<Incoming>& out, std::string* error) {
-    std::array<char, 65536> buf{};
+    std::array<char, 65536> buf;    // nothing of it is read that was not written
     for (int round = 0; round < 16; ++round) {
         auto got = channel_->read(buf);
         if (!got) return false;

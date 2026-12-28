@@ -1,5 +1,4 @@
 // Unit tests for the execution-identity layer (root / sudo awareness).
-// Design: .agents/docs/2026-06-21-root-privilege-identity-design.md
 //
 // These run as a NON-root user in CI, which lets us pin the safety
 // invariant: on the existing (non-root) path every helper returns exactly

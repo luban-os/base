@@ -1,4 +1,4 @@
-# openbus Specification, version 0.2
+# openbus Specification, version 0.3
 
 ## 1. Scope
 
@@ -6,7 +6,7 @@ openbus is a message bus for everything a system talks to: devices, applications
 services, virtual devices, other systems on the same machine, other machines. It
 defines one model -- nodes offer endpoints at paths -- six ways of interacting,
 one frame format, discovery, routing between routers, identity and
-authorization hooks, quality of service, and what every router must tell about
+permissions, quality of service, and what every router must tell about
 itself. It says nothing about how an implementation is built.
 
 openbus does not define a transport. Any ordered, reliable byte stream carries it
@@ -35,7 +35,7 @@ characters.
 
 2.5 A **pattern** is a path whose segments may be `*` (exactly one segment) or
 `**` (any number of segments, zero included). Patterns are used to subscribe
-and to discover, never to offer.
+and to discover; of them a tree alone is offered (§5.6).
 
 2.6 **One way in.** There are no clients and servers on the bus, no upper or
 lower side: every node exposes objects (offers endpoints), discovers objects
@@ -141,7 +141,7 @@ on the next connection, where the same number is another's.
 
 ## 5. Connecting, discovery, liveness
 
-5.1 A node's first frame is `hello`: fields `openbus` (`0.2`), `node`, `name`,
+5.1 A node's first frame is `hello`: fields `openbus` (`0.3`), `node`, `name`,
 `actor`, `feature` (repeated), `transport` (what the connection can do:
 `descriptors`, `regions`). The router answers `welcome`: `router`, `host`,
 `scope`, `feature` (the intersection), `limit-payload`, `limit-queue`. Either side
@@ -165,6 +165,18 @@ link ends, every endpoint learnt through it is withdrawn.
 5.5 Devices are discovered by their hardware layer (openhal) and offered by the
 node that owns them, at `device/<class>/<n>`, with fields describing the
 resource: `capacity`, `free`, `bandwidth`, `latency` (§7.3).
+
+5.6 **A tree.** A node that answers for whatever is beneath a path offers all of
+it at once, as `<path>/**`, of kind `service`, `device` or `stream`: the names in
+it are its own to know, and cost the router nothing. A call or a stream goes to
+the endpoint offered at its path; where there is none, to the nearest tree above
+it (`a/b/**` has `a/b` and all beneath). What is in a tree is its node's alone:
+an offer of another's there is `error(taken)`; one that was there before the tree
+stays. `resolve` answers a tree at the path it
+was offered at: for a pattern that names that path, and for a path that has no
+endpoint of its own and is in it. Offering one takes permission for all of it: a
+pattern of `offer` that ends in `**` and names its path. A connection is told of
+a tree where it may use something in it.
 
 ## 6. Regions
 
@@ -230,8 +242,26 @@ there is placed under that root whatever its `hello` says: its relative paths
 are taken from it, it offers and publishes only under it (`error(denied)`
 otherwise), and it is never a link (a router there could offer paths outside
 it). It calls, subscribes to and opens whatever the host's router offers, as
-far as it is allowed. Region handles cross the socket as on any other. A router
+far as it is permitted (§7.6). Region handles cross the socket as on any other. A router
 bounds how many connections come through one such socket.
+
+7.6 **Permissions.** A router holds for each connection what whoever is at its
+other end may do: for each of `offer`, `call`, `open`, `subscribe` and
+`publish`, the patterns of the paths it may name. Whoever made the connection,
+or the name it came through, wrote them; nothing a node says of itself changes
+them. **Where nothing is written, nothing is permitted**: the connection is
+answered its `hello` and `ping`, and `error(denied)` for everything else.
+
+- What a connection may do nothing with, it is not told of: not by `resolve`,
+  and over a link not by `offer`.
+- A subscription carries what both its pattern and the permissions name;
+  `denied` where the two have no path in common.
+- A `broadcast` is as a publication at `bus/broadcast` where its sender is
+  placed, and is heard by whoever may subscribe to that where they are.
+- Over a link each router writes its own for the other: what the other side's
+  nodes may use here, and which paths it may offer and publish here. A call
+  through several routers needs the permission at each.
+- An endpoint may refuse more, by actor (§9.3) or by what is asked.
 
 ## 8. What a router tells
 
@@ -252,13 +282,15 @@ Every router offers, at `bus/` under its root:
 reported as a bucket's upper bound.
 
 8.2 **The router is an object of its own bus**: its endpoints implement
-`openbus.router@0.2` -- `bus/stats`, `bus/topology`, `bus/verbs` and `bus/links`
-(read), `bus/telemetry` (§8.3), `bus/link` (its body an address: link this
-router to the router there; effect `external`), `bus/unlink` (its body a router or a root),
+`openbus.router@0.3` -- `bus/stats`, `bus/topology`, `bus/verbs` and `bus/links`
+(read), `bus/telemetry` (§8.3), `bus/link` (link this router to the router
+there; effect `external`: its body an address, or a JSON object with `to`, the
+address, and `permissions`, an object with the lists of §7.6, which are what the
+other side may do here), `bus/unlink` (its body a router or a root),
 `bus/system` (§7.5, where the router opens systems' sockets), and the topic
-`bus/trace`. Every one of them is called, and told of by `resolve`, under the
-router's authorization, like any other endpoint: a node that is kept to its
-own scope sees neither the bus nor who else is on it. Joining two machines'
+`bus/trace`. Every one of them is called, and told of by `resolve`, as far as
+it is permitted, like any other endpoint: a node that is kept to its own place
+sees neither the bus nor who else is on it. Joining two machines'
 buses is a call, and who may make it is decided the same way.
 
 8.3 **Everything on the bus is observable the same way**: an endpoint that
@@ -299,8 +331,9 @@ classes), `input` and `output` (JSON Schema), `approval` (`never`, `ask`).
 is asked; the answer is a `call` on the same channel.
 
 9.3 Every call carries field `actor`: the actor on whose behalf it is made,
-with its delegation chain (openas). A router decides whether the actor may
-call, subscribe to or offer a path, and records what it decided.
+with its delegation chain (openas). A router decides by the connection (§7.6)
+and records what it refused; what an actor may, the endpoint decides that knows
+what is asked, or whoever writes the permissions.
 
 9.4 **Control.** What drives a system as its user would -- a desktop's input,
 its displays (capture, record, attach), its compositor's control -- is
@@ -318,16 +351,60 @@ is never an agent's. An endpoint whose operations differ (a desktop's
 
 ## 11. Versions
 
-0.x versions only add: kinds, flags, codecs, fields, features. A field a reader
-does not know is ignored; a kind it does not know is skipped (§4.2).
+0.x versions only add to what travels: kinds, flags, codecs, fields, features. A
+field a reader does not know is ignored; a kind it does not know is skipped
+(§4.2).
 
 0.2 adds the `ivshmem` region kind (§6.2), a system's socket and `bus/system`
 (§7.5), logs as streams (§8.4) and control (§9.4).
 
+0.3 adds permissions (§7.6) and handover (§13). Frames are as they were; a router
+of 0.3 permits nothing where nothing is written, and one of 0.2 permitted all.
+
 ## 12. Conformance
 
-`openbus.conformance` checks a router through two connections it opens: the
+`openbus.conformance` checks a router through two connections it opens, to which
+everything is permitted: the
 handshake, offer and resolve, a call and its replies and a cancel, a
 subscription with a pattern and a retained topic, a broadcast, an event, a
 stream's credit, a frame of an unknown kind, an oversized payload, a withdrawal
 when a node leaves, and `bus/stats`, `bus/topology` and `bus/verbs`.
+
+## 13. Handover
+
+13.1 A program that can go on as another one of itself -- newer, or in another
+place -- offers `openbus.handover@0.1` at `node/<its id>/handover`. What goes from
+one to the other is **content in files**, in a format the program names. Never its
+memory, and never handles, permissions or keys: the next one gets those anew from
+whoever starts it, as they are then.
+
+13.2 The body of a call is a JSON object; `do` says what is asked. Moments are
+milliseconds since 1970.
+
+| `do` | With | Answer |
+|---|---|---|
+| `about` | | `writes`, the format it saves in; `reads`, those it goes on from; `state`: `acts`, `rests`, `waits` |
+| `save` | `into`, an empty directory; `by` and `until`, two moments | `saved`, the format: everything it holds is there and it **rests**, doing nothing but answer here; or `later`, why not now, and it goes on as it was |
+| `resume` | | it goes on from where it rested: nobody came after it |
+| `begin` | `term`, the count of those that acted, this one with them | the one before it has ended: it **acts** from here on. `no` where it has begun already |
+
+13.3 One that is started to go on finds the directory in the environment variable
+`OPENBUS_HANDOVER`. It reads, does nothing, and offers this interface when it is
+ready: it **waits** then for `begin`. One that cannot go on from what is there ends.
+It does not pass the variable on.
+
+13.4 Whoever moves it goes in this order: `save`; give a copy of what was saved to
+the next one and start it; wait until it offers the interface; end the first and
+see that it has ended; `begin`. Where any step before that end fails, the next one is
+ended, its copy dropped, and the first is told to `resume`: nothing has happened.
+So never do two act: the first rests from `saved` on, the next waits for `begin`.
+
+13.5 A program that rests goes on by itself at `until`, since whoever moved it may be
+gone. Who ends it does so before that moment, or calls it off and begins again. One
+that has not saved everything by `by` goes on, answers `later`, and what it wrote
+counts for nothing.
+
+13.6 What a program does to the world outside is not in its files. It notes that it
+is about to do something before it does it, and that it did it after; of a thing of
+which only the first is noted, the next one does not know whether it was done. It asks,
+and does not do it again.

@@ -73,6 +73,20 @@ bool valid_pattern(std::string_view p) {
            && std::ranges::all_of(s, [](std::string_view x) { return x == "*" || x == "**" || valid_segment(x); });
 }
 
+std::optional<std::string_view> tree_of(std::string_view offered) {
+    return offered.size() > 3 && offered.ends_with("/**") ? std::optional{offered.substr(0, offered.size() - 3)} : std::nullopt;
+}
+bool valid_offer(std::string_view p) { return p.size() <= kMaxPath && valid_path(tree_of(p).value_or(p)); }
+std::vector<std::string> answers_at(std::string_view path) {
+    std::vector<std::string> out {std::string{path}};
+    for (auto rest = path;;) {
+        out.push_back(std::string{rest} + "/**");
+        const auto cut = rest.rfind('/');
+        if (cut == rest.npos) return out;
+        rest = rest.substr(0, cut);
+    }
+}
+
 bool matches(std::string_view pattern, std::string_view path) {
     const auto pat = segments(pattern), got = segments(path);
     // Segment by segment. `**` takes nothing at first, and one segment more each time what follows it does not fit: of
@@ -95,10 +109,57 @@ bool matches(std::string_view pattern, std::string_view path) {
     return std::all_of(pat.begin() + static_cast<std::ptrdiff_t>(i), pat.end(), [](std::string_view p) { return p == "**"; });
 }
 
+bool meet(std::string_view pattern, std::string_view other) {
+    const auto a = segments(pattern), b = segments(other);
+    // From the end: whether what is left of each names some path together. `**` ends here, or takes one segment more of the other's.
+    std::vector<char> next(b.size() + 1, 0), now(b.size() + 1, 0);
+    for (auto i = a.size() + 1; i-- > 0;) {
+        for (auto j = b.size() + 1; j-- > 0;) {
+            const bool any_a = i < a.size() && a[i] == "**", any_b = j < b.size() && b[j] == "**";
+            if (i == a.size() && j == b.size()) now[j] = 1;
+            else if (any_a || any_b) now[j] = (any_a && next[j]) || (any_b && now[j + 1]) || (any_a && j < b.size() && now[j + 1]) || (any_b && i < a.size() && next[j]);
+            else now[j] = i < a.size() && j < b.size() && (a[i] == b[j] || a[i] == "*" || b[j] == "*") && next[j + 1];
+        }
+        std::swap(next, now);
+    }
+    return next[0] != 0;
+}
+
 std::string_view name_of(EndpointKind k) { return kEndpointKinds[static_cast<std::size_t>(k)]; }
 std::optional<EndpointKind> endpoint_kind(std::string_view s) { return lookup_<EndpointKind>(s, kEndpointKinds); }
 std::string_view name_of(Scope s) { return kScopes[static_cast<std::size_t>(s)]; }
 std::optional<Scope> scope(std::string_view s) { return lookup_<Scope>(s, kScopes); }
+
+// ── permissions ─────────────────────────────────────────────────────
+
+std::string_view name_of(May what) { return std::array<std::string_view, 5>{"offer", "call", "open", "subscribe", "publish"}[static_cast<std::size_t>(what)]; }
+
+Permissions Permissions::all() { return under({}); }
+Permissions Permissions::under(std::string_view path) {
+    const std::vector<std::string> there {path.empty() ? std::string{"**"} : std::string{path} + "/**"};
+    return {.offer = there, .call = there, .open = there, .subscribe = there, .publish = there};
+}
+std::vector<std::string>& Permissions::of(May what) {
+    switch (what) {
+        case May::offer: return offer;
+        case May::call: return call;
+        case May::open: return open;
+        case May::subscribe: return subscribe;
+        case May::publish: break;
+    }
+    return publish;
+}
+const std::vector<std::string>& Permissions::of(May what) const { return const_cast<Permissions*>(this)->of(what); }
+bool Permissions::allows(May what, std::string_view path) const {
+    const auto tree = what == May::offer ? tree_of(path) : std::nullopt;
+    return std::ranges::any_of(of(what), [&](const std::string& pattern) { return tree ? pattern.ends_with("**") && matches(pattern, *tree) : matches(pattern, path); });
+}
+bool Permissions::names_any(std::string_view offered) const {
+    const bool tree = tree_of(offered).has_value();
+    return std::ranges::any_of(std::array{May::call, May::open, May::subscribe, May::publish, May::offer}, [&](May what) {
+        return std::ranges::any_of(of(what), [&](const std::string& pattern) { return tree ? meet(pattern, offered) : matches(pattern, offered); });
+    });
+}
 
 // ── frames ──────────────────────────────────────────────────────────
 

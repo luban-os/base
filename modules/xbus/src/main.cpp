@@ -84,7 +84,7 @@ std::string human_ns(std::uint64_t ns) {
 // ── router ──────────────────────────────────────────────────────────
 
 int router(const Args& a) {
-    luban::xbus::RouterOptions o;
+    luban::xbus::RouterOptions o {.permissions = openbus::Permissions::all()};    // whoever starts it, by the rights of the name
     o.root = a.option("--root").value_or(luban::xbus::host_root());
     for (const auto& l : a.options.contains("--listen") ? a.options.at("--listen") : std::vector<std::string>{luban::xbus::default_address().text()}) {
         auto at = luban::xbus::Address::parse(l);
@@ -323,7 +323,7 @@ int bench(const Args& a) {
         std::filesystem::create_directories(dir, ec);
         scratch.dir = dir;
         const luban::xbus::Address at{"local", (dir / "router.sock").string()};
-        own = std::make_unique<luban::xbus::Router>(luban::xbus::RouterOptions{.root = "host/bench", .listen = {at}});
+        own = std::make_unique<luban::xbus::Router>(luban::xbus::RouterOptions{.root = "host/bench", .listen = {at}, .permissions = openbus::Permissions::all()});
         if (auto l = own->listen(); !l) { std::println(std::cerr, "xbus bench: {}", l.error()); return 1; }
         running = std::jthread([&] { own->run(stop); });
         use.options["--router"] = {at.text()};

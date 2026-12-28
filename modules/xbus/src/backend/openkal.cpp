@@ -50,6 +50,7 @@ constexpr std::uintptr_t kMessages = m::KAL_CONN_MESSAGE_M | m::KAL_CONN_HANDLES
 constexpr std::size_t kPiece = 65536;                    // what is received, and sent, at a time
 constexpr std::size_t kBrought = 64;                     // the most handles one of openkal's messages brings
 constexpr auto kLinger = std::chrono::milliseconds(200);
+constexpr int kGone = 128;                               // so many that came and went, one after the other, before the listener rests
 constexpr auto kTaken = std::chrono::seconds(2);         // how long a connection waits where so many wait already that none is let in
 
 bool passes_memory() { return kal::conn::has(kal::conn::stream_handles); }
@@ -121,13 +122,15 @@ struct Source {
     int outstanding { 0 };                   // operations not handed back
     bool released { false }, failed { false }, ended { false };
     bool receiving { false }, sending { false };
-    // What came and was not read yet; the connections not taken yet.
-    std::vector<char> in;
+    // What came and was not read yet; the connections not taken yet. Of its room nothing is written that did not come: a
+    // connection that says little costs a page, and there may be thousands.
+    std::unique_ptr<char[]> in;
     std::size_t in_size { 0 }, in_at { 0 };
     kal_message room {};
     std::array<kal_handle, kBrought> brought {};
     std::vector<Handle> handles;
     std::deque<std::uintptr_t> accepted;
+    int gone { 0 };                          // the last ones to come were gone before they were taken
     // What was written and has not left; what is leaving.
     std::string out, leaving;
     std::vector<Handle> out_handles, leaving_handles;
@@ -166,8 +169,8 @@ struct Loop::State {
             submit(s, kal_event_accept(queue, kal_listener{s.word}, tag(s, false)), s.receiving);
             return;
         }
-        s.in.resize(kPiece);
-        s.room = {sizeof(kal_message), s.in.data(), s.in.size(), s.brought.data(), s.messages || passes_memory() ? s.brought.size() : 0};
+        if (!s.in) s.in = std::make_unique_for_overwrite<char[]>(kPiece);
+        s.room = {sizeof(kal_message), s.in.get(), kPiece, s.brought.data(), s.messages || passes_memory() ? s.brought.size() : 0};
         submit(s, kal_event_recv(queue, kal_conn{s.word}, &s.room, tag(s, false)), s.receiving);
     }
 
@@ -200,8 +203,9 @@ struct Loop::State {
         } else {
             s.receiving = false;
             if (s.what == Source::What::listener) {
-                if (c.result == 0 && c.word) s.accepted.push_back(c.word);
-                else if (c.result != -kal_err_closed) s.failed = s.ended = true;
+                // Only a want of room is the listener's own, and lasts. Anything else was one connection's, and it has gone.
+                if (c.result == 0 && c.word) { s.accepted.push_back(c.word); s.gone = 0; }
+                else if (c.result == -kal_err_no_memory || (c.result != -kal_err_closed && ++s.gone >= kGone)) { s.failed = s.ended = true; s.gone = 0; }
             } else if (c.result <= 0) {
                 s.ended = true;
                 s.failed = s.failed || (c.result < 0 && c.result != -kal_err_closed);
@@ -351,6 +355,8 @@ std::expected<std::vector<Handle>, std::string> listen(std::string_view scheme, 
     // A router with a backend of descriptors holds no lock; it answers.
     if (held == kal_err_again || (at->bytes && reach(*at->bytes, false)) || (held != kal_ok && at->messages && reach(*at->messages, true)))
         return std::unexpected(std::format("a router already answers at {}", first.string()));
+    // Where nothing comes of it, whoever tries again finds nobody.
+    const std::unique_ptr<kal_file, void (*)(kal_file*)> held_until {&lock, [](kal_file* one) { if (one->h) kal::fs::close(*one); }};
     std::vector<Handle> out;
     for (const auto& [path, messages] : {std::pair{at->messages, true}, std::pair{at->bytes, false}}) {
         if (!path) continue;
@@ -360,7 +366,8 @@ std::expected<std::vector<Handle>, std::string> listen(std::string_view scheme, 
         const auto here = p->at();
         kal_listener l {};
         if (const int e = kal_conn_listen(messages ? kMessages : passes_memory() ? m::KAL_CONN_HANDLES_M : 0, &here, &l); e != kal_ok)
-            return std::unexpected(std::format("cannot listen at {} (openkal {})", path->string(), e));
+            return std::unexpected(e == kal_err_not_supported ? std::format("cannot listen at {}: a file system like that one holds no sockets", path->string())
+                                                              : std::format("cannot listen at {} (openkal {})", path->string(), e));
         auto s = std::make_unique<Source>();
         s->what = Source::What::listener;
         s->messages = messages;
@@ -401,7 +408,7 @@ std::optional<Received> read(const Handle& h, std::span<char> buf) {
     if (!s) return std::nullopt;
     if (s->in_at < s->in_size) {
         Received r{.bytes = std::min(buf.size(), s->in_size - s->in_at), .handles = std::exchange(s->handles, {})};
-        std::memcpy(buf.data(), s->in.data() + s->in_at, r.bytes);
+        std::memcpy(buf.data(), s->in.get() + s->in_at, r.bytes);
         s->in_at += r.bytes;
         return r;
     }

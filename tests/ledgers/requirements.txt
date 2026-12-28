@@ -359,6 +359,15 @@ XBUS-OBSERVE
 # and its properties, and is found by interface whoever offers it; a composite object (a virtual
 # device of members on other nodes) implements its members' interface and is found as one of them
 XBUS-OBJECTS
+# what whoever is at the other end of a connection may offer, call, open, subscribe to and publish is
+# written by whoever made the connection; nothing written, nothing permitted and nothing told
+XBUS-PERMISSIONS
+# a program goes on as another one of itself (openbus.handover@0.1): what it saved is there, the
+# next acts only when it is told that the one before has ended, and where none comes it goes on
+XBUS-HANDOVER
+# a connection over a stream that something else carries (carry): it is read and written apart
+# from the router, one that takes nothing is ended, and either end may go at any moment
+XBUS-CARRY
 
 # an XBus router is an object of its own bus (openbus.router@0.1: bus/stats, topology, verbs,
 # links, link, unlink, trace): two machines' buses are joined and parted by a call, and across

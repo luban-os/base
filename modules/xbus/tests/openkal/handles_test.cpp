@@ -38,7 +38,7 @@ struct Running {
     luban::xbus::Router router;
     std::atomic<bool> stop { false };
     std::jthread thread;
-    explicit Running(std::vector<Address> at) : router({.root = "host/test", .listen = std::move(at)}) {
+    explicit Running(std::vector<Address> at) : router({.root = "host/test", .listen = std::move(at), .permissions = openbus::Permissions::all()}) {
         if (auto l = router.listen(); !l) throw std::runtime_error(l.error());
         thread = std::jthread([this] { router.run(stop); });
     }
@@ -235,7 +235,7 @@ UTest Xbus__ARouterThatStandsStillHoldsNobody{"Xbus.ARouterThatStandsStillHoldsN
     if (!kal_timeout_conn_open) skip("this loader is older than openkal 0.27.6");
     const Home home("xbus-still");
     const Address at{"local", (home.root / "bus").string()};
-    luban::xbus::Router router({.root = "host/test", .listen = {at}});
+    luban::xbus::Router router({.root = "host/test", .listen = {at}, .permissions = openbus::Permissions::all()});
     expect(fatal(static_cast<bool>(router.listen())));    // and is never run
     std::vector<std::unique_ptr<luban::xbus::RawConnection>> wait;
     auto began = std::chrono::steady_clock::now();

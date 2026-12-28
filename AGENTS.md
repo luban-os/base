@@ -1,8 +1,7 @@
 # AGENTS.md
 
-`luban-os/base` is what two or more of xlings, Luban, xdesk and ohal use (README.md). Its design is
-xlings' `.agents/docs/2026-12-11-ecosystem-unified-design.md` (supplement three: the split) and
-`2026-12-12-luban-repos-and-desktop-design.md` §3 (what belongs here).
+`luban-os/base` is what two or more of xlings, Luban, xdesk and ohal use (README.md). A package that one of
+them alone uses belongs to that one.
 
 ## Rules
 
