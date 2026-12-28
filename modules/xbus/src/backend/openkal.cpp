@@ -174,6 +174,16 @@ struct Loop::State {
         submit(s, kal_event_recv(queue, kal_conn{s.word}, &s.room, tag(s, false)), s.receiving);
     }
 
+    // One of the handles names nothing any more, as a unit does whose programs have ended and whose group the system has removed, and goes
+    // nowhere. What is said beside them goes without: the other side is given none, as over a way that carries none. False: none is left to
+    // blame, and it is the connection.
+    static bool without_handles(Source& s) {
+        if (s.left != 0 || s.carried.empty()) return false;
+        s.carried.clear();
+        s.leaving_handles.clear();
+        return true;
+    }
+
     void send(Source& s) {
         if (s.sending || s.failed || s.what == Source::What::listener) return;
         if (s.left == s.leaving.size()) {
@@ -184,10 +194,14 @@ struct Loop::State {
             for (const auto& h : s.leaving_handles) s.carried.push_back({h.kind(), static_cast<std::uintptr_t>(h.value())});
             s.left = 0;
         }
-        const bool first = s.left == 0;
-        s.message = {sizeof(kal_message), s.leaving.data() + s.left, s.leaving.size() - s.left, first ? s.carried.data() : nullptr,
-                     first ? s.carried.size() : 0};
-        submit(s, kal_event_send(queue, kal_conn{s.word}, &s.message, tag(s, true)), s.sending);
+        int e = kal_ok;
+        do {
+            const bool first = s.left == 0;
+            s.message = {sizeof(kal_message), s.leaving.data() + s.left, s.leaving.size() - s.left, first ? s.carried.data() : nullptr,
+                         first ? s.carried.size() : 0};
+            e = kal_event_send(queue, kal_conn{s.word}, &s.message, tag(s, true));
+        } while (e != kal_ok && e != kal_err_again && without_handles(s));
+        submit(s, e, s.sending);
     }
 
     void completed(const kal_completion& c) {
@@ -196,7 +210,7 @@ struct Loop::State {
         --s.outstanding;
         if (c.tag & 1) {
             s.sending = false;
-            if (c.result < 0) s.failed = true;
+            if (c.result < 0) s.failed = !without_handles(s);
             else s.left += static_cast<std::size_t>(c.result);
             if (s.left == s.leaving.size() || s.failed) s.leaving_handles.clear();
             if (!s.released) send(s);
