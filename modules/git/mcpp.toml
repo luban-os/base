@@ -13,5 +13,5 @@ kind = "lib"
 [dependencies]
 luban.http = { path = "../http" }        # the proxy of an address
 mcpplibs.tinyhttps = "0.3.10"
-mcpplibs.os = "0.4.26"
+mcpplibs.os = "0.4.27"
 mcpplibs.mwrap = { version = "2026.12.23.1", features = ["libgit2"] }
