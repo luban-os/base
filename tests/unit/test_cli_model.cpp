@@ -52,6 +52,32 @@ UTest CliModel__HelpShowsTheCommonCommandsAndSaysHowToSeeTheRest{"CliModel.HelpS
     expect(eq(all.find("help --all"), std::string::npos)) << "nothing held back, nothing to point at\n" << all;
 }};
 
+// Categories, examples and the headings of options are data: a program draws
+// its own pages of them, and another program reads them.
+UTest CliModel__CommandsHaveACategoryAndExamples{"CliModel.CommandsHaveACategoryAndExamples", tag{"area:cli"}, clause{"LUBAN-CLI-LEVELS"}, [] {
+    const spec::CommandSpec root{.name = "tool",
+        .children = {{.name = "list", .description = "what there is", .group = "things"},
+                     {.name = "prune", .description = "what nobody uses", .level = spec::Level::More, .group = "things"},
+                     {.name = "add", .description = "one more", .options = {{.syntax = "--from <FILE>", .description = "as it says", .group = "Where from"}, {.syntax = "--quiet", .description = "no words"}},
+                      .group = "making", .examples = {{"tool add x", "one of them"}}}},
+        .groups = {{"things", "Things", "what there is"}, {"making", "Making", "new ones"}}};
+    const auto names = [&](std::string_view group, spec::Level upto) {
+        return spec::commands_of(root, group, upto) | std::views::transform(&spec::CommandSpec::name) | std::ranges::to<std::vector>();
+    };
+    expect(eq(names("things", spec::Level::Common), std::vector<std::string>{"list"}));
+    expect(eq(names("things", spec::Level::More), std::vector<std::string>{"list", "prune"}));
+    expect(names("list", spec::Level::Expert).empty() && spec::group_in(root, "list") == nullptr);
+    expect(fatal(spec::group_in(root, "making") != nullptr));
+    expect(eq(spec::group_in(root, "making")->heading, std::string{"Making"}));
+    const auto json = spec::help_json(root);
+    expect(eq(json["groups"][0]["name"].get<std::string>(), std::string{"things"}) && eq(json["subcommands"][1]["group"].get<std::string>(), std::string{"things"}));
+    const auto& add = json["subcommands"][2];
+    expect(eq(add["examples"][0]["command"].get<std::string>(), std::string{"tool add x"}));
+    expect(eq(add["options"][0]["group"].get<std::string>(), std::string{"Where from"}) && !add["options"][1].contains("group"));
+    // What has none of it says nothing of it.
+    expect(!spec::help_json(root.children[0]).contains("examples") && !spec::help_json(root.children[0]).contains("groups"));
+}};
+
 UTest CliModel__AMistypedCommandOrOptionGetsTheNearestNames{"CliModel.AMistypedCommandOrOptionGetsTheNearestNames", tag{"area:cli"}, clause{"LUBAN-CLI-SUGGEST"}, [] {
     expect(eq(spec::suggest(tree(), tree(), "entr"), std::vector<std::string>{"enter"}));
     expect(eq(spec::suggest(tree(), tree(), "exprot").front(), "export"));

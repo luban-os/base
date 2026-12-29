@@ -29,6 +29,23 @@ struct OptionSpec {
     // that cannot act on it ignores it). Declared on the root.
     bool global { false };
     Level level { Level::Common };
+    // The heading it stands under among the command's options, as its text;
+    // empty: the options without a heading of their own.
+    std::string group {};
+};
+
+// A command line that can be given as it is, and what it does.
+struct Example {
+    std::string command;
+    std::string purpose;
+};
+
+// A category of commands: what `help <name>` is typed with, its heading, and
+// a line about it.
+struct GroupSpec {
+    std::string name;
+    std::string heading;
+    std::string description;
 };
 
 struct CommandSpec {
@@ -48,6 +65,11 @@ struct CommandSpec {
     // On the root: words that are not commands, each with what to type
     // instead (`uninstall` -> `remove`). A usage error says it; nothing runs.
     std::vector<std::pair<std::string, std::string>> synonyms;
+    // The name of the category it belongs to, one of the root's `groups`.
+    std::string group {};
+    std::vector<Example> examples {};
+    // On the root: the categories, in the order they are shown.
+    std::vector<GroupSpec> groups {};
 };
 
 struct ParsedManualArgs {
@@ -67,6 +89,12 @@ const CommandSpec* find_in(const CommandSpec& root, std::span<const std::string_
 
 // `-g, --global` / `--ttl <SECONDS>` -> {"-g", "--global"} / {"--ttl"}.
 std::vector<std::string_view> option_aliases(const OptionSpec& option);
+
+// The root's category of that name, or null.
+const GroupSpec* group_in(const CommandSpec& root, std::string_view name);
+
+// The commands of a category, at `upto` or below, in the tree's order.
+std::vector<const CommandSpec*> commands_of(const CommandSpec& root, std::string_view group, Level upto);
 
 // The root's options every command accepts.
 std::vector<const OptionSpec*> global_options_of(const CommandSpec& root);
