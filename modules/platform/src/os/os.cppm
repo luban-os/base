@@ -207,12 +207,18 @@ namespace platform_impl {
         std::intptr_t handle_ { -1 };
     };
 
-    // Run `target` in place of this process: same arguments, same argv[0], so a shim handed to the
-    // entry binary still dispatches under its own name, with XLINGS_HANDOFF=1. POSIX replaces the
-    // image; Windows starts it, waits, and answers its exit code. Returns nothing when it could not
-    // happen, and then the caller runs itself -- that is the pre-handoff behaviour, not an error.
+    // Run `target` in place of this process, started as argv[0], with this process's arguments and
+    // XLINGS_HANDOFF=1. A shim passes the name it was started under, by which the entry binary
+    // dispatches; a caller that found a program passes the program's own path. POSIX replaces the
+    // image with `argv`; Windows starts it, waits, and answers its exit code. Returns nothing when it
+    // could not happen, and then the caller runs itself -- that is the pre-handoff behaviour, not an
+    // error.
     export std::optional<int> handoff_exec(const std::filesystem::path& target,
                                            int argc, char* argv[]);
+
+    // A command line of Windows with `name` as its first word; every character behind that word as it
+    // was, since quoting arguments anew is where they get mangled.
+    export std::wstring named_command_line(std::wstring_view line, std::wstring_view name);
 
     // ─── What platform.cpp builds on ───
 

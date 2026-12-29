@@ -104,6 +104,7 @@ namespace platform {
     export using platform_impl::FileIdentity;
     export using platform_impl::file_identity;
     export using platform_impl::handoff_exec;
+    export using platform_impl::named_command_line;
     export using platform_impl::FileLock;
 
     // Who this program runs as, owners and the sudo invoker are the host door's

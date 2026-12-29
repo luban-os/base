@@ -627,6 +627,17 @@ void make_files_executable(const std::filesystem::path& dir) {
 
 bool can_write(const std::filesystem::path& p) { return os::fs::writable(p); }
 
+std::wstring named_command_line(std::wstring_view line, std::wstring_view name) {
+    // The first word ends at a blank outside quotes; a backslash is a character of it (the C runtime's rule for it alone).
+    std::size_t at = 0;
+    for (bool quoted = false; at < line.size() && (quoted || (line[at] != L' ' && line[at] != L'\t')); ++at)
+        if (line[at] == L'"') quoted = !quoted;
+    std::wstring named;
+    named.reserve(name.size() + 2 + line.size() - at);
+    named.append(L"\"").append(name).append(L"\"").append(line.substr(at));
+    return named;
+}
+
 }  // namespace luban::platform_impl
 
 namespace luban::platform {

@@ -294,11 +294,10 @@ std::optional<FileIdentity> file_identity(const std::filesystem::path& p) {
     }
 
 std::optional<int> handoff_exec(const std::filesystem::path& target,
-                                int, char*[]) {
-        // The command line is passed through as the OS gave it, not rebuilt
-        // from argv: re-quoting is where arguments get mangled, and argv[0]
-        // must stay the shim's own spelling for dispatch to see its name.
-        std::wstring cmdline = ::GetCommandLineW();
+                                int argc, char* argv[]) {
+        if (argc < 1 || argv == nullptr || argv[0] == nullptr) return std::nullopt;
+        // The arguments are the command line the OS gave, not rebuilt from argv.
+        const auto cmdline = named_command_line(::GetCommandLineW(), std::filesystem::path(argv[0]).wstring());
         std::vector<wchar_t> buf(cmdline.begin(), cmdline.end());
         buf.push_back(L'\0');
 
