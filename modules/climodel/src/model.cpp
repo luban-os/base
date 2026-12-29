@@ -70,6 +70,18 @@ std::vector<std::string_view> option_aliases(const OptionSpec& option) {
     return aliases;
 }
 
+const GroupSpec* group_in(const CommandSpec& root, std::string_view name) {
+    const auto it = std::ranges::find(root.groups, name, &GroupSpec::name);
+    return it == root.groups.end() ? nullptr : &*it;
+}
+
+std::vector<const CommandSpec*> commands_of(const CommandSpec& root, std::string_view group, Level upto) {
+    std::vector<const CommandSpec*> out;
+    for (const auto& child : root.children)
+        if (child.group == group && child.level <= upto) out.push_back(&child);
+    return out;
+}
+
 std::vector<const OptionSpec*> global_options_of(const CommandSpec& root) {
     std::vector<const OptionSpec*> options;
     for (const auto& option : root.options)
@@ -193,14 +205,21 @@ nlohmann::json help_json(const CommandSpec& command) {
     // agent reads it before it runs anything.
     if (!command.effect.empty()) value["effect"] = command.effect;
     if (!command.scope.empty()) value["scope"] = command.scope;
+    if (!command.group.empty()) value["group"] = command.group;
+    for (const auto& g : command.groups)
+        value["groups"].push_back({{"name", g.name}, {"heading", g.heading}, {"description", g.description}});
+    for (const auto& e : command.examples)
+        value["examples"].push_back({{"command", e.command}, {"purpose", e.purpose}});
     value["arguments"] = nlohmann::json::array();
     value["options"] = nlohmann::json::array();
     value["subcommands"] = nlohmann::json::array();
     for (const auto& a : command.arguments)
         value["arguments"].push_back({{"name", a.name}, {"description", a.description},
                                       {"required", a.required}, {"variadic", a.variadic}});
-    for (const auto& o : command.options)
+    for (const auto& o : command.options) {
         value["options"].push_back({{"syntax", o.syntax}, {"description", o.description}, {"global", o.global}});
+        if (!o.group.empty()) value["options"].back()["group"] = o.group;
+    }
     for (const auto& child : command.children) value["subcommands"].push_back(help_json(child));
     return value;
 }
