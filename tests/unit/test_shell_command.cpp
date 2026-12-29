@@ -67,3 +67,15 @@ UTest ShellCommand__PlainWordsSplitAndShellSyntaxDoesNot{"ShellCommand.PlainWord
                               "FOO=1 prog", "prog `id`", "prog 'unclosed", ""})
         expect(!static_cast<bool>(split(shell))) << shell;
 }};
+
+// A program another one stands in for is started under the name it is given: with the shim's own, a copy of a runner
+// looked beside the shim for its launch record. Behind the name every character is as it was.
+UTest CommandLine__TheFirstWordIsTheNameGiven{"CommandLine.TheFirstWordIsTheNameGiven", [] {
+    const auto named = [](std::wstring_view line) { return luban::platform::named_command_line(line, LR"(C:\p q\luban.exe)"); };
+    expect(named(LR"(luban  run -- "a b" \"c\" d\)") == LR"("C:\p q\luban.exe"  run -- "a b" \"c\" d\)");
+    expect(named(LR"("C:\sub os\bin\luban.exe" ls)") == LR"("C:\p q\luban.exe" ls)");
+    expect(named(LR"(C:\"sub os"\luban.exe ls)") == LR"("C:\p q\luban.exe" ls)");
+    expect(named(LR"("C:\sub os\bin\luban.exe")") == LR"("C:\p q\luban.exe")");
+    expect(named(L"luban\tls") == L"\"C:\\p q\\luban.exe\"\tls");
+    expect(named(L"") == LR"("C:\p q\luban.exe")");
+}};
