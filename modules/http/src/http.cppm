@@ -56,12 +56,16 @@ struct DownloadFileResult {
     std::string etag;
     std::string lastModified;
     FailureKind failure { FailureKind::None };
+    // Whether anything came from the source: false for a connection that was not made, or carried nothing.
+    bool answered { true };
 };
 
 struct DownloadOptions {
     std::filesystem::path destFile;
     std::vector<std::string> urls;          // primary + fallbacks, tried in order
     int retryCount        { 3 };
+    // How long a source may take to answer, all its attempts together: one that is refused at once is asked again, one
+    // that is silent for this long is given up for good (`onUnanswered`).
     int connectTimeoutSec { 30 };
     int maxTimeSec        { 600 };
     int totalTimeoutSec   { 0 }; // zero keeps the historical no-total-bound policy
@@ -90,6 +94,8 @@ struct DownloadOptions {
     // aborts). Used by the downloader to penalize degraded hosts.
     std::function<void(const std::string& url, const std::string& error)>
         onUrlAttemptFailed;
+    // Called once for a source that is given up because it did not answer, with how long it was waited for.
+    std::function<void(const std::string& url, double seconds)> onUnanswered;
     // Per-URL acceptance hook: called after a successful transfer with the
     // source URL. Return empty to accept; return an error message to
     // REJECT the candidate — the file is removed, onUrlAttemptFailed
