@@ -34,17 +34,23 @@ std::vector<sp::Unmet> lacks(const Caps& caps, const in::Intent& i) {
     if (i.disable_userns && i.environment) lack("userns", "openkal does not forbid a name space made inside");
     for (const auto* grant : {"gpu", "camera", "display", "audio", "ssh-agent", "dbus"})
         if (i.grants.contains(grant)) lack(grant, "openkal gives directories, and this is a device or a socket");
-    // A file is held to reading by the place it is in: within one that is written it is written.
-    const auto written = [&](const in::Grant& file) {
+    // A file is held to reading by the place it is in: within one that is written it is written. And nothing is put into a
+    // directory of this machine's: a file there is the one it has at that name, or bwrap's to show.
+    const auto there_already = [](const in::Grant& file, const in::Grant& directory, const fs::path& rest) {
+        std::error_code ec;
+        return file.writable && fs::equivalent(fs::path(directory.source) / rest, file.source, ec) && !ec;
+    };
+    const auto misplaced = [&](const in::Grant& file) {
         return std::ranges::any_of(i.mounts, [&](const in::Grant& g) {
             const auto rest = fs::path(file.inside).lexically_relative(g.inside);
-            return g.writable && !rest.empty() && rest != "." && *rest.begin() != "..";
+            return g.writable && !rest.empty() && rest != "." && *rest.begin() != ".." && !there_already(file, g, rest);
         });
     };
     for (const auto& mount : i.mounts) {
         std::error_code ec;
-        if (mount.writable || mount.refused || !fs::is_regular_file(mount.source, ec) || !written(mount)) continue;
-        lack("fs", std::format("openkal keeps a directory from being written, and {} is a file in one that is", mount.source));
+        if (mount.refused || !fs::is_regular_file(mount.source, ec) || !misplaced(mount)) continue;
+        lack("fs", mount.writable ? std::format("openkal gives directories, and {} is a file to be shown in one that is written", mount.source)
+                                  : std::format("openkal keeps a directory from being written, and {} is a file in one that is", mount.source));
         break;
     }
     if (std::ranges::any_of(i.mounts, &in::Grant::device)) lack("devices", "openkal gives directories, and no device");

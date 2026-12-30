@@ -131,6 +131,15 @@ UTest SubosPlaces__MountsAreSaidAsDirectories{"SubosPlaces.MountsAreSaidAsDirect
     // Nothing of the host's is touched to make it fit: a file in a directory that is written stays, and is said.
     expect(refused({{MountKind::Bind, identity.string(), "/id/"}, {MountKind::RoBind, (identity / "secret").string(), "/id/secret"}}).contains("cannot be kept from being written"));
     expect(eq(tk::read_file(identity / "secret"), "s"));
+    // A file for a name the host's directory does not have is not put there, and leaves nothing.
+    expect(refused({{MountKind::Bind, identity.string(), "/id"}, {MountKind::Bind, (host / "a").string(), "/id/new"}}).contains("cannot be put into"));
+    expect(!fs::exists(fs::symlink_status(identity / "new")));
+    // A directory to mount on is made beneath a written one, and never through a link that lies in it.
+    fs::create_directories(home.root() / "elsewhere");
+    fs::create_directory_symlink(home.root() / "elsewhere", identity / "planted");
+    expect(refused({{MountKind::Bind, identity.string(), "/id"}, {MountKind::Tmpfs, "", "/id/planted/made"}}).contains("is a link"));
+    expect(!fs::exists(home.root() / "elsewhere/made"));
+    fs::remove(identity / "planted");
     expect(refused({{MountKind::RoBind, host.string(), "/h"}, {MountKind::Tmpfs, "", "/h/nowhere"}}).contains("no directory there to cover"));
 }};
 
@@ -205,6 +214,20 @@ UTest SubosPlaces__OpenkalIsTakenWhereItHoldsAllThatIsAsked{"SubosPlaces.Openkal
     expect(eq(refused_for(luban::subos::backend::compile(dev, view, caps(true, false), kept)), "storage: xlings install bwrap"));
     const auto in_memory = luban::subos::backend::compile(dev, view, caps(true, true), kept);
     expect(in_memory && in_memory->backend == sp::Backend::Bwrap);
+    // A file to be shown in a directory that is written is bwrap's to show, but for the one it has at that name.
+    const auto project = home.root() / "project", other = home.root() / "other";
+    tk::write_file(project / "made", "m");
+    tk::write_file(other / "file", "f");
+    auto shown = dev;
+    shown.mounts.push_back({.src = project.string(), .dst = "/work", .rw = true, .mode_given = true});
+    auto same = shown;
+    same.mounts.push_back({.src = (project / "made").string(), .dst = "/work/made", .rw = true, .mode_given = true});
+    shown.mounts.push_back({.src = (other / "file").string(), .dst = "/work/file", .rw = true, .mode_given = true});
+    auto plain = kept;
+    plain.storage = sp::Storage::Shared;
+    const auto beside = luban::subos::backend::compile(shown, view, caps(true, true), plain), at_its_name = luban::subos::backend::compile(same, view, caps(true, true), plain);
+    expect(beside && beside->backend == sp::Backend::Bwrap);
+    expect(at_its_name && at_its_name->backend == sp::Backend::Openkal);
     // A bwrap that is here and cannot start is not to be installed again.
     auto unusable = caps(true, true);
     unusable.bwrap->usable = false;

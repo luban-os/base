@@ -31,6 +31,16 @@ std::string plain(const std::string& path) {
     return text;
 }
 
+// Whether a name on the way from `in` to `rest` beneath it is a link: a program that wrote there before chose where it
+// leads, and what is made here for a start is made with the rights of whoever starts it.
+bool by_a_link(const fs::path& in, const std::string& rest) {
+    auto at = in;
+    std::error_code ec;
+    for (const auto& name : fs::path(rest))
+        if (at /= name; fs::is_symlink(fs::symlink_status(at, ec))) return true;
+    return false;
+}
+
 class Layout {
 public:
     Layout(std::span<const spec::MountOp> mounts, fs::path own) : mounts_(mounts.begin(), mounts.end()), own_(std::move(own)) {
@@ -80,6 +90,7 @@ private:
         std::error_code ec;
         if (fs::is_directory(name, ec)) return std::nullopt;
         if (!in.own && !in.write) return std::format("{} is only read, and has no directory there to cover", in.at);
+        if (!in.own && by_a_link(in.from, below(at, in.at))) return std::format("what is there in {} is a link, and no directory is made where it leads", in.at);
         fs::create_directories(name, ec);
         return ec ? std::optional(std::format("no directory could be made for it: {}", ec.message())) : std::nullopt;
     }
@@ -119,8 +130,8 @@ private:
             // What is the host's stays as it is. The same file, by the same right, is there already.
             const bool there = fs::exists(fs::symlink_status(name, ec));
             if (there && in.write == (mount.kind == MountKind::Bind) && fs::equivalent(name, source, ec) && !ec) return std::nullopt;
-            if (there && in.write) return std::format("a file of {} cannot be kept from being written where that is", in.at);
-            if (there || !in.write) return std::format("a file cannot be put over one of {}, which is the host's", in.at);
+            if (there && in.write && mount.kind != MountKind::Bind) return std::format("a file of {} cannot be kept from being written where that is", in.at);
+            return std::format("a file cannot be put into {}, which is the host's", in.at);
         } else if (fs::exists(fs::symlink_status(name, ec))) {
             fs::remove(name, ec);
         }
