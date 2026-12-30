@@ -86,6 +86,8 @@ private:
     std::vector<Cell>& grid() { return alt_active_ ? alt_ : main_; }
     Cell blank() const;
     void put(char32_t c);
+    void save_cursor();      // DECSC, SCOSC, ?1049: the place, its pending wrap and the pen
+    void restore_cursor();
     void newline();
     void index();          // down one, scrolling the region at its bottom
     void reverse_index();  // up one, scrolling the region at its top
@@ -106,7 +108,7 @@ private:
     bool wrap_pending_ { false };
     int top_ { 0 }, bottom_ { 0 };          // the scroll region, inclusive
     Cell pen_;
-    struct Saved { int cx, cy; Cell pen; } saved_ { 0, 0, {} };
+    struct Saved { int cx, cy; bool wrap_pending; Cell pen; } saved_ { 0, 0, false, {} };
     bool cursor_visible_ { true };
     bool autowrap_ { true };
     bool insert_ { false };
