@@ -110,8 +110,19 @@ private:
         fs::create_directories(name.parent_path(), ec);
         if (fs::exists(fs::symlink_status(name, ec))) fs::remove(name, ec);
         if (mount.kind == MountKind::Bind) {
-            if (!with_its_directory(source)) return "a file that is written is given with its directory, and there is more in that one";
             const auto link = name;
+            if (!with_its_directory(source)) {
+                // Alone in a directory of this start's, the same file by another name: written there, it is written.
+                if (!nodes_.front().own) return "the root is the host's, and has no place for it";
+                const auto shelf = made("written");
+                if (fs::create_hard_link(source, shelf / source.filename(), ec); ec)
+                    return std::format("a file that is written is given by another name of it, and it can have none ({})", ec.message());
+                const auto at_shelf = std::format("/run/given/written-{}", count_);
+                fs::create_directories(nodes_.front().from / at_shelf.substr(1), ec);
+                nodes_.push_back({at_shelf, shelf, true, true});
+                fs::create_symlink(fs::path(at_shelf) / source.filename(), link, ec);
+                return ec ? std::optional(ec.message()) : std::nullopt;
+            }
             auto& given = given_[source.parent_path()];
             if (given.empty()) {
                 if (!nodes_.front().own) return "the root is the host's, and has no place for its directory";

@@ -118,8 +118,16 @@ UTest SubosPlaces__MountsAreSaidAsDirectories{"SubosPlaces.MountsAreSaidAsDirect
         return answer ? std::string("laid out") : answer.error();
     };
     expect(refused({{MountKind::DevBind, "/dev/null", "/dev/dri/card0"}}).contains("/dev/dri/card0"));
+    // One that is written though more lies beside it: that file, and nothing of the rest.
     tk::write_file(identity / "secret", "s");
-    expect(refused({{MountKind::Bind, (identity / "passwd").string(), "/etc/passwd"}}).contains("there is more in that one"));
+    const auto alone = own / "alone";
+    fs::create_directories(alone);
+    auto one = places::lay_out(std::vector<sp::MountOp>{{MountKind::Bind, (identity / "passwd").string(), "/etc/passwd"}}, alone);
+    expect(fatal(one.has_value())) << (one ? "" : one.error());
+    const auto shelf = std::ranges::find_if(*one, [](const places::Place& p) { return p.write; });
+    expect(fatal(shelf != one->end()));
+    expect(fs::equivalent(shelf->from / "passwd", identity / "passwd") && !fs::exists(shelf->from / "secret"));
+    expect(eq(places::named_in(*one, "/etc/passwd"), shelf->at + "/passwd"));
     expect(refused({{MountKind::RoBind, host.string(), "/h"}, {MountKind::Tmpfs, "", "/h/nowhere"}}).contains("no directory there to cover"));
 }};
 

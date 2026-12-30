@@ -21,8 +21,8 @@ struct Place {
 };
 
 // The places `mounts` come to, the root `/` first; or the mount that has no form as one, and why. A
-// file is there as it was when this was asked, unless it may be written and all of its directory is
-// given: then it is that directory's. `own` is an empty directory of the caller's, gone with the start,
+// file is there as it was when this was asked, unless it may be written: then it is the host's own, and
+// nothing that lies beside it is there. `own` is an empty directory of the caller's, gone with the start,
 // and in no place that may be written: what is only read by its place could be written by that one.
 std::expected<std::vector<Place>, std::string> lay_out(std::span<const spec::MountOp> mounts, const fs::path& own);
 
