@@ -42,7 +42,7 @@ std::expected<std::string, std::string> factory_text(const fs::path& file) {
 }
 
 std::expected<std::vector<std::string>, std::string>
-fill_factory(MachineDirectory& destination, const fs::path& prefix, const fs::path& factory) {
+fill_factory(MachineDirectory& destination, const fs::path& factory, const fs::path& led_to) {
     std::vector<std::string> added;
     auto source = factory_directory(factory);
     if (!source) return std::unexpected(source.error());
@@ -52,7 +52,7 @@ fill_factory(MachineDirectory& destination, const fs::path& prefix, const fs::pa
         // relative() resolves source symlinks and can manufacture '../...'.
         // The iterator's spelling, relative to its base, owns the destination.
         const auto rel = it->path().lexically_relative(**source);
-        const auto at = prefix / rel;
+        const auto& at = rel;
         if (rel.empty() || rel.is_absolute() || std::ranges::any_of(rel, [](const fs::path& c) { return c == ".."; }))
             return std::unexpected("factory entry escapes its directory: " + it->path().string());
         const auto status = it->symlink_status(ec);
@@ -74,8 +74,7 @@ fill_factory(MachineDirectory& destination, const fs::path& prefix, const fs::pa
             if (!text) return std::unexpected(text.error());
             created = destination.write_missing(at, *text);
         } else {
-            // Keep the projection's original logical spelling across prefixes.
-            created = destination.link_missing(at, factory / rel);
+            created = destination.link_missing(at, led_to / rel);
         }
         if (!created) return std::unexpected(created.error());
         if (*created) added.push_back(at.generic_string());
@@ -89,39 +88,62 @@ fill_factory(MachineDirectory& destination, const fs::path& prefix, const fs::pa
 std::expected<std::vector<std::string>, std::string> fill_etc(const fs::path& etc, const fs::path& factory) {
     auto destination = MachineDirectory::open(etc, true);
     if (!destination) return std::unexpected(destination.error());
-    return fill_factory(*destination, {}, factory);
+    return fill_factory(*destination, factory, factory);
 }
 
-std::expected<std::vector<std::string>, std::string> fill_machine_etc(const fs::path& etc, const fs::path& subos) {
-    constexpr std::array<std::string_view, 4> kViewEtc{"passwd", "group", "hosts", "nsswitch.conf"};
+namespace {
+
+constexpr std::string_view kFactory = "/usr/share/factory/etc";
+
+// Every link below `etc` that leads into a factory by `prefix`, with the rest of its path; directories that are links
+// are not entered.
+void each_link(const fs::path& etc, const std::function<void(const fs::path& at, const fs::path& to)>& visit) {
+    std::error_code ec;
+    std::vector<std::pair<fs::path, fs::path>> links;
+    for (fs::recursive_directory_iterator it(etc, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code none;
+        if (!fs::is_symlink(it->symlink_status(none))) continue;
+        if (auto to = luban::platform::read_symlink(it->path(), none); !none) links.emplace_back(it->path(), std::move(to));
+    }
+    for (const auto& [at, to] : links) visit(at, to);
+}
+
+std::optional<fs::path> below(const fs::path& path, const fs::path& base) {
+    const auto rel = path.lexically_relative(base);
+    if (rel.empty() || rel == "." || *rel.begin() == "..") return std::nullopt;
+    return rel;
+}
+
+}  // namespace
+
+std::expected<std::vector<std::string>, std::string> fill_machine_etc(const fs::path& etc, const fs::path& usr) {
     auto destination = MachineDirectory::open(etc, true);
     if (!destination) return std::unexpected(destination.error());
-    auto added = fill_factory(*destination, {}, subos / std::string(luban::subos::rootfs::kPointer) / "usr" / "share" / "factory" / "etc");
-    if (!added) return std::unexpected(added.error());
-    auto source = factory_directory(subos / "etc");
-    if (!source) return std::unexpected(source.error());
-    if (!*source) return added;
-    std::error_code ec;
-    for (fs::directory_iterator it(**source, ec), end; !ec && it != end; it.increment(ec)) {
-        const auto n = it->path().filename().string();
-        if (std::ranges::find(kViewEtc, n) != kViewEtc.end()) continue;
-        const auto status = it->symlink_status(ec);
-        if (ec) break;
-        if (fs::is_directory(status)) {
-            auto directory = destination->ensure_directory(n);
-            if (!directory) return std::unexpected(directory.error());
-            if (!*directory) continue;
-            auto files = fill_factory(*destination, n, subos / "etc" / n);
-            if (!files) return std::unexpected(files.error());
-            added->insert(added->end(), files->begin(), files->end());
-        } else if (fs::is_regular_file(status) || fs::is_symlink(status)) {
-            auto created = destination->link_missing(n, subos / "etc" / n);
-            if (!created) return std::unexpected(created.error());
-            if (*created) added->push_back(n);
-        } else return std::unexpected("unsupported SubOS /etc entry: " + it->path().string());
-    }
-    if (ec) return std::unexpected("cannot enumerate SubOS /etc: " + ec.message());
-    return added;
+    return fill_factory(*destination, usr / "share" / "factory" / "etc", kFactory);
+}
+
+void lead_etc_to_usr(const fs::path& etc, const fs::path& usr, const fs::path& subos) {
+    const auto factory = usr / "share" / "factory" / "etc";
+    const auto pointer = subos / std::string(luban::subos::rootfs::kPointer) / "usr" / "share" / "factory" / "etc";
+    each_link(etc, [&](const fs::path& at, const fs::path& to) {
+        auto rel = below(to, pointer);
+        if (!rel) rel = below(to, subos / "etc");
+        std::error_code ec;
+        if (!rel || *rel != at.lexically_relative(etc) || !fs::exists(fs::symlink_status(factory / *rel, ec))) return;
+        const auto beside = at.parent_path() / std::format(".xlings-{}", at.filename().string());
+        fs::remove(beside, ec);
+        fs::create_symlink(fs::path(kFactory) / *rel, beside, ec);
+        if (!ec) fs::rename(beside, at, ec);
+        if (ec) fs::remove(beside, ec);
+    });
+}
+
+void sweep_machine_etc(const fs::path& etc, const fs::path& usr) {
+    each_link(etc, [&](const fs::path& at, const fs::path& to) {
+        const auto rel = below(to, kFactory);
+        std::error_code ec;
+        if (rel && fs::symlink_status(usr / "share" / "factory" / "etc" / *rel, ec).type() == fs::file_type::not_found) fs::remove(at, ec);
+    });
 }
 
 namespace {

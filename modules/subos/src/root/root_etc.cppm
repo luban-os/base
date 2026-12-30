@@ -16,11 +16,19 @@ namespace fs = std::filesystem;
 // copies for sysusers; directory symlinks and write/read failures are errors.
 std::expected<std::vector<std::string>, std::string> fill_etc(const fs::path& etc, const fs::path& factory);
 
-// A root's machine /etc from what its SubOS provides: the projection's
-// usr/share/factory/etc, and the SubOS's sysroot /etc (certificates a package
-// placed) minus the files that stand in for a host in a sandbox view.
-// fill_etc's rule: only what is missing. Returns what it added.
-std::expected<std::vector<std::string>, std::string> fill_machine_etc(const fs::path& etc, const fs::path& subos);
+// A root's machine /etc from the view of a generation: each file of `usr`/share/factory/etc that /etc lacks is a
+// link to it by the path it has inside the root, /usr/share/factory/etc/..., so a root that runs reads what the
+// /usr it was started with says (design 2026-12-31 D329). `passwd` and `group` are copied: they are written to.
+// Returns what it added.
+std::expected<std::vector<std::string>, std::string> fill_machine_etc(const fs::path& etc, const fs::path& usr);
+
+// The links into a factory that earlier programs wrote, by way of the SubOS's own directories (<subos>/root/usr, or
+// <subos>/etc), led to /usr's as above. Only a link that says exactly that is changed.
+void lead_etc_to_usr(const fs::path& etc, const fs::path& usr, const fs::path& subos);
+
+// Removes the links of /etc into /usr/share/factory/etc whose file `usr` does not have: a package that left, or a
+// generation that was never taken.
+void sweep_machine_etc(const fs::path& etc, const fs::path& usr);
 
 // sysusers.d (systemd's format, without systemd): `u name uid "gecos" home
 // shell` and `g name gid` lines from `<usr>/lib/sysusers.d/*.conf`. Users and

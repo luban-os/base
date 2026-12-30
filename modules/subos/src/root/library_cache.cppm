@@ -62,4 +62,13 @@ std::string encode(std::span<const Entry> entries);
 std::expected<bool, std::string> refresh(const fs::path& root, const fs::path& usr,
                                          std::span<const Binding> bindings = {});
 
+// The cache of a view that is not in effect: its bytes, or nothing for a root without ldconfig. `usr` is the view's.
+std::expected<std::optional<std::string>, std::string> of_view(const fs::path& root, const fs::path& usr,
+                                                               std::span<const Binding> bindings = {});
+// The place of the cache in a view, and the root's /etc/ld.so.cache led to it: a root that runs reads the cache of the
+// generation it was started with. A cache that is a file there is replaced, whoever's `ldconfig` wrote it: it is
+// derived. Anything else of that name is an error and stays.
+inline constexpr std::string_view kInView = "usr/lib/ld.so.cache";
+std::expected<void, std::string> lead_to_view(const fs::path& etc);
+
 }  // namespace luban::subos::library_cache

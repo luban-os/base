@@ -12,7 +12,7 @@ import luban.subos.boot;
 import luban.subos.root_check;
 import luban.subos.door;
 import luban.subos.service.content;
-import luban.subos.service.present;
+import luban.subos.service.generation;
 
 namespace luban::subos::service::root {
 
@@ -20,11 +20,15 @@ namespace rf = luban::subos::rootfs;
 
 nlohmann::json generations(const fs::path& scope_dir) {
     nlohmann::json rows = nlohmann::json::array();
-    const auto now = rf::current(scope_dir);
-    for (const int k : rf::generations(scope_dir)) {
-        auto g = rf::info(scope_dir, k);
-        rows.push_back({{"generation", k}, {"current", now && *now == k}, {"created", g ? g->created : ""},
-                        {"reason", g ? g->reason : ""}, {"links", g ? g->links : 0}});
+    const auto all = generations_of(scope_dir);
+    for (const auto& one : all.all) {
+        nlohmann::json row{{"generation", one.number}, {"current", one.number == all.current}, {"state", word(one.state)},
+                           {"created", one.created}, {"reason", one.reason}, {"links", one.links}};
+        if (one.base > 0) row["base"] = one.base;
+        if (one.number == all.previous) row["previous"] = true;
+        if (one.kept) row["kept"] = true;
+        if (!one.asked_by.empty()) row["asked_by"] = one.asked_by;
+        rows.push_back(std::move(row));
     }
     return rows;
 }
@@ -39,18 +43,16 @@ std::expected<RolledBack, std::string> rollback(const fs::path& scope_dir, std::
     if (!role) return std::unexpected(role.error());
     if (const auto v = luban::subos::roles::check(luban::subos::roles::Op::Rollback, *kind, *role, name); !v.allowed)
         return std::unexpected(std::format("cannot roll back '{}': {}", name, v.reason));
-    const auto gens = rf::generations(scope_dir);
-    const auto now = rf::current(scope_dir);
+    const auto had = generations_of(scope_dir);
+    const int now = had.current;
     if (!to) {
-        auto it = now ? std::ranges::find(gens, *now) : gens.end();
-        if (it == gens.end() || it == gens.begin()) return std::unexpected(std::format("'{}' has no earlier generation", name));
-        to = *std::prev(it);
+        if (had.previous == 0) return std::unexpected(std::format("'{}' has no earlier generation", name));
+        to = had.previous;
     }
-    if (auto sw = rf::switch_to(scope_dir, *to); !sw) return std::unexpected(sw.error());
+    if (auto taken = take(scope_dir, *to, now); !taken) return std::unexpected(taken.error().text);
     const auto back = [&](std::string error) -> std::expected<RolledBack, std::string> {
-        if (now)
-            if (auto restored = rf::switch_to(scope_dir, *now, rf::Flush::Durable, rf::Verify::Tree); !restored)
-                error += "; cannot restore prior generation: " + restored.error();
+        if (now > 0)
+            if (auto restored = take(scope_dir, now, *to); !restored) error += "; cannot restore prior generation: " + restored.error().text;
         return std::unexpected(std::move(error));
     };
     // Its packages too, or the next change rebuilds the root from today's: the content generation it
@@ -65,21 +67,10 @@ std::expected<RolledBack, std::string> rollback(const fs::path& scope_dir, std::
         from = {RestoreFrom::Source::Record, *to};
     if (auto restored = content.restore(scope_of(home, name), from); !restored)
         return back(std::format("the packages of generation {} were not restored: {}", *to, restored.error()));
-    try {
-        const auto tree = luban::subos::root::tree_of(home, name);
-        const auto table = recorded.is_object() && recorded.value("content", 0) > 0
-            ? read_content_table(scope_dir / "content" / std::format("{}.json", recorded.value("content", 0)))
-            : std::expected<nlohmann::json, std::string>(nlohmann::json::object());
-        if (!table) return back(table.error());
-        if (table->contains("view"))
-            if (auto r = refresh_library_cache(home, name, tree, *table); !r) return back(r.error());
-    } catch (const std::exception& error) {
-        return back(error.what());
-    }
     luban::journal::append(luban::subos::HomeView{home}.logs_dir(name) / "events.ndjson", luban::journal::Event{
         .kind = luban::journal::Kind::Lifecycle,
-        .fields = {{"event", "rollback"}, {"instance", name}, {"from", now ? *now : 0}, {"to", *to}}});
-    return RolledBack{.from = now ? *now : 0, .to = *to};
+        .fields = {{"event", "rollback"}, {"instance", name}, {"from", now}, {"to", *to}}});
+    return RolledBack{.from = now, .to = *to};
 }
 
 std::expected<nlohmann::json, std::string> boot(const fs::path& home, const Boot& request) {

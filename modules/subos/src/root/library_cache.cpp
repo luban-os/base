@@ -354,4 +354,30 @@ std::expected<bool, std::string> refresh(const fs::path& root, const fs::path& u
     }
 }
 
+std::expected<std::optional<std::string>, std::string> of_view(const fs::path& root, const fs::path& usr, std::span<const Binding> bindings) {
+    try {
+        Sight sight(root, usr, bindings);
+        if (!sight.real("/usr/bin/ldconfig")) return std::optional<std::string>{};
+        return std::optional{encode(entries(sight))};
+    } catch (const std::exception& error) {
+        return std::unexpected("cannot make the library cache of a view: " + std::string(error.what()));
+    }
+}
+
+std::expected<void, std::string> lead_to_view(const fs::path& etc) {
+    const auto at = etc / "ld.so.cache", to = fs::path("/") / kInView, beside = etc / ".xlings-ld.so.cache";
+    std::error_code ec;
+    const auto status = fs::symlink_status(at, ec);
+    if (fs::is_symlink(status) && luban::platform::read_symlink(at, ec) == to && !ec) return {};
+    if (fs::exists(status) && !fs::is_symlink(status) && !fs::is_regular_file(status))
+        return std::unexpected(at.string() + " is no file; it is left alone");
+    fs::remove(beside, ec);
+    fs::create_symlink(to, beside, ec);
+    if (!ec) fs::rename(beside, at, ec);
+    if (!ec) return {};
+    const auto why = ec.message();
+    fs::remove(beside, ec);
+    return std::unexpected(std::format("{}: cannot be led to the view's: {}", at.string(), why));
+}
+
 }  // namespace luban::subos::library_cache
