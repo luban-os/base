@@ -30,7 +30,7 @@ luban.journal  = { path = "../journal" }
 luban.hostdoor = { path = "../hostdoor" }
 luban.hostdoor-host = { path = "../hostdoor-host" }
 # An environment held by openkal: what a program finds, what stops it, its unit (luban-os/subos).
-luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "d4c4c027ae9961542ec3f04a111f90206d5e1d29" }
+luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "82bc040856137d0390db69cecbe67da257d1b563" }
 
 # Every unit but the per-target ones below (D26: a target's own code is chosen here).
 [build]
