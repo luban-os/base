@@ -4,7 +4,9 @@
 #            the standard library, mcpp-index's libraries (mcpplibs.*, nlohmann.*,
 #            compat.*), the specifications here and base's own modules: never xlings.* or what is
 #            Luban's, the desktop's or ohal's (luban.os, luban.service, xdesk.*, openhal.*);
-#            openkal.* in a service's backends and the tests of what only they have
+#            openkal.* in a service's backends and the tests of what only they have, and beside it the
+#            environment openkal holds (luban.subos.core, of luban-os/subos), which the subos package's
+#            backend is the one user of
 #   headers  a C or system header is read only in a binding unit: the platform module
 #            (modules/platform/src), a package's unit for one target (modules/subos/src/host, modules/hostdoor-host/src,
 #            modules/*/src/{posix,linux,macos,windows}.cpp), a service's backends (modules/*/src/backend),
@@ -23,6 +25,7 @@ while IFS=: read -r file line rest; do
   module="$(sed -E 's/^[[:space:]]*(export[[:space:]]+)?import[[:space:]]+([A-Za-z0-9_.:]+).*/\2/' <<<"$rest")"
   case "$module" in std|std.*|mcpplibs.*|nlohmann.*|compat.*|:*) continue ;; esac
   case "$file:$module" in ./modules/*/src/backend/*:openkal.*|./modules/*/tests/openkal/*:openkal.*) continue ;; esac
+  case "$file:$module" in ./modules/subos/src/backend/*:luban.subos.core) continue ;; esac
   grep -qxF "$module" <<<"$own" && continue
   echo "layers: $file:$line imports $module, which is not base's, a specification's or mcpp-index's"; fail=1
 done < <(grep -rnE --include='*.cpp' --include='*.cppm' '^[[:space:]]*(export[[:space:]]+)?import[[:space:]]+[A-Za-z0-9_.:]+;' . | grep -v '^\./target/')

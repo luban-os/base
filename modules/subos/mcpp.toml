@@ -34,7 +34,7 @@ luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "d4c4c
 
 # Every unit but the per-target ones below (D26: a target's own code is chosen here).
 [build]
-sources = ["src/*.cppm", "src/*.cpp", "src/root/*.cpp*", "src/sandbox/*.cpp*", "src/carrier/*.cpp*",
+sources = ["src/*.cppm", "src/*.cpp", "src/backend/*.cpp*", "src/root/*.cpp*", "src/sandbox/*.cpp*", "src/carrier/*.cpp*",
            "src/image/*.cpp*", "src/session/*.cpp*", "src/service/*.cpp*", "src/kit/*.cpp*", "src/kit/backends/*.cpp*"]
 
 [target.linux.build]

@@ -1,6 +1,7 @@
 module luban.subos.places;
 
 import std;
+import mcpplibs.os;
 import luban.subos.spec;
 
 namespace luban::subos::places {
@@ -104,8 +105,8 @@ private:
         std::error_code ec;
         if (fs::create_hard_link(source, name, ec); !ec) return std::nullopt;
         if (fs::file_size(source, ec) > kFile) return "is more than a file to be copied";
-        fs::copy_file(source, name, ec);
-        return ec ? std::optional(ec.message()) : std::nullopt;
+        const auto copied = mcpplibs::os::fs::copy_file(source, name);
+        return copied ? std::nullopt : std::optional(copied.error().message());
     }
 
     std::optional<std::string> file(const spec::MountOp& mount) {
