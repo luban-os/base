@@ -147,7 +147,7 @@ std::optional<fs::path> latest(const fs::path& root, const fs::path& relative) {
     std::vector<fs::path> versions;
     for (auto it = fs::directory_iterator(root, ec); !ec && it != std::default_sentinel; it.increment(ec))
         versions.push_back(it->path());
-    std::ranges::sort(versions, [](const fs::path& a, const fs::path& b) { return later(os::fs::to_utf8(a.filename()), os::fs::to_utf8(b.filename())); });
+    std::ranges::sort(versions, [](const fs::path& a, const fs::path& b) { return later(os::fs::utf8(a.filename()), os::fs::utf8(b.filename())); });
     for (const auto& v : versions)
         if (std::error_code fe; fs::is_regular_file(v / relative, fe)) return v / relative;
     return std::nullopt;
