@@ -5,6 +5,7 @@ module;
 #include <csignal>
 #include <cstring>
 #include <fcntl.h>
+#include <linux/memfd.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/uio.h>
@@ -148,7 +149,8 @@ std::optional<Message> receive_message(int sock, std::size_t max) {
 }
 
 std::optional<SharedMemory> create_shared_memory(std::size_t size) {
-    const int fd = ::memfd_create("xlings-shm", MFD_CLOEXEC);
+    // By its number: Android's C library names the call from API 30 on.
+    const int fd = static_cast<int>(::syscall(SYS_memfd_create, "xlings-shm", MFD_CLOEXEC));
     if (fd < 0) return std::nullopt;
     if (::ftruncate(fd, static_cast<off_t>(size)) != 0) { ::close(fd); return std::nullopt; }
     void* at = ::mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
