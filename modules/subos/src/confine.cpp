@@ -163,7 +163,7 @@ struct Holding {
         }
         auto running = core::Running::open(std::move(*planned), std::move(given));
         if (!running) return std::unexpected(all_of(running.error()));
-        core::Program program{.path = argv.front(), .arguments = argv, .variables = {}, .work = within.work};
+        core::Program program{.path = places::named_in(within.places, argv.front()), .arguments = argv, .variables = {}, .work = within.work};
         for (const auto& [name, value] : env) program.variables.push_back(std::format("{}={}", name, value));
         auto unit = running->start(program, streams);
         if (!unit) return std::unexpected(unit.error().what);

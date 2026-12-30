@@ -26,4 +26,8 @@ struct Place {
 // and in no place that may be written: what is only read by its place could be written by that one.
 std::expected<std::vector<Place>, std::string> lay_out(std::span<const spec::MountOp> mounts, const fs::path& own);
 
+// `path` as a start names it: where one of the links made above stands at it, the place that link leads to. A
+// program in the environment follows the link; whoever starts one reads the directories from outside.
+std::string named_in(std::span<const Place> places, std::string_view path);
+
 }  // namespace luban::subos::places

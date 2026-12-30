@@ -196,4 +196,12 @@ std::expected<std::vector<Place>, std::string> lay_out(std::span<const spec::Mou
     }
 }
 
+std::string named_in(std::span<const Place> places, std::string_view path) {
+    const auto it = std::ranges::max_element(places, {}, [&](const Place& p) { return holds(p.at, path) ? p.at.size() : 0; });
+    if (it == places.end() || !holds(it->at, path)) return std::string(path);
+    std::error_code ec;
+    const auto target = fs::read_symlink(it->from / below(path, it->at), ec);
+    return !ec && target.generic_string().starts_with("/run/given/") ? target.generic_string() : std::string(path);
+}
+
 }  // namespace luban::subos::places
