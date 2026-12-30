@@ -37,6 +37,13 @@ UTest SubosInstance__TheOwnerFileCarriesASchemaANewerOneIsRefused{"SubosInstance
     expect(ne(newer.error().find("newer than this xlings reads"), std::string::npos)) << newer.error();
     expect(ne(newer.error().find("xlings self update"), std::string::npos)) << newer.error();
 
+    // Who enters it: the content's side unless the owner says it does, and nothing in between.
+    expect(instance::entered_by(*none) == instance::Enters::Content);
+    expect(instance::entered_by({{"kind", "rootfs"}, {"owner", "luban"}}) == instance::Enters::Content) << "an owner alone says nothing of it";
+    expect(instance::entered_by({{"kind", "rootfs"}, {"enters", "owner"}}) == instance::Enters::Owner);
+    for (const nlohmann::json& odd : {nlohmann::json("xlings"), nlohmann::json(true), nlohmann::json(nullptr)})
+        expect(!instance::entered_by({{"enters", odd}}).has_value()) << odd.dump();
+
     // Could not read is never empty.
     tk::write_file(owner.instance_file("broken"), "{not json");
     expect(!static_cast<bool>(instance::read(owner, "broken", "xlings", "xlings self update")));

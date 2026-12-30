@@ -8,7 +8,6 @@ modules/platform/src/fs/asset_paths.cpp	(std::filesystem|[^a-z_:]fs)::(copy_file
 modules/platform/src/fs/asset_paths.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the tree's modes kept natively; an image keeps the executable property (is_image)
 modules/platform/src/fs/fs_caps.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	a scratch directory made the owner's alone before the volume is measured
 modules/platform/src/platform.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the replaced file's mode kept natively; an image keeps the executable property (is_image)
-modules/subos/src/root/library_cache.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the cache's directory made the owner's alone
 modules/subos/src/session/supervisor.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the instance's run directory made the owner's alone
 modules/subos/src/root/root_view.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the stage made the owner's alone
 modules/subos/src/root/root_etc.cpp	(std::filesystem|[^a-z_:]fs)::permissions\(	the root's /etc files carry the modes the system reads them by (0440 and the replaced file's), in the Luban OS root

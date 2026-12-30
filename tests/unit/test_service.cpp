@@ -85,6 +85,22 @@ UTest ServicePresent__AContentTableOfAnotherSchemaIsRefusedWithWhatToDo{"Service
     expect(!static_cast<bool>(sv::read_content_table(home.dir() / "absent.json")));
 }};
 
+UTest ServicePresent__ATableThatCannotBePresentedChangesNothing{"ServicePresent.ATableThatCannotBePresentedChangesNothing", tag{"area:subos"}, clause{"PRESENT-IN-PROCESS"}, only{mcpplibs::mtest::platform::linux}, [] {
+    auto home = tk::Home::isolated("service-present-table");
+    const auto box = home.dir() / "subos/box";
+    expect(fatal(static_cast<bool>(luban::subos::root::declare_kind(home.dir(), "box", luban::subos::roles::Kind::Rootfs))));
+    expect(sv::check_content_table(table_of(1, {})).has_value());
+    auto odd = table_of(1, {});
+    odd["generation"] = "1";
+    odd["links"]["payloads"] = "one";
+    odd["view"] = {{"schema", 1}};
+    const auto presented = sv::present_root(box, odd);
+    expect(fatal(!presented.has_value()));
+    for (const auto* word : {"`generation`", "`payloads`", "`steps` is missing"}) expect(presented.error().contains(word)) << presented.error();
+    expect(!rf::current(box).has_value()) << "nothing was written for it";
+    expect(!sv::check_content_table({{"schema", 2}, {"generation", 1}}).has_value());
+}};
+
 UTest ServiceRoot__ARollbackSwitchesTheRootAndRestoresThePackagesThroughThePort{"ServiceRoot.ARollbackSwitchesTheRootAndRestoresThePackagesThroughThePort", tag{"area:subos"}, clause{"ROOT-ROLLBACK"}, only{mcpplibs::mtest::platform::linux}, [] {
     auto home = tk::Home::isolated("service-rollback");
     const auto box = home.dir() / "subos/box";

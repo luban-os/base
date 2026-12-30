@@ -107,7 +107,8 @@ ROOT-NO-HOST
 # a trial boot not marked good falls back; marked good it becomes the default
 BOOT-ONCE-FALLBACK
 
-# a root's own /etc/ld.so.cache (ldconfig) is read by programs that enter through /lib64
+# a root's own /etc/ld.so.cache is read by programs that enter through /lib64; it is written from the
+# root's content by this program, which starts nothing for it, and holds what glibc's ldconfig finds
 ROOT-LDCACHE
 
 # a root's view is carried out from its plan alone (homes as skeletons, steps in order) and is
@@ -445,6 +446,10 @@ INSTANCE-SCHEMA
 # network when it declares none, LUBAN_ENVIRONMENT named; a host whose backend is not a kernel
 # boundary refuses it with its way out, never starting it unconfined
 KIT-ENVIRONMENT
+
+# how an environment is held is one of three words on every system -- agreed, kernel, separate -- with
+# what the kernel holds and what was asked and is held otherwise beside it (opensubos 16.3, 16.6)
+SUBOS-BOUNDARY-SAID
 
 # an ELF file is read in every class and byte order: its interpreter, search paths, soname and needed libraries
 OKELF-READ
