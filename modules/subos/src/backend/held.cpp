@@ -2,7 +2,6 @@ module luban.subos.held;
 
 import std;
 import mcpplibs.os;
-import luban.platform;
 import luban.subos.core;
 import luban.subos.places;
 import luban.subos.spec;
@@ -22,10 +21,13 @@ namespace {
 
 os::error said(const core::Failure& failure) { return {.code = os::errc::io, .context = failure.what}; }
 
+// SIGTERM, which a shell tells as 143: the number of an end by request, in an image as in a program of the system.
+constexpr int kByRequest = 15;
+
 // As a backend's own end is told: what was asked to end ended by that request.
 os::process::exit_status ended(const core::Exit& exit, bool asked) {
     const bool returned = exit.how == core::Exit::How::returned;
-    return {.code = asked && !returned ? luban::platform::sig::terminate : exit.status, .by_environment = !returned};
+    return {.code = asked && !returned ? kByRequest : exit.status, .by_environment = !returned};
 }
 
 std::string all_of(const std::vector<core::Problem>& problems) {
