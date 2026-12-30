@@ -196,6 +196,24 @@ UTest SubosPlaces__OpenkalIsTakenWhereItHoldsAllThatIsAsked{"SubosPlaces.Openkal
     auto alone = compiled(caps(true, false), Net::Nat);
     if (alone) expect(alone->backend == sp::Backend::Openkal && std::ranges::contains(alone->degraded, "net", &sp::Unmet::dimension));
     else expect(eq(alone.error().missing.front().dimension, "net"));
+    // What was to go through a proxy never goes past it, and what was to stay in memory is not put on a disk.
+    const auto refused_for = [](const auto& outcome) { return outcome ? std::string("entered") : outcome.error().missing.front().dimension + ": " + outcome.error().missing.front().fix; };
+    expect(eq(refused_for(compiled(caps(true, false), Net::Proxy)), "net: xlings install bwrap"));
+    sp::Request kept{.instance = "e", .instance_dir = home.dir() / "subos/e", .user = "user", .argv = {"true"}};
+    kept.storage = sp::Storage::Tmpfs;
+    const auto dev = luban::subos::policy::preset(Preset::Dev);
+    expect(eq(refused_for(luban::subos::backend::compile(dev, view, caps(true, false), kept)), "storage: xlings install bwrap"));
+    const auto in_memory = luban::subos::backend::compile(dev, view, caps(true, true), kept);
+    expect(in_memory && in_memory->backend == sp::Backend::Bwrap);
+    // A bwrap that is here and cannot start is not to be installed again.
+    auto unusable = caps(true, true);
+    unusable.bwrap->usable = false;
+    expect(eq(refused_for(compiled(unusable, Net::Proxy)), "net: xlings self doctor --isolation --fix"));
+    // A system's own root says what it needs, and not that nothing holds a program.
+    auto root = kept;
+    root.storage = sp::Storage::Shared;
+    root.root = home.dir() / "subos/e/rootfs";
+    expect(eq(refused_for(luban::subos::backend::compile(dev, view, caps(true, false), root)), "root: xlings install bwrap"));
     expect(compiled(caps(true, true), Net::Host, sp::Backend::Bwrap)->backend == sp::Backend::Bwrap) << "by its name";
     expect(compiled(caps(false, true), Net::Host)->backend == sp::Backend::Bwrap);
 }};

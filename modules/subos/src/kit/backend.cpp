@@ -64,7 +64,8 @@ select(const in::Intent& intent, const Caps& caps, std::optional<sp::Backend> pr
     if (holds_all(sp::Backend::Openkal)) return take(sp::Backend::Openkal);
     if (caps.platform == "macos" || caps.platform == "windows") return take(sp::Backend::HomeRedirect);
     if (caps.bwrap && caps.bwrap->usable) return take(sp::Backend::Bwrap);
-    if (caps.openkal && intent.root.empty()) return take(sp::Backend::Openkal);
+    // Of a system's own root it says what that needs.
+    if (caps.openkal) return take(sp::Backend::Openkal);
     if (caps.proot && !kernel_only) return take(sp::Backend::Proot);
     return refuse({"backend", "nothing here holds a program" + (caps.openkal_missing.empty() ? std::string{} : ": " + caps.openkal_missing),
                    "xlings self doctor --isolation --fix  (or a view that holds nothing: xlings install proot)",

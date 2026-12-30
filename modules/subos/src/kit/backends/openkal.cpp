@@ -14,15 +14,21 @@ namespace policy = luban::subos::policy;
 
 namespace {
 
+// How bwrap, which gives the rest, is had: it is not here, or it is and cannot make a sandbox.
+std::string by_bwrap(const Caps& caps) {
+    return caps.bwrap ? "xlings self doctor --isolation --fix" : "xlings install bwrap";
+}
+
 // What a start by openkal gives no way to: each is had with another row, or not at all.
-std::vector<sp::Unmet> lacks(const Caps&, const in::Intent& i) {
+std::vector<sp::Unmet> lacks(const Caps& caps, const in::Intent& i) {
     std::vector<sp::Unmet> out;
-    const auto lack = [&](std::string dimension, std::string reason) {
-        const auto need = i.need(dimension);
-        out.push_back({std::move(dimension), std::move(reason), "xlings install bwrap", need});
+    const auto lack = [&](std::string dimension, std::string reason, bool must = false) {
+        const auto need = must ? policy::Need::Must : i.need(dimension);
+        out.push_back({std::move(dimension), std::move(reason), by_bwrap(caps), need});
     };
+    // What was to go through a proxy never goes past it, whatever the policy says of the network.
     if (i.net.mode == policy::Net::Nat || i.net.mode == policy::Net::Proxy || !i.net.publish.empty())
-        lack("net", "openkal gives a program the system's network or its own loopback, and joins no other");
+        lack("net", "openkal gives a program the system's network or its own loopback, and joins no other", i.net.mode == policy::Net::Proxy);
     if (i.id.neutral) lack("identity", "openkal gives a program no host name of its own");
     // A session's first program forbids it to all that follows; an environment's program is started as it is.
     if (i.disable_userns && i.environment) lack("userns", "openkal does not forbid a name space made inside");
@@ -55,7 +61,10 @@ Implementation openkal() {
     impl.available = [](const Caps& caps, const in::Intent& i, fs::path&) -> std::optional<sp::Unmet> {
         if (!caps.openkal) return sp::Unmet{"backend", caps.openkal_missing, "", policy::Need::Must};
         if (i.persist != sp::Persist::All)
-            return sp::Unmet{"persist", "keeping nothing of a session needs bwrap's memory overlay", "xlings install bwrap", policy::Need::Must};
+            return sp::Unmet{"persist", "keeping nothing of a session needs bwrap's memory overlay", by_bwrap(caps), policy::Need::Must};
+        // An empty place is a directory on a disk here, not in memory; a volume of its own is bwrap's as it was.
+        if (i.storage != sp::Storage::Shared)
+            return sp::Unmet{"storage", std::string(sp::to_string(i.storage)) + " storage needs bwrap", by_bwrap(caps), policy::Need::Must};
         return std::nullopt;
     };
     impl.lacks = lacks;
