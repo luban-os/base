@@ -55,6 +55,11 @@ struct Taken { int number { 0 }; int previous { 0 }; };
 std::expected<void, std::string> begin_change(const fs::path& scope_dir);
 // The same without a change to follow: after a generation that is prepared alone, and after a change given up.
 std::expected<void, std::string> bring_back(const fs::path& scope_dir);
+// Says that they are those of the generation in effect as they are: a change ended that made no generation.
+std::expected<void, std::string> end_change(const fs::path& scope_dir);
+// Whether they are, so that what lies beside them says what is in effect. True for a root whose generation an earlier
+// program made, and for what is no root: there nothing else says it.
+bool own_in_effect(const fs::path& scope_dir);
 
 // Puts `number` in effect where `expected` is: one rename. An earlier generation is taken the same way.
 // The rest -- the tree's /etc, the machine's mount -- follows from it and is done again by `settle`

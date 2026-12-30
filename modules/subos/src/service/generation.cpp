@@ -461,6 +461,18 @@ std::expected<void, std::string> begin_change(const fs::path& scope_dir) {
     return write(own_marker(scope_dir), "0\n");
 }
 
+std::expected<void, std::string> end_change(const fs::path& scope_dir) {
+    const auto root = root_at(scope_dir);
+    const int now = rf::current(scope_dir).value_or(0);
+    if (!root || !*root || now == 0) return {};
+    return write(own_marker(scope_dir), std::format("{}\n", now));
+}
+
+bool own_in_effect(const fs::path& scope_dir) {
+    const int now = rf::current(scope_dir).value_or(0);
+    return now == 0 || own_number(scope_dir) == now || !origin_of(scope_dir, now);
+}
+
 std::expected<Taken, Refusal> take(const fs::path& scope_dir, int number, int expected) {
     const auto root = root_at(scope_dir);
     if (!root) return std::unexpected(broken(root.error()));
