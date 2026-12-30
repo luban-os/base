@@ -27,6 +27,9 @@ struct Facts {
     nlohmann::json content;
     nlohmann::json selection;
     nlohmann::json origin = nlohmann::json::object();
+    // More of the content owner's, each a file of this name beside the others: what its packages are, for a return
+    // after they were removed. It makes no difference of two generations.
+    std::map<std::string, nlohmann::json> beside {};
 };
 
 struct Prepared {
@@ -92,6 +95,8 @@ std::string_view word(Generation::State state);
 
 // The facts of generation `number`; nothing for one that an earlier program made, whose facts are where it kept them.
 std::optional<Facts> facts_of(const fs::path& scope_dir, int number);
+// One of the files `beside`; nothing where the generation has none.
+std::optional<nlohmann::json> beside(const fs::path& scope_dir, int number, std::string_view name);
 // The directory of a generation's facts, where its content owner keeps more of them than are given to `prepare`.
 fs::path facts_dir(const fs::path& scope_dir, int number);
 // The file of a generation's selection, for one who reads nothing else of it.

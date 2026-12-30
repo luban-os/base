@@ -346,12 +346,16 @@ std::optional<fs::path> selection_of(const fs::path& scope_dir, int number) {
     return fs::is_regular_file(file, ec) && origin_of(scope_dir, number) ? std::optional{std::move(file)} : std::nullopt;
 }
 
+std::optional<json> beside(const fs::path& scope_dir, int number, std::string_view name) {
+    return origin_of(scope_dir, number) ? json_of(facts_dir(scope_dir, number) / std::string(name)) : std::nullopt;
+}
+
 std::optional<Facts> facts_of(const fs::path& scope_dir, int number) {
     auto origin = origin_of(scope_dir, number);
     auto content = json_of(facts_dir(scope_dir, number) / "content.json");
     if (!origin || !content) return std::nullopt;
     auto selection = json_of(facts_dir(scope_dir, number) / "packages.json");
-    return Facts{.content = std::move(*content), .selection = selection ? std::move(*selection) : json(), .origin = std::move(*origin)};
+    return Facts{.content = std::move(*content), .selection = selection ? std::move(*selection) : json(), .origin = std::move(*origin), .beside = {}};
 }
 
 std::expected<Prepared, std::string> prepare(const fs::path& scope_dir, Facts facts) {
@@ -408,6 +412,8 @@ std::expected<Prepared, std::string> prepare(const fs::path& scope_dir, Facts fa
             for (const auto& [name, value] : {std::pair{"content.json", &facts.content}, std::pair{"packages.json", &facts.selection},
                                               std::pair{"origin.json", &facts.origin}})
                 if (auto done = write(dir / name, value->dump(1) + "\n"); !done) return done;
+            for (const auto& [name, value] : facts.beside)
+                if (auto done = write(dir / name, value.dump(1) + "\n"); !done) return done;
             if (auto done = write(dir / "own.tsv", encode(*own)); !done) return done;
             luban::platform::sync_directory(dir);
             return {};

@@ -932,9 +932,9 @@ std::expected<int, std::string> commit(const fs::path& subos, const Plan& p, std
 }
 
 std::expected<std::vector<fs::path>, std::string> linked_targets(const fs::path& subos, int generation) {
-    const auto file = generation_dir(subos, generation) / "links.tsv";
+    const auto file = view_dir(subos, generation) / "links.tsv";
     const auto text = read_checked_text(file);
-    if (!text) return std::unexpected(file.string() + ": cannot be read");
+    if (!text) return std::unexpected(std::format("generation {} of {}: its links cannot be read", generation, subos.string()));
     std::vector<fs::path> out;
     std::istringstream records(*text);
     for (std::string line; std::getline(records, line);) {
