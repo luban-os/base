@@ -6,7 +6,8 @@ things of an instance lie, what it declares, the policy it is entered under, and
 | In `src/` | What it holds |
 |---|---|
 | `*.cppm` | the model: an instance, its declaration, its owner, its policy; `confine`, the one start into a sandbox |
-| `kit/` | a policy and what the host can do, made a sandbox: bubblewrap, Landlock, proot, or a home of its own; `boundary` says how it is held, in one of three words |
+| `backend/` | the environment openkal holds, through `luban.subos-core` (luban-os/subos): the one place here that imports openkal |
+| `kit/` | a policy and what the host can do, made a sandbox: held by openkal, bubblewrap, Landlock, proot, or a home of its own; `boundary` says how it is held, in one of three words |
 | `sandbox/` | what a sandbox is as data, what this host can do, its network, the tools it runs, the confined worker |
 | `root/` | a system's root: its format, its generations, `/etc`, the library cache, how it is seen |
 | `session/` | one running sandbox for an instance: its supervisor, its first program, the broker |
