@@ -129,6 +129,8 @@ inline constexpr std::string_view kRootViewEnv = "XLINGS_SESSION_ROOT_VIEW";
 // The terminal-injection filter (TIOCSTI, TIOCLINUX): session-init puts it up
 // itself for everything it starts (SF7), where bwrap was handed it before.
 inline constexpr std::string_view kBlockInjectionEnv = "XLINGS_SESSION_BLOCK_TIOCSTI";
+// The same way, for a policy that lets no program inside make a user namespace.
+inline constexpr std::string_view kForbidUsersEnv = "XLINGS_SESSION_FORBID_USERNS";
 // --sandbox landlock: the writable paths, one per line; session-init fences
 // itself with them before it starts anything.
 inline constexpr std::string_view kLandlockRwEnv = "XLINGS_SESSION_LANDLOCK_RW";

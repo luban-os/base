@@ -265,6 +265,37 @@ std::vector<std::uint8_t> block_terminal_injection() {
     return encode(p);
 }
 
+std::vector<std::uint8_t> forbid_user_namespaces() {
+    constexpr std::uint16_t LD_W_ABS = BPF_LD | BPF_W | BPF_ABS, JEQ_K = BPF_JMP | BPF_JEQ | BPF_K, RET_K = BPF_RET | BPF_K;
+    constexpr std::uint16_t JSET_K = BPF_JMP | 0x40 | BPF_K, AND_K = 0x04 | 0x50 | BPF_K;
+    constexpr std::uint32_t OFF_ARG0_LO = 16, kNewUser = 0x10000000U, kClone3 = 435, ENOSYS_ = 38;
+    struct Abi { std::uint32_t arch, clone, unshare; };
+    using mcpplibs::os::architecture;
+    std::vector<Abi> abis;
+    if constexpr (mcpplibs::os::ARCH == architecture::x86_64) abis = {{AUDIT_ARCH_X86_64, 56, 272}, {AUDIT_ARCH_I386, 120, 310}};
+    else if constexpr (mcpplibs::os::ARCH == architecture::aarch64) abis = {{AUDIT_ARCH_AARCH64, 220, 97}, {0x40000028U /* arm */, 120, 337}};
+    else return {};
+    std::vector<Insn> p;
+    for (const auto& abi : abis) {
+        const std::vector<Insn> calls{
+            stmt(LD_W_ABS, OFF_NR),
+            stmt(AND_K, ~X32_BIT),                  // x32 asks by the native numbers and one bit
+            jump(JEQ_K, kClone3, 5, 0),
+            jump(JEQ_K, abi.clone, 1, 0),
+            jump(JEQ_K, abi.unshare, 0, 4),
+            stmt(LD_W_ABS, OFF_ARG0_LO),
+            jump(JSET_K, kNewUser, 0, 2),
+            stmt(RET_K, SECCOMP_RET_ERRNO | EPERM_),
+            stmt(RET_K, SECCOMP_RET_ERRNO | ENOSYS_),
+            stmt(RET_K, SECCOMP_RET_ALLOW)};
+        p.push_back(stmt(LD_W_ABS, OFF_ARCH));
+        p.push_back(jump(JEQ_K, abi.arch, 0, static_cast<std::uint8_t>(calls.size())));
+        p.insert(p.end(), calls.begin(), calls.end());
+    }
+    p.push_back(stmt(RET_K, SECCOMP_RET_ERRNO | EPERM_));
+    return encode(p);
+}
+
 std::size_t instruction_count(std::span<const std::uint8_t> program) {
     return program.size() / 8;
 }

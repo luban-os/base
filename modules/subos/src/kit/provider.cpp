@@ -70,6 +70,8 @@ std::map<std::string, std::string> process_env(const luban::subos::spec::Sandbox
     }
     // session-init puts the terminal-injection filter up itself (it was bwrap's `--seccomp <fd>`).
     if ((s.backend == luban::subos::spec::Backend::Bwrap || s.backend == luban::subos::spec::Backend::Openkal) && s.block_tiocsti) env[std::string(luban::subos::session::kBlockInjectionEnv)] = "1";
+    // bwrap forbids it itself (`--disable-userns`); a start by openkal leaves it to session-init.
+    if (s.backend == luban::subos::spec::Backend::Openkal && s.disable_userns) env[std::string(luban::subos::session::kForbidUsersEnv)] = "1";
     return env;
 }
 

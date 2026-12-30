@@ -165,7 +165,9 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
         else unmet.push_back({"identity", "the host name cannot be changed without namespaces", "",
                               i.need("identity")});
     }
-    if (i.disable_userns && (impl.own_namespaces || !kernel)) {
+    if (i.disable_userns && kernel && !impl.own_namespaces) {
+        s.disable_userns = !i.environment;    // else said by what it lacks
+    } else if (i.disable_userns) {
         // A setuid bwrap does not support --disable-userns: the probe says
         // so before the entry, never bwrap after it.
         const auto cannot = s.backend == sp::Backend::Bwrap && caps.bwrap ? caps.bwrap->disable_userns_fails

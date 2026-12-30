@@ -24,7 +24,8 @@ std::vector<sp::Unmet> lacks(const Caps&, const in::Intent& i) {
     if (i.net.mode == policy::Net::Nat || i.net.mode == policy::Net::Proxy || !i.net.publish.empty())
         lack("net", "openkal gives a program the system's network or its own loopback, and joins no other");
     if (i.id.neutral) lack("identity", "openkal gives a program no host name of its own");
-    if (i.disable_userns) lack("userns", "openkal does not forbid a name space made inside");
+    // A session's first program forbids it to all that follows; an environment's program is started as it is.
+    if (i.disable_userns && i.environment) lack("userns", "openkal does not forbid a name space made inside");
     for (const auto* grant : {"gpu", "camera", "display", "audio", "ssh-agent", "dbus"})
         if (i.grants.contains(grant)) lack(grant, "openkal gives directories, and this is a device or a socket");
     // A file is held to reading by the place it is in: within one that is written it is written.

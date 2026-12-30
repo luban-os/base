@@ -46,6 +46,11 @@ namespace seccomp {
 // `ioctl(TIOCSTI | TIOCLINUX)` refused with EPERM, as the bytes bwrap reads
 // from `--seccomp <fd>`. Empty on an architecture this does not know.
 std::vector<std::uint8_t> block_terminal_injection();
+// A user namespace made from here on is refused: `clone` and `unshare` that ask for one with EPERM, and
+// `clone3`, whose request a filter cannot read, as a call this kernel does not have, for which every C
+// library falls back to `clone`. In every ABI the kernel runs beside the native one; one that is not
+// known here makes no call at all. Empty on an architecture this does not know.
+std::vector<std::uint8_t> forbid_user_namespaces();
 std::size_t instruction_count(std::span<const std::uint8_t> program);
 // Installs a classic filter (such as the one above) in this program, under
 // no_new_privs: it holds for everything this program starts from then on.
