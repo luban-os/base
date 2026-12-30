@@ -127,6 +127,16 @@ void Screen::newline() {
     index();
 }
 
+void Screen::save_cursor() { saved_ = {cx_, cy_, wrap_pending_, pen_}; }
+
+// The screen can be smaller than it was when the place was saved.
+void Screen::restore_cursor() {
+    cx_ = std::min(saved_.cx, cols_ - 1);
+    cy_ = std::min(saved_.cy, rows_ - 1);
+    wrap_pending_ = saved_.wrap_pending && cx_ == cols_ - 1;
+    pen_ = saved_.pen;
+}
+
 void Screen::put(char32_t ch) {
     const int w = width(ch);
     auto& g = grid();
@@ -242,10 +252,11 @@ void Screen::set_mode(int mode, bool on, bool priv) {
     case 25: cursor_visible_ = on; break;
     case 47: case 1047: case 1049:
         if (on == alt_active_) break;
-        if (mode == 1049 && on) saved_ = {cx_, cy_, pen_};
+        if (mode == 1049 && on) save_cursor();
         alt_active_ = on;
+        wrap_pending_ = false;
         if (on) std::fill(alt_.begin(), alt_.end(), blank());
-        if (mode == 1049 && !on) { cx_ = saved_.cx; cy_ = saved_.cy; pen_ = saved_.pen; }
+        if (mode == 1049 && !on) restore_cursor();
         top_ = 0;
         bottom_ = rows_ - 1;
         break;
@@ -257,6 +268,8 @@ void Screen::set_mode(int mode, bool on, bool priv) {
     }
 }
 
+// A row that is full wraps with the next character, not with its last one: the cursor stays on that cell with the wrap
+// pending. What moves the cursor or edits the row ends that; a colour, a mode or a question does not, and returns.
 void Screen::csi(char final, std::string_view raw, char prefix, char intermediate) {
     const auto p = params_(raw);
     const int n = p_(p, 0, 1);
@@ -287,7 +300,6 @@ void Screen::csi(char final, std::string_view raw, char prefix, char intermediat
         } else {
             ++unhandled;
         }
-        wrap_pending_ = false;
         return;
     }
     switch (final) {
@@ -319,8 +331,8 @@ void Screen::csi(char final, std::string_view raw, char prefix, char intermediat
     }
     case 'L': if (cy_ >= top_ && cy_ <= bottom_) scroll_down(cy_, bottom_, n); break;
     case 'M': if (cy_ >= top_ && cy_ <= bottom_) scroll_up(cy_, bottom_, n); break;
-    case 'S': scroll_up(top_, bottom_, n); break;
-    case 'T': scroll_down(top_, bottom_, n); break;
+    case 'S': scroll_up(top_, bottom_, n); return;
+    case 'T': scroll_down(top_, bottom_, n); return;
     case 'P': {
         auto& g = grid();
         auto row = g.begin() + std::ptrdiff_t(cy_) * cols_;
@@ -345,19 +357,19 @@ void Screen::csi(char final, std::string_view raw, char prefix, char intermediat
         cx_ = 0;
         cy_ = 0;
         break;
-    case 'm': sgr(p); break;
+    case 'm': sgr(p); return;
     case 'h': case 'l':
         for (int m : p) if (m >= 0) set_mode(m, final == 'h', false);
-        break;
+        return;
     case 'n':
         if (p_(p, 0, 0) == 6) replies_ += std::format("\x1b[{};{}R", cy_ + 1, std::min(cx_, cols_ - 1) + 1);
         else if (p_(p, 0, 0) == 5) replies_ += "\x1b[0n";
-        break;
-    case 'c': replies_ += "\x1b[?62;22c"; break;
-    case 's': saved_ = {cx_, cy_, pen_}; break;
-    case 'u': cx_ = saved_.cx; cy_ = saved_.cy; pen_ = saved_.pen; break;
-    case 't': break;   // window ops: nothing to do here
-    default: ++unhandled;
+        return;
+    case 'c': replies_ += "\x1b[?62;22c"; return;
+    case 's': save_cursor(); return;
+    case 'u': restore_cursor(); return;
+    case 't': return;   // window ops: nothing to do here
+    default: ++unhandled; return;
     }
     wrap_pending_ = false;
 }
@@ -406,14 +418,14 @@ void Screen::esc(char c, char intermediate) {
     if (intermediate == '(' || intermediate == ')' || intermediate == '*' || intermediate == '+') return;  // charsets
     if (intermediate == '#') return;
     switch (c) {
-    case '7': saved_ = {cx_, cy_, pen_}; break;
-    case '8': cx_ = saved_.cx; cy_ = saved_.cy; pen_ = saved_.pen; break;
+    case '7': save_cursor(); return;
+    case '8': restore_cursor(); return;
     case 'D': index(); break;
     case 'E': cx_ = 0; index(); break;
     case 'M': reverse_index(); break;
     case 'c': *this = Screen(rows_, cols_); break;
-    case '=': case '>': break;   // keypad modes
-    default: ++unhandled;
+    case '=': case '>': return;   // keypad modes
+    default: ++unhandled; return;
     }
     wrap_pending_ = false;
 }
