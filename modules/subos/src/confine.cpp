@@ -149,8 +149,8 @@ Started::~Started() { unit_.end_unit(); }
 
 // The start openkal holds: its places opened, the plan made, the program started with `input` as its input.
 struct Holding {
-    static std::expected<Unit, std::string> start(const Start& s, os::channel::endpoint& input) {
-        const auto& within = *s.within;
+    static std::expected<Unit, std::string> start(const Within& within, const std::vector<std::string>& argv,
+                                                  const std::vector<std::pair<std::string, std::string>>& env, core::Streams streams) {
         auto planned = core::plan(environment_of(within), core::abilities());
         if (!planned) return std::unexpected(all_of(planned.error()));
         std::vector<Directory> directories;
@@ -163,10 +163,8 @@ struct Holding {
         }
         auto running = core::Running::open(std::move(*planned), std::move(given));
         if (!running) return std::unexpected(all_of(running.error()));
-        core::Program program{.path = s.argv.front(), .arguments = s.argv, .variables = {}, .work = within.work};
-        for (const auto& [name, value] : s.env) program.variables.push_back(std::format("{}={}", name, value));
-        core::Streams streams{};
-        streams.in = kal_stream{os::channel::detail::stream_of(input)};
+        core::Program program{.path = argv.front(), .arguments = argv, .variables = {}, .work = within.work};
+        for (const auto& [name, value] : env) program.variables.push_back(std::format("{}={}", name, value));
         auto unit = running->start(program, streams);
         if (!unit) return std::unexpected(unit.error().what);
         return Unit(std::make_unique<Unit::State>(Unit::State{.held = std::move(*unit)}));
@@ -198,7 +196,8 @@ std::expected<Started, std::string> start(Start s) {
         if (!spawned) return std::unexpected(spawned.error().message());
         return Unit(std::move(*spawned));
     };
-    auto backend = s.within ? Holding::start(s, theirs) : by_its_backend();
+    auto backend = s.within ? Holding::start(*s.within, s.argv, s.env, {.in = kal_stream{os::channel::detail::stream_of(theirs)}})
+                            : by_its_backend();
     theirs.close();
     if (!backend) return std::unexpected(std::format("{} could not be started: {}", s.argv.front(), backend.error()));
 
@@ -278,6 +277,18 @@ std::expected<Started, std::string> start(Start s) {
     for (auto& h : s.carry_channels) h.close();
     for (auto& h : s.carry_streams) h.close();
     return Started(std::move(mine), std::move(*backend));
+}
+
+std::expected<os::process::exit_status, std::string> run(const Within& within, const std::vector<std::string>& argv,
+                                                         const std::vector<std::pair<std::string, std::string>>& env) {
+    if (argv.empty()) return std::unexpected("nothing to start");
+    auto unit = Holding::start(within, argv, env, {});
+    if (!unit) return std::unexpected(std::format("{} could not be started: {}", argv.front(), unit.error()));
+    auto status = unit->wait();
+    // What the program left running goes with it.
+    unit->end_unit();
+    if (!status) return std::unexpected(std::format("{} could not be waited for: {}", argv.front(), status.error().message()));
+    return *status;
 }
 
 std::expected<Arrived, std::string> arrive() {

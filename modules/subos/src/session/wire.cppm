@@ -19,7 +19,6 @@ namespace ch = mcpplibs::os::channel;
 
 // The names a supervisor listens at, in the instance's run directory.
 inline constexpr std::string_view kSessionName = "session";
-inline constexpr std::string_view kBrokerName = "broker";
 // Where a sandbox with a view of its own finds the broker's name (a bind of the run directory's).
 inline constexpr std::string_view kBrokerDirInside = "/run/xlings";
 

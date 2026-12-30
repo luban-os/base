@@ -45,8 +45,9 @@ struct HomeView {
     // Requests waiting for the owner's approval (design §8.2), hidden inside.
     fs::path requests_dir(std::string_view name) const { return state_dir() / "subos" / name / "requests"; }
     // The name the session's broker listens at (a mcpplibs.os channel, session
-    // family design S4).
-    fs::path broker_name(std::string_view name) const { return run_dir(name) / "broker"; }
+    // family design S4), in the directory of the names a session's programs are given: there is nothing
+    // else in it, so that it can be given whole.
+    fs::path broker_name(std::string_view name) const { return run_dir(name) / "inside" / "broker"; }
 };
 
 }  // namespace luban::subos

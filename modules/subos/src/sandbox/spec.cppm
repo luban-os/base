@@ -75,6 +75,7 @@ struct Request {
     Storage storage { Storage::Shared };
     fs::path image_mountpoint;                // Storage::Image
     std::optional<Backend> preferred;         // `--sandbox bwrap|proot`
+    bool kernel_only { false };               // never a view that is no boundary (proot)
     std::set<std::string, std::less<>> grants;  // per-call --allow (and legacy --gpu)
     std::map<std::string, std::string> host_env;
     // `--env K=V`: set explicitly by the caller, not inherited. Bounded by

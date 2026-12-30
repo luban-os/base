@@ -4,6 +4,7 @@ import std;
 import nlohmann.json;
 import luban.subos.home_view;
 import luban.subos.policy;
+import luban.subos.confine;
 
 // Sessions (design §12, §16): one running sandbox per instance, hosted by a
 // supervisor outside it.
@@ -72,6 +73,10 @@ struct Launch {
     std::string instance;
     std::vector<std::string> argv;               // the backend's argv, session-init inside
     std::map<std::string, std::string> env;      // the backend's environment
+    // Held by openkal and no backend's program (`argv` is session-init itself): what it finds, and the
+    // directory of what was made for this session alone, which goes with it.
+    std::optional<luban::subos::confine::Within> within;
+    fs::path view;
     std::string backend;
     std::string digest;
     nlohmann::json spec;                         // SandboxSpec::describe(), for the audit

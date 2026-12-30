@@ -48,7 +48,7 @@ std::unexpected<sp::Refusal> refuse(sp::Unmet u) {
 // A named backend is honoured or refused. Never Landlock on its own: it hides nothing, so it is only
 // ever asked for by name. macOS and Windows have the home redirect where nothing holds a program.
 std::expected<std::pair<const Implementation*, fs::path>, sp::Refusal>
-select(const in::Intent& intent, const Caps& caps, std::optional<sp::Backend> preferred) {
+select(const in::Intent& intent, const Caps& caps, std::optional<sp::Backend> preferred, bool kernel_only) {
     fs::path chosen;
     auto take = [&](sp::Backend b) -> std::expected<std::pair<const Implementation*, fs::path>, sp::Refusal> {
         const auto* impl = find(b);
@@ -66,7 +66,7 @@ select(const in::Intent& intent, const Caps& caps, std::optional<sp::Backend> pr
     if (caps.platform == "macos" || caps.platform == "windows") return take(sp::Backend::HomeRedirect);
     if (caps.bwrap && caps.bwrap->usable) return take(sp::Backend::Bwrap);
     if (caps.openkal && intent.root.empty()) return take(sp::Backend::Openkal);
-    if (caps.proot) return take(sp::Backend::Proot);
+    if (caps.proot && !kernel_only) return take(sp::Backend::Proot);
     return refuse({"backend", "no sandbox backend available", "xlings install bwrap (or: xlings install proot)",
                    luban::subos::policy::Need::Must});
 }
@@ -76,7 +76,7 @@ select(const in::Intent& intent, const Caps& caps, std::optional<sp::Backend> pr
 std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::Policy& pol, const HomeView& home,
                                                     const Caps& caps, const sp::Request& r) {
     const auto i = subos::intent::lower(pol, home, r);
-    auto selected = select(i, caps, r.preferred);
+    auto selected = select(i, caps, r.preferred, r.kernel_only);
     if (!selected) return std::unexpected(selected.error());
     const auto& impl = *selected->first;
     sp::SandboxSpec s;
@@ -347,7 +347,8 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
 
 std::vector<std::string> launch_argv(const sp::SandboxSpec& s, const std::string& self) {
     switch (s.backend) {
-    case sp::Backend::Openkal: return s.argv;   // started by luban.subos.confine, within its places
+    // No command starts it: luban.subos.confine does, within its places. An argv here would run unheld.
+    case sp::Backend::Openkal: return {};
     case sp::Backend::Bwrap: return provider::bwrap_argv(s);
     case sp::Backend::Proot: return provider::proot_argv(s);
     case sp::Backend::Landlock:

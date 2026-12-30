@@ -102,6 +102,11 @@ class Started {
 
 std::expected<Started, std::string> start(Start s);
 
+// A program that knows nothing of its starter, within `within`: started with this program's own streams, and
+// waited for. How it ended.
+std::expected<os::process::exit_status, std::string> run(const Within& within, const std::vector<std::string>& argv,
+                                                         const std::vector<std::pair<std::string, std::string>>& env);
+
 // The confined program's side: its channel once its starter let it go on, and what it carried.
 struct Arrived {
     os::channel::endpoint channel;

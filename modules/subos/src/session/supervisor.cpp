@@ -287,7 +287,8 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
     // The broker's name exists before the backend starts: bwrap binds it into the sandbox.
     std::shared_ptr<ch::listener> brokers;
     if (L.broker_policy) {
-        if (auto b = ch::listener::listen(home.run_dir(L.instance), wire::kBrokerName))
+        const auto name = home.broker_name(L.instance);
+        if (auto b = ch::listener::listen(name.parent_path(), name.filename().string()))
             brokers = std::make_shared<ch::listener>(std::move(*b));
         else
             report(std::format("the broker could not listen ({}); changes from inside will be refused",
@@ -310,6 +311,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
     start.argv = L.pasta.empty() ? L.argv : in_private_network(L.argv);
     for (const auto& [k, v] : L.env) start.env.emplace_back(k, v);
     if (!L.pasta.empty()) start.nat = luban::subos::confine::Nat{L.pasta};
+    start.within = L.within;
     // The caller's input, which session-init's own input (the channel) no longer is; the null
     // device where there is none to hand.
     if (auto input = ch::stream::standard(0)) start.carry_streams.push_back(std::move(input));
@@ -815,6 +817,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
     }
     std::error_code ec;
     fs::remove(wire::info_path(home, L.instance), ec);
+    if (!L.view.empty()) fs::remove_all(L.view, ec);
     const bool failed = audit_failed.load() || root_failed;
     for (auto& b : brokered) {
         if (failed) end_brokered(b, true);
@@ -843,6 +846,7 @@ std::optional<Info> prepared_(const luban::subos::HomeView& home, Launch& L) {
     std::error_code ec;
     fs::create_directories(home.run_dir(L.instance), ec);
     fs::permissions(home.run_dir(L.instance), fs::perms::owner_all, fs::perm_options::replace, ec);
+    fs::create_directories(home.broker_name(L.instance).parent_path(), ec);
     if (find(home, L.instance)) {
         report(std::format("'{}' already has a session", L.instance));
         return std::nullopt;
