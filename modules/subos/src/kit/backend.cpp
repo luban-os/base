@@ -55,7 +55,6 @@ select(const in::Intent& intent, const Caps& caps, std::optional<sp::Backend> pr
         if (auto why = impl->available(caps, intent, chosen)) return refuse(*why);
         return std::pair{impl, chosen};
     };
-    if (preferred == sp::Backend::Fake) return take(sp::Backend::Fake);
     if (preferred && *preferred != sp::Backend::HomeRedirect && caps.platform == "linux") return take(*preferred);
     const auto holds_all = [&](sp::Backend b) {
         const auto* impl = find(b);
