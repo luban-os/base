@@ -351,7 +351,11 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
     // already call for a clipboard -- wl-copy, wl-paste, xclip, xsel -- first
     // on PATH, linked by session-init to the session's xlings, which reaches
     // the host's clipboard through the broker. Not the display.
-    if (s.backend == sp::Backend::Bwrap && (i.grants.contains("clipboard") || i.grants.contains("clipboard-paste"))) {
+    const bool shows = s.backend == sp::Backend::Bwrap || s.backend == sp::Backend::Openkal;
+    if (shows && (i.grants.contains("clipboard") || i.grants.contains("clipboard-paste"))) {
+        // The links are made inside; the root openkal gives is only read.
+        if (s.backend == sp::Backend::Openkal)
+            s.mounts.push_back({sp::MountKind::Tmpfs, "", std::string(luban::subos::policy::kClipboardBridgeDir)});
         s.env["XLINGS_CLIPBOARD_BRIDGE"] = std::string(luban::subos::policy::kClipboardBridgeDir);
         s.env["PATH"] = std::string(luban::subos::policy::kClipboardBridgeDir) + ":" + s.env["PATH"];
     }

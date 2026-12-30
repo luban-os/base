@@ -81,6 +81,7 @@ Implementation openkal() {
             {"ProcessScope", true, Enforced::Kernel, "openkal, a process space of the start's own", ""},
             {"NetGate", true, Enforced::Kernel, "openkal, the program's own loopback (net host, none)", ""},
             {"DeviceGate", true, Enforced::Kernel, "openkal, a null device, random numbers and the terminal", ""},
+            {"ExecTracer", c.seccomp, Enforced::Kernel, "seccomp user notification (observe=full)", ""},
         };
     };
     return impl;

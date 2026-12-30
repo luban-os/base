@@ -228,6 +228,13 @@ UTest SubosPlaces__OpenkalIsTakenWhereItHoldsAllThatIsAsked{"SubosPlaces.Openkal
     const auto beside = luban::subos::backend::compile(shown, view, caps(true, true), plain), at_its_name = luban::subos::backend::compile(same, view, caps(true, true), plain);
     expect(beside && beside->backend == sp::Backend::Bwrap);
     expect(at_its_name && at_its_name->backend == sp::Backend::Openkal);
+    // The clipboard's tools, where they are granted, are linked inside: into a directory of the start's own, first on PATH.
+    auto granted = dev;
+    granted.grants.insert("clipboard");
+    const auto bridged = luban::subos::backend::compile(granted, view, caps(true, false), plain);
+    expect(fatal(bridged && bridged->backend == sp::Backend::Openkal));
+    expect(std::ranges::contains(bridged->mounts, sp::MountOp{MountKind::Tmpfs, "", "/run/xlings/bin"}));
+    expect(bridged->env.at("PATH").starts_with("/run/xlings/bin:") && bridged->env.contains("XLINGS_CLIPBOARD_BRIDGE"));
     // A bwrap that is here and cannot start is not to be installed again.
     auto unusable = caps(true, true);
     unusable.bwrap->usable = false;
