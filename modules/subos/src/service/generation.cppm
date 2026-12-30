@@ -92,6 +92,8 @@ std::string_view word(Generation::State state);
 
 // The facts of generation `number`; nothing for one that an earlier program made, whose facts are where it kept them.
 std::optional<Facts> facts_of(const fs::path& scope_dir, int number);
+// The directory of a generation's facts, where its content owner keeps more of them than are given to `prepare`.
+fs::path facts_dir(const fs::path& scope_dir, int number);
 // The file of a generation's selection, for one who reads nothing else of it.
 std::optional<fs::path> selection_of(const fs::path& scope_dir, int number);
 

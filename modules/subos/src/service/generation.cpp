@@ -22,9 +22,12 @@ namespace cache = luban::subos::library_cache;
 using json = nlohmann::json;
 
 namespace {
-
 fs::path generations_dir(const fs::path& scope_dir) { return scope_dir / std::string(rf::kGenerations); }
+}  // namespace
+
 fs::path facts_dir(const fs::path& scope_dir, int number) { return generations_dir(scope_dir) / std::format(".{}", number); }
+
+namespace {
 
 std::optional<json> json_of(const fs::path& file) {
     const auto text = luban::platform::read_file(file);
