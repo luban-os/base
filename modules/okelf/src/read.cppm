@@ -197,18 +197,16 @@ inline SectionHeader decode_section(std::span<const std::byte> in, std::size_t a
 
 }  // namespace detail_read
 
-// How much of a file `load` reads: the dynamic view is what the audit needs (no section headers),
-// the whole view is what a write needs.
-enum class Depth { dynamic, whole };
+// How much of a file `load` reads: `tables` the program headers and the dynamic entries (where the
+// strings are, not the strings: one library's table of them can be many megabytes), `dynamic` the
+// strings too, which is what the audit needs, `whole` the section headers, which a write needs.
+enum class Depth { tables, dynamic, whole };
 
-// The structure of `file`. An error names what is wrong; a file with no program headers (a
-// relocatable object) is an Image with none, which is a right answer.
-std::expected<Image, Error> load(const std::filesystem::path& file, Depth depth = Depth::whole) {
-    using namespace detail_read;
+namespace detail_read {
+std::expected<Image, Error> load_from(detail::FileView& view, const std::filesystem::path& file, Depth depth) {
     using detail::get;
     const auto fail = [&](std::string why) { return std::unexpected(Error{file, std::move(why)}); };
 
-    detail::FileView view(file);
     if (!view.ok()) return fail("cannot be opened");
     const auto ident = view.bytes(0, 16);
     if (!ident || get<std::uint32_t>(*ident, 0, true) != 0x464c457f) return fail("is not an ELF file");
@@ -305,11 +303,42 @@ std::expected<Image, Error> load(const std::filesystem::path& file, Depth depth 
                         size = segment.offset + segment.filesz - *offset;
             }
             size = std::min({size, img.fileSize > *offset ? img.fileSize - *offset : 0, kMaxStrtab});
+            if (depth == Depth::tables) return img;
             if (const auto bytes = view.bytes(*offset, size))
                 for (const auto byte : *bytes) img.strtab.push_back(static_cast<char>(byte));
         }
     }
     return img;
+}
+}  // namespace detail_read
+
+// The structure of `file`. An error names what is wrong; a file with no program headers (a
+// relocatable object) is an Image with none, which is a right answer.
+std::expected<Image, Error> load(const std::filesystem::path& file, Depth depth = Depth::whole) {
+    detail::FileView view(file);
+    return detail_read::load_from(view, file, depth);
+}
+
+// What a shared library is to the loader that looks for one by name.
+struct Library {
+    std::uint16_t machine{0};
+    int bits{0};
+    std::uint32_t flags{0};      // e_flags: some processors state their floating-point ABI there
+    std::string soname;          // DT_SONAME; empty when it has none
+};
+
+// `file` as a shared library, or nothing when it is not one a loader opens: not a shared object, or
+// one without a dynamic section (a file of separated debug information). A few reads of a few
+// kilobytes, whatever the size of the library.
+std::optional<Library> library(const std::filesystem::path& file) {
+    detail::FileView view(file);
+    const auto img = detail_read::load_from(view, file, Depth::tables);
+    if (!img || img->type != elf::ET_DYN || img->dynamic.empty()) return std::nullopt;
+    Library out{.machine = img->machine, .bits = img->is64 ? 64 : 32, .flags = img->flags, .soname = {}};
+    const auto name = std::ranges::find(img->dynamic, elf::DT_SONAME, &DynEntry::tag);
+    if (name != img->dynamic.end() && img->strtabOffset != 0)
+        out.soname = view.string_at(img->strtabOffset + name->value, detail_read::kMaxStringField);
+    return out;
 }
 
 // True when `file` begins with the ELF magic: the cheap gate, a four-byte read.

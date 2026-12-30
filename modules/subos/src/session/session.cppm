@@ -4,6 +4,7 @@ import std;
 import nlohmann.json;
 import luban.subos.home_view;
 import luban.subos.policy;
+import luban.subos.confine;
 
 // Sessions (design §12, §16): one running sandbox per instance, hosted by a
 // supervisor outside it.
@@ -72,6 +73,10 @@ struct Launch {
     std::string instance;
     std::vector<std::string> argv;               // the backend's argv, session-init inside
     std::map<std::string, std::string> env;      // the backend's environment
+    // Held by openkal and no backend's program (`argv` is session-init itself): what it finds, and the
+    // directory of what was made for this session alone, which goes with it.
+    std::optional<luban::subos::confine::Within> within;
+    fs::path view;
     std::string backend;
     std::string digest;
     nlohmann::json spec;                         // SandboxSpec::describe(), for the audit
@@ -124,6 +129,8 @@ inline constexpr std::string_view kRootViewEnv = "XLINGS_SESSION_ROOT_VIEW";
 // The terminal-injection filter (TIOCSTI, TIOCLINUX): session-init puts it up
 // itself for everything it starts (SF7), where bwrap was handed it before.
 inline constexpr std::string_view kBlockInjectionEnv = "XLINGS_SESSION_BLOCK_TIOCSTI";
+// The same way, for a policy that lets no program inside make a user namespace.
+inline constexpr std::string_view kForbidUsersEnv = "XLINGS_SESSION_FORBID_USERNS";
 // --sandbox landlock: the writable paths, one per line; session-init fences
 // itself with them before it starts anything.
 inline constexpr std::string_view kLandlockRwEnv = "XLINGS_SESSION_LANDLOCK_RW";

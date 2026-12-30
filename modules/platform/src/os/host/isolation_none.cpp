@@ -22,6 +22,7 @@ std::expected<void, std::string> restrict_writes(std::span<const fs::path>, bool
 
 namespace seccomp {
 std::vector<std::uint8_t> block_terminal_injection() { return {}; }
+std::vector<std::uint8_t> forbid_user_namespaces() { return {}; }
 std::size_t instruction_count(std::span<const std::uint8_t> program) { return program.size() / 8; }
 bool install(std::span<const std::uint8_t>) { return false; }
 int exec_listener() { return -1; }

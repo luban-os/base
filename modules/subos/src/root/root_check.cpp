@@ -9,6 +9,7 @@ import luban.subos.door;
 import luban.subos.rootfs;
 import luban.subos.root_etc;
 import luban.subos.std_loader;
+import luban.subos.library_cache;
 
 namespace luban::subos::root_check {
 
@@ -131,39 +132,7 @@ std::string tail_(std::string_view text, std::size_t keep = 200) {
 // includes), musl's path file, LD_LIBRARY_PATH, and the usual directories.
 std::vector<fs::path> default_library_dirs_() {
     std::vector<fs::path> dirs;
-    std::function<void(const fs::path&, int)> conf = [&](const fs::path& file, int depth) {
-        if (depth > 4) return;
-        std::ifstream in(file);
-        for (std::string line; std::getline(in, line);) {
-            if (const auto hash = line.find('#'); hash != std::string::npos) line.erase(hash);
-            while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
-            std::size_t start = 0;
-            while (start < line.size() && std::isspace(static_cast<unsigned char>(line[start]))) ++start;
-            line.erase(0, start);
-            if (line.empty()) continue;
-            if (line.starts_with("include")) {
-                fs::path pattern = line.substr(7);
-                auto text = pattern.string();
-                text.erase(0, text.find_first_not_of(" \t"));
-                pattern = text;
-                if (pattern.is_relative()) pattern = file.parent_path() / pattern;
-                std::error_code ec;
-                const auto dir = pattern.parent_path();
-                const auto glob = pattern.filename().string();
-                const auto suffix = glob.starts_with("*") ? glob.substr(1) : std::string{};
-                std::vector<fs::path> files;
-                for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-                    const auto name = it->path().filename().string();
-                    if (glob.starts_with("*") ? name.ends_with(suffix) : name == glob) files.push_back(it->path());
-                }
-                std::ranges::sort(files);
-                for (const auto& f : files) conf(f, depth + 1);
-                continue;
-            }
-            dirs.emplace_back(line);
-        }
-    };
-    conf("/etc/ld.so.conf", 0);
+    dirs.append_range(library_cache::configured(library_cache::Sight("/", "/usr")));
     {
         std::error_code ec;
         for (fs::directory_iterator it("/etc", ec), end; !ec && it != end; it.increment(ec)) {

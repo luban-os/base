@@ -24,11 +24,16 @@ struct Presented {
 // of it to present: no generation, no change.
 std::expected<Presented, std::string> present_root(const fs::path& scope_dir, const nlohmann::json& table);
 
+// A content table (opensubos chapter 3) that can be presented, or everything about it that cannot:
+// asked before anything is written, so a table of another shape changes nothing.
+std::expected<void, std::string> check_content_table(const nlohmann::json& table);
+
 // A content table read from `file`: of a schema this subsystem reads, or why not.
 std::expected<nlohmann::json, std::string> read_content_table(const fs::path& file);
 
-// The library cache of a root that has ldconfig: generated inside the root, with what the table's
-// view makes visible there.
+// The library cache of a root of glibc (one that has ldconfig), written from what the table's view
+// makes visible there. Derived state (opensubos 3.4): asked again at any time, it is made what the
+// generation in effect says, and a cache that says it already is left as it is.
 std::expected<void, std::string> refresh_library_cache(const fs::path& home, std::string_view name,
                                                        const fs::path& tree, const nlohmann::json& table);
 

@@ -185,6 +185,28 @@ struct Brokered {
     bool caller_gone{false};
 };
 
+// What was made for one session alone (`Launch::view`): gone with it, however it ends.
+struct View {
+    fs::path path;
+    ~View() {
+        std::error_code ec;
+        if (!path.empty()) fs::remove_all(path, ec);
+    }
+};
+
+// What sessions of this instance that were killed left. The instance has one session, and the caller is it; what
+// another start made in this minute is left to that start.
+void sweep_views(const fs::path& run, const fs::path& own) {
+    std::error_code ec;
+    const auto recent = fs::file_time_type::clock::now() - std::chrono::minutes(1);
+    std::vector<fs::path> left;
+    for (fs::directory_iterator it(run, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code at;
+        if (it->path().filename().string().starts_with("view-") && it->path() != own && it->last_write_time(at) < recent && !at) left.push_back(it->path());
+    }
+    for (const auto& path : left) fs::remove_all(path, ec);
+}
+
 }  // namespace
 
 int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const std::function<void(bool)>& ready) {
@@ -192,6 +214,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
         (void)home; (void)L; (void)info; (void)ready;
         return kExitSetup;
     } else {
+    const View view{L.view};
     auto shared = std::make_shared<Shared>();
     // The name joiners reach, before anything is started: a second session of the instance is
     // refused here.
@@ -202,6 +225,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
         return kExitSetup;
     }
     auto sessions_held = std::make_shared<ch::listener>(std::move(*sessions));
+    sweep_views(home.run_dir(L.instance), L.view);
 
     struct RootContext {
         Launch& launch;
@@ -287,7 +311,8 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
     // The broker's name exists before the backend starts: bwrap binds it into the sandbox.
     std::shared_ptr<ch::listener> brokers;
     if (L.broker_policy) {
-        if (auto b = ch::listener::listen(home.run_dir(L.instance), wire::kBrokerName))
+        const auto name = home.broker_name(L.instance);
+        if (auto b = ch::listener::listen(name.parent_path(), name.filename().string()))
             brokers = std::make_shared<ch::listener>(std::move(*b));
         else
             report(std::format("the broker could not listen ({}); changes from inside will be refused",
@@ -310,6 +335,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
     start.argv = L.pasta.empty() ? L.argv : in_private_network(L.argv);
     for (const auto& [k, v] : L.env) start.env.emplace_back(k, v);
     if (!L.pasta.empty()) start.nat = luban::subos::confine::Nat{L.pasta};
+    start.within = L.within;
     // The caller's input, which session-init's own input (the channel) no longer is; the null
     // device where there is none to hand.
     if (auto input = ch::stream::standard(0)) start.carry_streams.push_back(std::move(input));
@@ -843,8 +869,10 @@ std::optional<Info> prepared_(const luban::subos::HomeView& home, Launch& L) {
     std::error_code ec;
     fs::create_directories(home.run_dir(L.instance), ec);
     fs::permissions(home.run_dir(L.instance), fs::perms::owner_all, fs::perm_options::replace, ec);
+    fs::create_directories(home.broker_name(L.instance).parent_path(), ec);
     if (find(home, L.instance)) {
         report(std::format("'{}' already has a session", L.instance));
+        if (!L.view.empty()) fs::remove_all(L.view, ec);
         return std::nullopt;
     }
     L.env[std::string(kTtlEnv)] = std::to_string(L.ttl);

@@ -263,9 +263,12 @@ int session_init(std::span<const std::string> args) {
     const bool tty = env_value(wire::kTtyEnv) == "1";
     const bool proxy = env_value(wire::kProxyEnv) == "1";
     const bool blockInjection = env_value(kBlockInjectionEnv) == "1";
+    const bool forbidUsers = env_value(kForbidUsersEnv) == "1";
     // None of these means anything to the commands that run here.
-    for (auto name : {kTtlEnv, wire::kTtyEnv, wire::kProxyEnv, kBlockInjectionEnv})
+    for (auto name : {kTtlEnv, wire::kTtyEnv, wire::kProxyEnv, kBlockInjectionEnv, kForbidUsersEnv})
         luban::platform::unset_env_variable(std::string(name));
+    // The caller's terminal is no terminal of what runs here, whoever started this (bwrap's new session had none).
+    if (blockInjection) (void)luban::platform::leave_terminal();
     ch::stream input = arrived->streams.size() > wire::kCarriedInput
         ? std::move(arrived->streams[wire::kCarriedInput]) : ch::stream{};
 
@@ -339,6 +342,13 @@ int session_init(std::span<const std::string> args) {
             const auto program = luban::platform::seccomp::block_terminal_injection();
             if (program.empty() || !luban::platform::seccomp::install(program)) {
                 std::println(std::cerr, "xlings: the terminal-injection filter could not be put up");
+                return kExitSetup;
+            }
+        }
+        if (forbidUsers) {
+            const auto program = luban::platform::seccomp::forbid_user_namespaces();
+            if (program.empty() || !luban::platform::seccomp::install(program)) {
+                std::println(std::cerr, "xlings: nested user namespaces cannot be forbidden here");
                 return kExitSetup;
             }
         }

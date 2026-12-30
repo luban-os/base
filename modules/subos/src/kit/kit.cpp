@@ -7,6 +7,7 @@ import luban.subos.caps;
 import luban.subos.policy;
 import luban.subos.spec;
 import luban.subos.backend;
+import luban.subos.confine;
 import luban.subos.backend.provider;
 import luban.subos.door;
 
@@ -20,7 +21,7 @@ std::expected<Prepared, spec::Refusal> prepare(const policy::Policy& policy, con
     auto compiled = backend::compile(policy, home, caps, request);
     if (!compiled) return std::unexpected(compiled.error());
     Prepared out{.spec = std::move(*compiled)};
-    out.argv = backend::launch_argv(out.spec, self);
+    out.argv = out.spec.backend == spec::Backend::Openkal ? out.spec.argv : backend::launch_argv(out.spec, self);
     out.env = backend::provider::process_env(out.spec, request.host_env);
     return out;
 }
@@ -43,9 +44,9 @@ std::expected<Prepared, spec::Refusal> prepare(const Environment& environment, c
         return refuse("backend", std::format("a declared isolation needs a kernel boundary, and {} has none here",
                                              caps.platform),
                       "take [policy] out of the declaration on this system, or run it on Linux");
-    if (!caps.bwrap)
-        return refuse("backend", "a declared isolation needs bwrap, and this host has none", "xlings install bwrap");
-    if (!caps.bwrap->usable)
+    if (!caps.openkal && !caps.bwrap)
+        return refuse("backend", "nothing here holds a program: " + caps.openkal_missing, "xlings self doctor --isolation --fix");
+    if (!caps.openkal && !caps.bwrap->usable)
         return refuse("backend", "bwrap cannot make a sandbox here: " +
                                      caps.bwrap->probe_output.substr(0, caps.bwrap->probe_output.find('\n')),
                       "xlings self doctor --isolation --fix");
@@ -92,13 +93,34 @@ std::expected<Prepared, spec::Refusal> prepare(const Environment& environment, c
                           .host_env = std::move(env),
                           .cwd = std::move(cwd),
                           .environment = true};
-    request.preferred = spec::Backend::Bwrap;
+    // Openkal, or bwrap where that holds not all of it: both are the kernel's boundary, and neither is
+    // taken for less.
+    request.kernel_only = true;
     request.grants = intent.grants;
     request.gpu_nodes = intent.gpu_nodes;
     request.gpu_views = intent.gpu_views;
     request.gpu_absent = intent.gpu_absent;
-    return prepare(p, home, caps, request);
+    auto prepared = prepare(p, home, caps, request);
+    if (prepared) prepared->state = environment.state;
+    return prepared;
 }
+
+namespace {
+
+// A directory of one start's own, gone when it is over.
+struct Own {
+    fs::path path;
+    explicit Own(const fs::path& beside) {
+        std::random_device random;
+        path = beside / std::format("view-{:x}{:x}", random(), random());
+        std::error_code ec;
+        fs::create_directories(path, ec);
+    }
+    Own(const Own&) = delete;
+    ~Own() { std::error_code ec; fs::remove_all(path, ec); }
+};
+
+}  // namespace
 
 std::expected<int, std::string> run(const Prepared& prepared) {
     if (prepared.argv.empty()) return std::unexpected("nothing to start");
@@ -108,6 +130,16 @@ std::expected<int, std::string> run(const Prepared& prepared) {
     const auto program = os::fs::names_a_place(first) ? std::optional(os::fs::from_utf8(first))
                                                       : os::env::find_executable(first, path);
     if (!program) return std::unexpected(std::format("{} is not found", first));
+    if (prepared.spec.backend == spec::Backend::Openkal) {
+        const Own own(prepared.state);
+        auto within = confine::within(prepared.spec, own.path);
+        if (!within) return std::unexpected("cannot lay out what the program finds: " + within.error());
+        auto argv = prepared.argv;
+        argv.front() = program->string();
+        auto status = confine::run(*within, argv, {prepared.env.begin(), prepared.env.end()});
+        if (!status) return std::unexpected(status.error());
+        return status->shell_code();
+    }
     os::process::spawn_options o;
     o.program = *program;
     o.args.assign(prepared.argv.begin() + 1, prepared.argv.end());

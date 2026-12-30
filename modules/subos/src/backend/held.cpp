@@ -1,0 +1,143 @@
+module luban.subos.held;
+
+import std;
+import mcpplibs.os;
+import luban.subos.core;
+import luban.subos.places;
+import luban.subos.spec;
+import openkal.fs;
+import openkal.process;
+
+namespace luban::subos::held {
+
+namespace core = luban::subos;
+
+struct Unit::State {
+    core::Unit held;
+    std::atomic<bool> asked { false };    // told by one thread, while another waits
+};
+
+namespace {
+
+os::error said(const core::Failure& failure) { return {.code = os::errc::io, .context = failure.what}; }
+
+// SIGTERM, which a shell tells as 143: the number of an end by request, in an image as in a program of the system.
+constexpr int kByRequest = 15;
+
+// As a backend's own end is told: what was asked to end ended by that request.
+os::process::exit_status ended(const core::Exit& exit, bool asked) {
+    const bool returned = exit.how == core::Exit::How::returned;
+    return {.code = asked && !returned ? kByRequest : exit.status, .by_environment = !returned};
+}
+
+std::string all_of(const std::vector<core::Problem>& problems) {
+    std::string out;
+    for (const auto& p : problems) out += std::format("{}{} {}", out.empty() ? "" : "; ", p.where, p.what);
+    return out;
+}
+
+// A directory held open for a start.
+class Directory {
+public:
+    static std::expected<Directory, std::string> open(const std::filesystem::path& path) {
+        const auto name = path.string();
+        const auto at = kal::fs::locate(name.data(), name.size());
+        const std::string rest = at.rest == name.size() ? "." : name.substr(at.rest);
+        Directory out;
+        if (at.base.h == 0 || kal_fs_open_dir(at.base, rest.data(), rest.size(), &out.handle_) != kal_ok)
+            return std::unexpected(std::format("{} cannot be opened as a directory", name));
+        return out;
+    }
+    Directory(Directory&& other) noexcept : handle_(std::exchange(other.handle_, kal_dir{})) {}
+    Directory& operator=(Directory&&) = delete;
+    ~Directory() { if (handle_.h != 0) kal::fs::close(handle_); }
+    kal_dir get() const { return handle_; }
+
+private:
+    Directory() = default;
+    kal_dir handle_{};
+};
+
+core::Environment environment_of(const Within& within) {
+    // Of its own root, which is a place like the others.
+    auto e = *core::preset("system");
+    e.network = within.network ? core::Network::all : core::Network::none;
+    for (const auto& place : within.places)
+        e.places.push_back({.at = place.at, .from = "host:" + place.from.generic_string(), .write = place.write});
+    return e;
+}
+
+}  // namespace
+
+std::string cannot_hold() {
+    static const std::string answer = [] {
+        const auto planned = core::plan(environment_of({.places = {{.at = "/", .from = "/", .write = false}}}), core::abilities());
+        return planned ? std::string{} : all_of(planned.error());
+    }();
+    return answer;
+}
+
+std::expected<Within, std::string> within(const spec::SandboxSpec& sandbox, const std::filesystem::path& own) {
+    auto laid = places::lay_out(sandbox.mounts, own);
+    if (!laid) return std::unexpected(laid.error());
+    return Within{.places = std::move(*laid), .network = !sandbox.unshare_net, .work = sandbox.cwd.generic_string()};
+}
+
+Unit::Unit(std::unique_ptr<State> state) : state_(std::move(state)) {}
+Unit::Unit(Unit&&) noexcept = default;
+Unit& Unit::operator=(Unit&&) noexcept = default;
+Unit::~Unit() = default;
+
+std::expected<Unit, std::string> Unit::start(const Within& within, const std::vector<std::string>& argv,
+                                             const std::vector<std::pair<std::string, std::string>>& env,
+                                             const os::channel::endpoint* input) {
+    if (argv.empty()) return std::unexpected("nothing to start");
+    auto planned = core::plan(environment_of(within), core::abilities());
+    if (!planned) return std::unexpected(all_of(planned.error()));
+    std::vector<Directory> directories;
+    std::vector<core::Given> given;
+    for (const auto& place : within.places) {
+        auto directory = Directory::open(place.from);
+        if (!directory) return std::unexpected(directory.error());
+        given.push_back({place.at, directory->get()});
+        directories.push_back(std::move(*directory));
+    }
+    auto running = core::Running::open(std::move(*planned), std::move(given));
+    if (!running) return std::unexpected(all_of(running.error()));
+    core::Program program{.path = places::named_in(within.places, argv.front()), .arguments = argv, .variables = {}, .work = within.work};
+    for (const auto& [name, value] : env) program.variables.push_back(std::format("{}={}", name, value));
+    core::Streams streams{};
+    if (input) streams.in = kal_stream{os::channel::detail::stream_of(*input)};
+    auto unit = running->start(program, streams);
+    if (!unit) return std::unexpected(unit.error().what);
+    return Unit(std::make_unique<State>(std::move(*unit)));
+}
+
+std::uint64_t Unit::id() const {
+    const auto members = state_->held.members();
+    return members && !members->programs.empty() ? members->programs.front().id : 0;
+}
+
+os::result<os::process::exit_status> Unit::wait() {
+    return state_->held.wait().transform([&](const core::Exit& exit) { return ended(exit, state_->asked); }).transform_error(said);
+}
+
+os::result<std::optional<os::process::exit_status>> Unit::try_wait() {
+    return state_->held.wait(std::chrono::nanoseconds{0})
+        .transform([&](const std::optional<core::Exit>& exit) {
+            return exit.transform([&](const core::Exit& e) { return ended(e, state_->asked); });
+        }).transform_error(said);
+}
+
+// The unit's first program may take a request over and go on (session-init lets Ctrl-C go): the unit is ended, as
+// a backend's sandbox is when the backend is asked to end.
+void Unit::terminate() {
+    state_->asked = true;
+    kill();
+}
+
+void Unit::kill() {
+    if (state_) static_cast<void>(state_->held.stop());    // one that was handed on ends nothing
+}
+
+}  // namespace luban::subos::held

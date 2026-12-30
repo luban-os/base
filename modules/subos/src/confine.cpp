@@ -27,35 +27,67 @@ std::optional<std::filesystem::path> program_of(const std::string& name,
 
 }  // namespace
 
-Started::Started(os::channel::endpoint channel, os::process::process backend)
-    : channel_(std::move(channel)), backend_(std::move(backend)) {}
+Unit::Unit(os::process::process backend) : held_by_(std::move(backend)) {}
+Unit::Unit(held::Unit unit) : held_by_(std::move(unit)) {}
 
-Started::~Started() {
-    if (backend_.valid()) backend_.end_unit();
+std::uint64_t Unit::id() const {
+    return std::visit([](const auto& unit) -> std::uint64_t { return unit.id(); }, held_by_);
 }
+
+os::result<os::process::exit_status> Unit::wait() {
+    return std::visit([](auto& unit) { return unit.wait(); }, held_by_);
+}
+
+os::result<std::optional<os::process::exit_status>> Unit::try_wait() {
+    return std::visit([](auto& unit) { return unit.try_wait(); }, held_by_);
+}
+
+void Unit::terminate() {
+    std::visit([](auto& unit) { static_cast<void>(unit.terminate()); }, held_by_);
+}
+
+void Unit::kill() {
+    std::visit([](auto& unit) { static_cast<void>(unit.kill()); }, held_by_);
+}
+
+void Unit::end_unit() {
+    if (auto* held = std::get_if<held::Unit>(&held_by_)) return held->kill();
+    if (auto& process = std::get<os::process::process>(held_by_); process.valid()) process.end_unit();
+}
+
+Started::Started(os::channel::endpoint channel, Unit unit) : channel_(std::move(channel)), unit_(std::move(unit)) {}
+
+Started::~Started() { unit_.end_unit(); }
 
 std::expected<Started, std::string> start(Start s) {
     if (s.argv.empty() || s.argv.front().empty()) return std::unexpected("nothing to start");
     if (s.nat && os::host() != os::platform::linux) return std::unexpected("a namespace's network is joined on Linux only");
-    auto program = program_of(s.argv.front(), s.env);
-    if (!program) return std::unexpected(std::format("{} is not found", s.argv.front()));
+    if (s.nat && s.within) return std::unexpected("the network of a start openkal holds is its own or the system's");
     auto ends = os::channel::endpoint::pair();
     if (!ends) return std::unexpected("no channel: " + ends.error().message());
     auto& [mine, theirs] = *ends;
 
-    os::process::spawn_options o;
-    o.program = *program;
-    o.args.assign(s.argv.begin() + 1, s.argv.end());
-    o.clear_env = true;
-    for (auto& [k, v] : s.env) o.env.emplace_back(k, v);
-    o.out = s.out;
-    o.err = s.err;
-    o.input_channel = &theirs;
-    o.own_unit = true;
-    o.bound_lifetime = s.bound;
-    auto backend = os::process::process::spawn(o);
+    const auto by_its_backend = [&]() -> std::expected<Unit, std::string> {
+        auto program = program_of(s.argv.front(), s.env);
+        if (!program) return std::unexpected("it is not found");
+        os::process::spawn_options o;
+        o.program = *program;
+        o.args.assign(s.argv.begin() + 1, s.argv.end());
+        o.clear_env = true;
+        for (auto& [k, v] : s.env) o.env.emplace_back(k, v);
+        o.out = s.out;
+        o.err = s.err;
+        o.input_channel = &theirs;
+        o.own_unit = true;
+        o.bound_lifetime = s.bound;
+        auto spawned = os::process::process::spawn(o);
+        if (!spawned) return std::unexpected(spawned.error().message());
+        return Unit(std::move(*spawned));
+    };
+    auto backend = s.within ? held::Unit::start(*s.within, s.argv, s.env, &theirs).transform([](held::Unit&& unit) { return Unit(std::move(unit)); })
+                            : by_its_backend();
     theirs.close();
-    if (!backend) return std::unexpected(std::format("{} could not be started: {}", s.argv.front(), backend.error().message()));
+    if (!backend) return std::unexpected(std::format("{} could not be started: {}", s.argv.front(), backend.error()));
 
     // The program arrives, or the unit is ended when it has not within the setup time (its channel
     // then closes, and the wait below ends).
@@ -133,6 +165,17 @@ std::expected<Started, std::string> start(Start s) {
     for (auto& h : s.carry_channels) h.close();
     for (auto& h : s.carry_streams) h.close();
     return Started(std::move(mine), std::move(*backend));
+}
+
+std::expected<os::process::exit_status, std::string> run(const Within& within, const std::vector<std::string>& argv,
+                                                         const std::vector<std::pair<std::string, std::string>>& env) {
+    auto unit = held::Unit::start(within, argv, env);
+    if (!unit) return std::unexpected(std::format("{} could not be started: {}", argv.empty() ? "nothing" : argv.front(), unit.error()));
+    auto status = unit->wait();
+    // What the program left running goes with it.
+    unit->kill();
+    if (!status) return std::unexpected(std::format("{} could not be waited for: {}", argv.front(), status.error().message()));
+    return *status;
 }
 
 std::expected<Arrived, std::string> arrive() {

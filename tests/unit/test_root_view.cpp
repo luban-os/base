@@ -79,6 +79,22 @@ UTest RootView__APlanIsCarriedOutInOrderAndTakenOverAsData{"RootView.APlanIsCarr
     expect(!static_cast<bool>(fs::exists(skeleton)));
 }};
 
+UTest RootView__APlansProblemsAreAllSaidBeforeAnythingIsMade{"RootView.APlansProblemsAreAllSaidBeforeAnythingIsMade", tag{"area:subos"}, clause{"ROOT-VIEW-PLAN"}, [] {
+    expect(view::problems(a_plan(tk::Home::isolated("root-view-problems").dir())).empty());
+    expect(eq(view::problems(Json::object()).size(), 6u)) << "each field it lacks";
+    auto odd = a_plan(tk::Home::isolated("root-view-odd").dir());
+    odd["steps"][0].erase("source");
+    odd["steps"].push_back({{"op", "teleport"}, {"home", "/xlings"}});
+    odd["steps"].push_back({{"op", "document"}, {"home", "/xlings"}, {"destination", "/xlings/x"}, {"value", 3}});
+    odd["mounts"][0]["destination"] = 7;
+    const auto said = view::problems(odd);
+    expect(fatal(eq(said.size(), 4u)));
+    expect(said[0].contains("`destination` is number")) << said[0];
+    expect(said[1].contains("`source` is missing")) << said[1];
+    expect(eq(said[2], std::string("unknown root view step: teleport")));
+    expect(said[3].contains("`value` is number, not object")) << said[3];
+}};
+
 UTest RootView__AStepItDoesNotKnowIsRefused{"RootView.AStepItDoesNotKnowIsRefused", tag{"area:subos"}, clause{"ROOT-VIEW-PLAN"}, [] {
     if constexpr (!tk::is_posix) skip((std::ostringstream{} << "a root's view is a Linux root's").str());
     auto home = tk::Home::isolated("root-view-unknown");

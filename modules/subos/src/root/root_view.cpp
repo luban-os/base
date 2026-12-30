@@ -386,6 +386,35 @@ std::expected<std::shared_ptr<View>, std::string> adopt(const json& state) {
     return std::shared_ptr<View>(std::move(view));
 }
 
+std::vector<std::string> problems(const json& plan) {
+    using Kind = json::value_t;
+    std::vector<std::string> out;
+    const auto need = [&](const json& at, const std::string& where, std::initializer_list<std::pair<const char*, Kind>> fields) {
+        for (const auto& [name, kind] : fields) {
+            const auto field = at.find(name);
+            if (field == at.end()) out.push_back(std::format("{}: `{}` is missing", where, name));
+            else if (field->type() != kind) out.push_back(std::format("{}: `{}` is {}, not {}", where, name, field->type_name(), json(kind).type_name()));
+        }
+    };
+    if (!plan.is_object()) return {"view: is not an object"};
+    need(plan, "view", {{"stage", Kind::string}, {"instance", Kind::string}, {"skeleton", Kind::array}, {"homes", Kind::array},
+                        {"mounts", Kind::array}, {"steps", Kind::array}});
+    if (const auto schema = plan.value("schema", json(1)); schema != 1) out.push_back("view: schema " + schema.dump() + " is not one this program reads (1)");
+    if (!out.empty()) return out;
+    for (const auto& m : plan["mounts"]) need(m, "view mount", {{"source", Kind::string}, {"destination", Kind::string}});
+    static const std::map<std::string, std::vector<const char*>, std::less<>> kSteps{
+        {"bind", {"source", "destination"}}, {"document", {"destination"}}, {"link", {"path", "target"}}, {"instance", {"destination"}}};
+    for (const auto& step : plan["steps"]) {
+        need(step, "view step", {{"op", Kind::string}, {"home", Kind::string}});
+        const auto op = step.is_object() && step.contains("op") && step["op"].is_string() ? step["op"].get<std::string>() : std::string{};
+        const auto known = kSteps.find(op);
+        if (known == kSteps.end()) { if (!op.empty()) out.push_back("unknown root view step: " + op); continue; }
+        for (const auto* field : known->second) need(step, "view step " + op, {{field, Kind::string}});
+        if (op == "document") need(step, "view step document", {{"value", Kind::object}});
+    }
+    return out;
+}
+
 std::expected<std::shared_ptr<View>, std::string> prepare(const json& plan) {
     auto view = std::make_shared<PrivateView>();
     try {

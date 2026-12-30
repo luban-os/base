@@ -22,10 +22,13 @@ namespace fs = std::filesystem;
 // dispatch inside it starts programs as they are, adding no second layer.
 inline constexpr std::string_view kEnvironmentVariable = "LUBAN_ENVIRONMENT";
 
-enum class Backend { Bwrap, Proot, HomeRedirect, Landlock, Fake };
+// `Openkal`: held by openkal itself (luban.subos-core), no program of the system taking part.
+enum class Backend { Openkal, Bwrap, Proot, HomeRedirect, Landlock, Fake };
 enum class Storage { Shared, Image, Tmpfs };
 
 std::string_view to_string(Backend b);
+// One a caller may ask for by its name (`--sandbox openkal`); none for another word.
+std::optional<Backend> backend_named(std::string_view name);
 std::string_view to_string(Storage s);
 std::optional<Storage> storage_from_string(std::string_view s);
 
@@ -74,6 +77,7 @@ struct Request {
     Storage storage { Storage::Shared };
     fs::path image_mountpoint;                // Storage::Image
     std::optional<Backend> preferred;         // `--sandbox bwrap|proot`
+    bool kernel_only { false };               // never a view that is no boundary (proot)
     std::set<std::string, std::less<>> grants;  // per-call --allow (and legacy --gpu)
     std::map<std::string, std::string> host_env;
     // `--env K=V`: set explicitly by the caller, not inherited. Bounded by

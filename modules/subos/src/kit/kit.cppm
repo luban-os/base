@@ -19,8 +19,9 @@ namespace fs = std::filesystem;
 // What starts a confined program: the specification, and the backend's command and environment.
 struct Prepared {
     spec::SandboxSpec spec;
-    std::vector<std::string> argv;              // the backend's command, the program last
+    std::vector<std::string> argv;              // the backend's command, the program last; the program held by openkal
     std::map<std::string, std::string> env;     // the backend's environment, whole
+    fs::path state;                             // the environment's own directory, where a start keeps its own
 };
 
 // The one entry: the specification the policy and the call compile to on this host, and its start.

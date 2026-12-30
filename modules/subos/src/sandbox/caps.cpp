@@ -2,6 +2,7 @@ module luban.subos.caps;
 
 import std;
 import luban.platform;
+import luban.subos.confine;
 import luban.subos.home_view;
 import luban.subos.ports;
 import luban.subos.tools;
@@ -187,6 +188,8 @@ void probe_bwrap(Backend& b) {
 Caps probe(const luban::subos::HomeView& home, const luban::subos::Ports& ports) {
     Caps c;
     c.platform = std::string(platform_name());
+    c.openkal_missing = luban::subos::confine::cannot_hold();
+    c.openkal = c.openkal_missing.empty();
     if (luban::platform::on_linux()) {
         c.bwrap = locate_bwrap(home, ports);
         c.proot = locate_proot(home, ports);

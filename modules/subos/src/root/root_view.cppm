@@ -26,6 +26,10 @@ class View {
     virtual nlohmann::json state() const = 0;
 };
 
+// What is wrong with a plan, before anything is made of it: each field it lacks or holds in another
+// form, and each step no reader knows. Empty for one that `prepare` can carry out.
+std::vector<std::string> problems(const nlohmann::json& plan);
+
 // A root's view carried out from its plan (the content table's `view`): the homes it stands in
 // for, staged privately, then each step in order. It reads nothing but the plan and the files the
 // plan names.

@@ -39,6 +39,13 @@ std::expected<nlohmann::json, std::string> read(const luban::subos::HomeView& ho
     return doc;
 }
 
+std::expected<Enters, std::string> entered_by(const nlohmann::json& doc) {
+    const auto stated = doc.find("enters");
+    if (stated == doc.end()) return Enters::Content;
+    if (stated->is_string() && stated->get_ref<const std::string&>() == "owner") return Enters::Owner;
+    return std::unexpected("`enters` is \"owner\" or is left out, not " + stated->dump());
+}
+
 std::expected<void, std::string> write(const luban::subos::HomeView& home, std::string_view name, nlohmann::json doc) {
     const auto file = home.instance_file(name);
     if (!doc.is_object()) return std::unexpected(std::format("{}: an owner file is a JSON object", file.string()));

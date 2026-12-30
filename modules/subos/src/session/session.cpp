@@ -198,6 +198,11 @@ nlohmann::json to_json(const Launch& l) {
                         {"trace_exec", l.trace_exec}, {"rw_paths", l.rw_paths},
                         {"root_view", l.root_view}};
     if (l.timeout) j["timeout_ms"] = l.timeout->count();
+    if (l.within) {
+        auto places = nlohmann::json::array();
+        for (const auto& p : l.within->places) places.push_back({{"at", p.at}, {"from", p.from.generic_string()}, {"write", p.write}});
+        j["within"] = {{"places", std::move(places)}, {"network", l.within->network}, {"work", l.within->work}, {"view", l.view.generic_string()}};
+    }
     if (l.broker_policy) j["broker_policy"] = luban::subos::policy::to_handed(*l.broker_policy);
     return j;
 }
@@ -227,6 +232,14 @@ std::expected<Launch, std::string> launch_from_json(const nlohmann::json& j) {
         l.trace_exec = j.at("trace_exec").get<bool>();
         l.rw_paths = j.at("rw_paths").get<std::vector<std::string>>();
         l.root_view = j.value("root_view", nlohmann::json());
+        if (auto w = j.find("within"); w != j.end()) {
+            auto& within = l.within.emplace();
+            for (const auto& p : w->at("places"))
+                within.places.push_back({p.at("at").get<std::string>(), p.at("from").get<std::string>(), p.at("write").get<bool>()});
+            within.network = w->at("network").get<bool>();
+            within.work = w->at("work").get<std::string>();
+            l.view = w->at("view").get<std::string>();
+        }
         if (auto t = j.find("timeout_ms"); t != j.end())
             l.timeout = std::chrono::milliseconds(t->get<std::int64_t>());
         if (auto p = j.find("broker_policy"); p != j.end()) {

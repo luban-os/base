@@ -51,6 +51,12 @@ struct Implementation {
     // Can it run here for this Intent? A refusal names the dimension, why,
     // and the least-privilege fix. `chosen` is set to the binary.
     std::function<std::optional<sp::Unmet>(const Caps&, const in::Intent&, fs::path& chosen)> available;
+    // What of this Intent it would not hold though it runs: one that holds all of it is taken before it.
+    // None: it holds what the compiler asks of it, or says otherwise itself.
+    std::function<std::vector<sp::Unmet>(const Caps&, const in::Intent&)> lacks;
+    // Name spaces made for the program here: a network joined from outside (nat, a proxy's gateway), a host
+    // name, a name space forbidden inside. One without says what it `lacks` instead.
+    bool own_namespaces { false };
     // The filesystem view, appended to `s.mounts` / `s.landlock_rw` /
     // `s.proot_root`; a requirement of the view it cannot meet refuses.
     std::function<std::optional<sp::Unmet>(const in::Intent&, const HomeView&, sp::SandboxSpec&)> view;

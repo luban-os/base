@@ -89,13 +89,15 @@ Process::~Process() = default;
 
 std::expected<Process, std::string> Process::launch(const std::vector<std::string>& argv,
                                                     const std::map<std::string, std::string>& env,
-                                                    const Network& network, const Trace& trace) {
+                                                    const Network& network, const Trace& trace,
+                                                    std::optional<confine::Within> within) {
     if (argv.empty()) return std::unexpected("empty Lua worker command");
     auto state = std::make_unique<State>();
     auto request = os::channel::stream::pipe(), answer = os::channel::stream::pipe();
     if (!request || !answer) return std::unexpected("cannot create the Lua worker's exchange");
     luban::subos::confine::Start s;
     s.argv = argv;
+    s.within = std::move(within);
     for (const auto& [k, v] : env) s.env.emplace_back(k, v);
     if (!network.pasta.empty()) s.nat = luban::subos::confine::Nat{network.pasta};
     s.carry_streams.push_back(std::move(request->first));    // the worker reads requests here

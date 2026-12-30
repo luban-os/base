@@ -1,0 +1,253 @@
+// A sandbox held by openkal itself (design 2026-12-30-host-independence D312): its mounts said as directories, and a
+// program started within them that finds nothing else. No bwrap takes part.
+import luban.testkit;
+import std;
+import luban.okelf;
+import luban.subos.backend;
+import luban.subos.boundary;
+import luban.subos.caps;
+import luban.subos.confine;
+import luban.subos.home_view;
+import luban.subos.places;
+import luban.subos.policy;
+import luban.subos.spec;
+
+import mcpplibs.mtest;
+
+using namespace mcpplibs::mtest;
+namespace tk = luban::testkit;
+namespace fs = std::filesystem;
+namespace sp = luban::subos::spec;
+namespace confine = luban::subos::confine;
+namespace places = luban::subos::places;
+using sp::MountKind;
+
+namespace {
+
+// The confined program: this one again. It says what it finds of each path it was given, one line a question.
+child held_child{"held", [](std::vector<std::string> args) {
+    auto arrived = confine::arrive();
+    if (!arrived) { std::println(std::cerr, "{}", arrived.error()); return 3; }
+    std::string found;
+    for (const auto& question : args) {
+        const fs::path path = question.substr(2);
+        std::error_code ec;
+        std::string answer;
+        if (question.starts_with("r:")) answer = fs::is_regular_file(path, ec) ? tk::read_file(path) : "-";
+        else if (question.starts_with("w:")) answer = (std::ofstream(path) << "written").flush() ? "yes" : "no";
+        else answer = std::to_string(std::ranges::distance(fs::directory_iterator("/proc", ec), fs::directory_iterator()) > 0
+                                         ? std::ranges::count_if(fs::directory_iterator("/proc", ec), [](const auto& e) {
+                                               return std::ranges::all_of(e.path().filename().string(), [](char c) { return c >= '0' && c <= '9'; }); })
+                                         : 0);
+        found += std::format("{}={}\n", question, answer);
+    }
+    return arrived->channel.send(found) ? 0 : 4;
+}};
+
+// What this program needs to start where nothing but what is given is found.
+void with_itself(std::vector<sp::MountOp>& mounts) {
+    for (const auto* top : {"/usr", "/bin", "/lib", "/lib64"})
+        if (fs::is_directory(top)) mounts.push_back({MountKind::RoBind, fs::canonical(top).string(), top});
+    std::set<fs::path> own;
+    for (const auto& part : self_command()) own.insert(fs::path(part).parent_path());
+    if (const auto elf = luban::okelf::read(self_command().front())) {
+        for (const auto& directory : elf->searchPaths) own.insert(directory);
+        if (!elf->interpreter.empty()) own.insert(fs::path(elf->interpreter).parent_path());
+    }
+    for (const auto& directory : own)
+        if (directory.is_absolute() && fs::is_directory(directory) && !directory.string().starts_with("/usr") && !directory.string().starts_with("/lib"))
+            mounts.push_back({MountKind::RoBind, directory.string(), directory.string()});
+}
+
+std::map<std::string, std::string> answers(confine::Started& started) {
+    std::map<std::string, std::string> out;
+    auto message = started.channel().receive();
+    if (!message) return out;
+    std::istringstream lines(message->bytes);
+    for (std::string line; std::getline(lines, line);) out[line.substr(0, line.find('='))] = line.substr(line.find('=') + 1);
+    return out;
+}
+
+const places::Place* at(const std::vector<places::Place>& all, std::string_view path) {
+    const auto it = std::ranges::find(all, path, &places::Place::at);
+    return it == all.end() ? nullptr : &*it;
+}
+
+}  // namespace
+
+UTest SubosPlaces__MountsAreSaidAsDirectories{"SubosPlaces.MountsAreSaidAsDirectories", tag{"area:subos"}, clause{"SUBOS-HELD-BY-OPENKAL"}, only{mcpplibs::mtest::platform::linux}, [] {
+    const auto home = tk::Home::isolated("places");
+    const auto host = home.root() / "host", own = home.root() / "own", identity = home.root() / "identity";
+    tk::write_file(host / "store/bin/tool", "tool");
+    tk::write_file(host / "resolv.conf", "nameserver 9.9.9.9\n");
+    tk::write_file(identity / "passwd", "me");
+    fs::create_directories(own);
+    const std::vector<sp::MountOp> mounts{
+        {MountKind::Dev, "", "/dev"},
+        {MountKind::Proc, "", "/proc"},
+        {MountKind::RoBind, host.string(), host.string()},
+        {MountKind::RoBind, (host / "resolv.conf").string(), "/etc/resolv.conf"},
+        {MountKind::Bind, (identity / "passwd").string(), "/etc/passwd"},
+        {MountKind::Tmpfs, "", (host / "store").string()},
+        {MountKind::Dir, "", "/srv/empty"},
+    };
+    auto laid = places::lay_out(mounts, own);
+    expect(fatal(laid.has_value())) << (laid ? "" : laid.error());
+    const auto* root = at(*laid, "/");
+    expect(fatal(root != nullptr));
+    expect(eq(laid->front().at, "/"));
+    expect(!root->write);
+    expect(at(*laid, host.string()) && at(*laid, host.string())->from == host && !at(*laid, host.string())->write);
+    // Empty, written, and the host's directory by that name hidden.
+    const auto* covered = at(*laid, (host / "store").string());
+    expect(fatal(covered != nullptr));
+    expect(covered->write && covered->from != host / "store" && fs::is_empty(covered->from));
+    // A file that is read is there as it was; one that is written is its own directory's.
+    expect(eq(tk::read_file(root->from / "etc/resolv.conf"), "nameserver 9.9.9.9\n"));
+    expect(fs::is_symlink(root->from / "etc/passwd"));
+    const auto given = std::ranges::find(*laid, identity, &places::Place::from);
+    expect(fatal(given != laid->end()));
+    expect(given->write && fs::read_symlink(root->from / "etc/passwd") == fs::path(given->at) / "passwd");
+    expect(fs::is_directory(root->from / "srv/empty") && fs::is_directory(root->from / "proc") && fs::is_directory(root->from / "dev"));
+
+    // What is no directory and cannot be made one is said, with its name.
+    const auto refused = [&](std::vector<sp::MountOp> asked) {
+        const auto place = own / std::format("refused-{}", asked.front().dst.size());
+        fs::create_directories(place);
+        auto answer = places::lay_out(asked, place);
+        return answer ? std::string("laid out") : answer.error();
+    };
+    expect(refused({{MountKind::DevBind, "/dev/null", "/dev/dri/card0"}}).contains("/dev/dri/card0"));
+    // One that is written though more lies beside it: that file, and nothing of the rest.
+    tk::write_file(identity / "secret", "s");
+    const auto alone = own / "alone";
+    fs::create_directories(alone);
+    auto one = places::lay_out(std::vector<sp::MountOp>{{MountKind::Bind, (identity / "passwd").string(), "/etc/passwd"}}, alone);
+    expect(fatal(one.has_value())) << (one ? "" : one.error());
+    const auto shelf = std::ranges::find_if(*one, [](const places::Place& p) { return p.write; });
+    expect(fatal(shelf != one->end()));
+    expect(fs::equivalent(shelf->from / "passwd", identity / "passwd") && !fs::exists(shelf->from / "secret"));
+    expect(eq(places::named_in(*one, "/etc/passwd"), shelf->at + "/passwd"));
+    // Nothing of the host's is touched to make it fit: a file in a directory that is written stays, and is said.
+    expect(refused({{MountKind::Bind, identity.string(), "/id/"}, {MountKind::RoBind, (identity / "secret").string(), "/id/secret"}}).contains("cannot be kept from being written"));
+    expect(eq(tk::read_file(identity / "secret"), "s"));
+    // A file for a name the host's directory does not have is not put there, and leaves nothing.
+    expect(refused({{MountKind::Bind, identity.string(), "/id"}, {MountKind::Bind, (host / "a").string(), "/id/new"}}).contains("cannot be put into"));
+    expect(!fs::exists(fs::symlink_status(identity / "new")));
+    // A directory to mount on is made beneath a written one, and never through a link that lies in it.
+    fs::create_directories(home.root() / "elsewhere");
+    fs::create_directory_symlink(home.root() / "elsewhere", identity / "planted");
+    expect(refused({{MountKind::Bind, identity.string(), "/id"}, {MountKind::Tmpfs, "", "/id/planted/made"}}).contains("is a link"));
+    expect(!fs::exists(home.root() / "elsewhere/made"));
+    fs::remove(identity / "planted");
+    expect(refused({{MountKind::RoBind, host.string(), "/h"}, {MountKind::Tmpfs, "", "/h/nowhere"}}).contains("no directory there to cover"));
+}};
+
+UTest SubosPlaces__AProgramHeldByOpenkalFindsItsPlacesAndNothingElse{"SubosPlaces.AProgramHeldByOpenkalFindsItsPlacesAndNothingElse", tag{"area:subos"}, clause{"SUBOS-HELD-BY-OPENKAL"}, [] {
+    if (const auto missing = confine::cannot_hold(); !missing.empty()) skip("openkal holds no program here: " + missing);
+    const auto home = tk::Home::isolated("held");
+    const auto store = home.root() / "store", secret = home.root() / "secret", own = home.root() / "own";
+    tk::write_file(store / "tool", "tool");
+    tk::write_file(secret, "secret");
+    fs::create_directories(own);
+    sp::SandboxSpec sandbox{.backend = sp::Backend::Openkal};
+    with_itself(sandbox.mounts);
+    sandbox.mounts.insert(sandbox.mounts.end(), {{MountKind::Dev, "", "/dev"}, {MountKind::Proc, "", "/proc"},
+        {MountKind::RoBind, store.string(), store.string()}, {MountKind::Tmpfs, "", "/work"}});
+    sandbox.cwd = "/work";
+    sandbox.unshare_net = true;
+    auto within = confine::within(sandbox, own);
+    expect(fatal(within.has_value())) << (within ? "" : within.error());
+    confine::Start start;
+    start.argv = child_command("held", std::vector<std::string>{"r:" + (store / "tool").string(), "w:" + (store / "tool").string(), "w:" + (store / "more").string(),
+                                        "r:" + secret.string(), "w:/work/made", "w:/made", "p:"});
+    for (const auto& [name, value] : tk::inherited_env()) start.env.emplace_back(name, value);
+    start.within = std::move(*within);
+    auto started = confine::start(std::move(start));
+    expect(fatal(started.has_value())) << (started ? "" : started.error());
+    auto found = answers(*started);
+    expect(eq(found["r:" + (store / "tool").string()], "tool"));
+    expect(eq(found["w:" + (store / "tool").string()], "no") && eq(found["w:" + (store / "more").string()], "no"));
+    expect(eq(found["r:" + secret.string()], "-")) << "a file outside its places";
+    expect(eq(found["w:/work/made"], "yes") && eq(found["w:/made"], "no"));
+    expect(!found["p:"].empty() && std::stoi(found["p:"]) <= 3) << "programs outside: " << found["p:"];
+    expect(eq(tk::read_file(store / "tool"), "tool"));
+    auto status = started->backend().wait();
+    expect(status.has_value() && status->success());
+}};
+
+UTest SubosPlaces__OpenkalIsTakenWhereItHoldsAllThatIsAsked{"SubosPlaces.OpenkalIsTakenWhereItHoldsAllThatIsAsked", tag{"area:subos"}, clause{"SUBOS-HELD-BY-OPENKAL"}, only{mcpplibs::mtest::platform::linux}, [] {
+    using luban::subos::policy::Preset;
+    const auto home = tk::Home::isolated("held-select");
+    const luban::subos::HomeView view{.home = home.dir()};
+    const auto caps = [](bool openkal, bool bwrap) {
+        luban::subos::caps::Caps c{.platform = "linux", .openkal = openkal, .openkal_missing = openkal ? "" : "nothing here holds a program"};
+        if (bwrap) c.bwrap = luban::subos::caps::Backend{.name = "bwrap", .bin = "/usr/bin/bwrap", .source = "fixture", .usable = true};
+        return c;
+    };
+    const auto compiled = [&](const luban::subos::caps::Caps& c, luban::subos::policy::Net net, std::optional<sp::Backend> named = {}) {
+        auto policy = luban::subos::policy::preset(Preset::Dev);
+        policy.net = net;
+        return luban::subos::backend::compile(policy, view, c, {.instance = "e", .instance_dir = home.dir() / "subos/e", .user = "user", .argv = {"true"}, .preferred = named});
+    };
+    using luban::subos::policy::Net;
+    auto both = compiled(caps(true, true), Net::Host);
+    expect(fatal(both.has_value()));
+    expect(both->backend == sp::Backend::Openkal);
+    expect(eq(luban::subos::boundary::to_string(luban::subos::boundary::of(*both).boundary), "kernel"));
+    auto cut = compiled(caps(true, true), Net::None);
+    expect(cut && cut->backend == sp::Backend::Openkal && cut->unshare_net);
+    // What it does not hold is another's, where there is one; and is said where there is none.
+    auto pasta = caps(true, true);
+    pasta.pasta = "/usr/bin/pasta";
+    auto nat = compiled(pasta, Net::Nat);
+    expect(nat && nat->backend == sp::Backend::Bwrap && nat->net_nat);
+    auto alone = compiled(caps(true, false), Net::Nat);
+    if (alone) expect(alone->backend == sp::Backend::Openkal && std::ranges::contains(alone->degraded, "net", &sp::Unmet::dimension));
+    else expect(eq(alone.error().missing.front().dimension, "net"));
+    // What was to go through a proxy never goes past it, and what was to stay in memory is not put on a disk.
+    const auto refused_for = [](const auto& outcome) { return outcome ? std::string("entered") : outcome.error().missing.front().dimension + ": " + outcome.error().missing.front().fix; };
+    expect(eq(refused_for(compiled(caps(true, false), Net::Proxy)), "net: xlings install bwrap"));
+    sp::Request kept{.instance = "e", .instance_dir = home.dir() / "subos/e", .user = "user", .argv = {"true"}};
+    kept.storage = sp::Storage::Tmpfs;
+    const auto dev = luban::subos::policy::preset(Preset::Dev);
+    expect(eq(refused_for(luban::subos::backend::compile(dev, view, caps(true, false), kept)), "storage: xlings install bwrap"));
+    const auto in_memory = luban::subos::backend::compile(dev, view, caps(true, true), kept);
+    expect(in_memory && in_memory->backend == sp::Backend::Bwrap);
+    // A file to be shown in a directory that is written is bwrap's to show, but for the one it has at that name.
+    const auto project = home.root() / "project", other = home.root() / "other";
+    tk::write_file(project / "made", "m");
+    tk::write_file(other / "file", "f");
+    auto shown = dev;
+    shown.mounts.push_back({.src = project.string(), .dst = "/work", .rw = true, .mode_given = true});
+    auto same = shown;
+    same.mounts.push_back({.src = (project / "made").string(), .dst = "/work/made", .rw = true, .mode_given = true});
+    shown.mounts.push_back({.src = (other / "file").string(), .dst = "/work/file", .rw = true, .mode_given = true});
+    auto plain = kept;
+    plain.storage = sp::Storage::Shared;
+    const auto beside = luban::subos::backend::compile(shown, view, caps(true, true), plain), at_its_name = luban::subos::backend::compile(same, view, caps(true, true), plain);
+    expect(beside && beside->backend == sp::Backend::Bwrap);
+    expect(at_its_name && at_its_name->backend == sp::Backend::Openkal);
+    // The clipboard's tools, where they are granted, are linked inside: into a directory of the start's own, first on PATH.
+    auto granted = dev;
+    granted.grants.insert("clipboard");
+    const auto bridged = luban::subos::backend::compile(granted, view, caps(true, false), plain);
+    expect(fatal(bridged && bridged->backend == sp::Backend::Openkal));
+    expect(std::ranges::contains(bridged->mounts, sp::MountOp{MountKind::Tmpfs, "", "/run/xlings/bin"}));
+    expect(bridged->env.at("PATH").starts_with("/run/xlings/bin:") && bridged->env.contains("XLINGS_CLIPBOARD_BRIDGE"));
+    // A bwrap that is here and cannot start is not to be installed again.
+    auto unusable = caps(true, true);
+    unusable.bwrap->usable = false;
+    const auto past = compiled(unusable, Net::Proxy), lacking = compiled(caps(true, false), Net::Proxy);
+    expect(eq(refused_for(past), "net: xlings self doctor --isolation --fix"));
+    expect(fatal(!past && !lacking));
+    expect(eq(luban::subos::backend::package_that_gives(lacking.error().missing).value_or(""), "bwrap"));
+    expect(!luban::subos::backend::package_that_gives(past.error().missing));
+    // A system's own root says what it needs, and not that nothing holds a program.
+    auto root = kept;
+    root.storage = sp::Storage::Shared;
+    root.root = home.dir() / "subos/e/rootfs";
+    expect(eq(refused_for(luban::subos::backend::compile(dev, view, caps(true, false), root)), "root: xlings install bwrap"));
+    expect(compiled(caps(true, true), Net::Host, sp::Backend::Bwrap)->backend == sp::Backend::Bwrap) << "by its name";
+    expect(compiled(caps(false, true), Net::Host)->backend == sp::Backend::Bwrap);
+}};

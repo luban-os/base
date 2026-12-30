@@ -66,6 +66,30 @@ UTest SubosSeccomp__AProcessCarryingTheFilterCannotInjectIntoATerminal{"SubosSec
     }
 }};
 
+UTest SubosSeccomp__AProcessCarryingTheFilterMakesNoUserNamespace{"SubosSeccomp.AProcessCarryingTheFilterMakesNoUserNamespace", only{mcpplibs::mtest::platform::linux}, [] {
+    const auto program = luban::platform::seccomp::forbid_user_namespaces();
+    expect(eq(program.empty(), !kFiltered));
+    if constexpr (!kFiltered) {
+        skip("the filter is written for x86_64 and aarch64");
+    } else {
+        // Its shell goes on starting programs (clone, or clone3 and then clone), and unshare(1) is told no, with the
+        // filter's own answer: a system that restricts them otherwise may answer another.
+        const int pid = px::fork();
+        expect(fatal(ge(pid, 0)));
+        if (pid == 0) {
+            if (!luban::platform::seccomp::install(program)) px::exit_now(10);
+            px::exec("/bin/sh", {"sh", "-c", "/bin/true || exit 11; command -v unshare >/dev/null || exit 0; "
+                                             "unshare --user /bin/true 2>&1 | grep -q 'Operation not permitted' || exit 12; "
+                                             "unshare --user --net /bin/true 2>/dev/null && exit 13; exit 0"});
+            px::exit_now(14);
+        }
+        int status = 0;
+        px::waitpid(pid, &status, 0);
+        expect(fatal(static_cast<bool>(px::exited(status))));
+        expect(eq(px::exit_status(status), 0)) << "10: not installed; 11: no program starts; 12, 13: a user namespace was made; 14: no shell";
+    }
+}};
+
 UTest SubosSeccomp__ExecRemainsBlockedUntilTheSupervisorAllowsOrDeniesIt{"SubosSeccomp.ExecRemainsBlockedUntilTheSupervisorAllowsOrDeniesIt", only{mcpplibs::mtest::platform::linux}, [] {
     if constexpr (!kFiltered) {
         skip("the filter is written for x86_64 and aarch64");

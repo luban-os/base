@@ -2,8 +2,9 @@
 module;
 
 #include <fcntl.h>
-#include <sys/mman.h>
+#include <linux/memfd.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 module luban.xbus.detail.backend;
@@ -31,6 +32,9 @@ std::string peer(int fd) {
 
 bool memory_travels() { return true; }
 
-int anonymous_file(std::string_view name) { return ::memfd_create(std::string(name).c_str(), MFD_CLOEXEC); }
+// By its number: Android's C library names the call from API 30 on, and the kernel has it on every release before.
+int anonymous_file(std::string_view name) {
+    return static_cast<int>(::syscall(SYS_memfd_create, std::string(name).c_str(), MFD_CLOEXEC));
+}
 
 }  // namespace luban::xbus::detail::backend::sys
