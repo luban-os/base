@@ -3,7 +3,7 @@
 # tools/ci/images.sh <out> gives <out>/<processor>/<program>.oke.
 set -euo pipefail
 out="${1:?usage: images.sh <out>}"
-packages=(xbus)
+packages=(xbus hostdoor-host)
 for arch in x86_64 aarch64; do
   mkdir -p "$out/$arch"
   for package in "${packages[@]}"; do mcpp test --no-run -p "$package" --target "$arch-openkal"; done

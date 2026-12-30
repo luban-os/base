@@ -11,7 +11,7 @@ import luban.platform;
 // xlings' use of the host door (design 2026-12-12-host-door-design.md, HD7): the client this
 // program asks -- the host's provider in this process on a native build (luban.hostdoor.host),
 // in an image the native door program the program names at its start (use_program), over a
-// channel -- with the verbs the SubOS
+// channel, for what an image does not read itself -- with the verbs the SubOS
 // environment adds to it (the external programs' table), and xlings' policy on whether a person
 // may be asked (never in agent mode). Callers use the typed calls; "unavailable" is answered as
 // the portable result.

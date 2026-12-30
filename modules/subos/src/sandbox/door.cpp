@@ -80,8 +80,27 @@ hd::Client& client() {
     return c;
 }
 
+namespace {
+
+// What an image reads itself, where the system keeps it as files: no program is started for it, and an image that was
+// given no door answers it too. Elsewhere, and for a verb it cannot read, not answered.
+Answer read_here(std::string verb, json args = json::object()) {
+    if constexpr (!os::is_image) return Answer::unavailable("a native build's own provider answers");
+    static const hd::Provider p = luban::hostdoor::host::provider();
+    static hd::Client c{hd::in_process(p)};
+    return c.call(std::move(verb), std::move(args));
+}
+
+// The number of the user, and whose home it is under sudo. A name the files lack is no reason to ask: the
+// environment has it.
+bool whole(const json& who) { return who.contains("uid") && (!who.contains("invoker") || who["invoker"].value("home", std::string()) != ""); }
+
+}  // namespace
+
 std::optional<Identity> identity() {
-    auto a = client().call("identity");
+    auto a = read_here("identity");
+    if (!a || !whole(a.value))
+        if (auto asked = client().call("identity")) a = std::move(asked);
     if (!a) return std::nullopt;
     Identity id;
     id.user = a.value.value("user", std::string());
@@ -125,7 +144,8 @@ bool writable(const fs::path& p) {
 }
 
 std::optional<fs::path> home_of(std::string_view user) {
-    auto a = client().call("home_of", json{{"user", std::string(user)}});
+    auto a = read_here("home_of", json{{"user", std::string(user)}});
+    if (!a) a = client().call("home_of", json{{"user", std::string(user)}});
     if (!a) return std::nullopt;
     return fs::path(a.value.value("home", std::string()));
 }
@@ -210,7 +230,8 @@ confine_start(const ConfineStart& r) {
 }
 
 std::expected<Devices, std::string> devices(std::string_view kind) {
-    auto a = client().call("devices", json{{"kind", std::string(kind)}});
+    auto a = read_here("devices", json{{"kind", std::string(kind)}});
+    if (a.kind == Answer::Kind::Unavailable) a = client().call("devices", json{{"kind", std::string(kind)}});
     if (!a) return std::unexpected(a.reason.empty() ? std::string("the host door did not answer") : a.reason);
     Devices d;
     for (const auto* key : {"nodes", "views"})
