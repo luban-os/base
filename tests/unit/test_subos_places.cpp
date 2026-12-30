@@ -128,6 +128,9 @@ UTest SubosPlaces__MountsAreSaidAsDirectories{"SubosPlaces.MountsAreSaidAsDirect
     expect(fatal(shelf != one->end()));
     expect(fs::equivalent(shelf->from / "passwd", identity / "passwd") && !fs::exists(shelf->from / "secret"));
     expect(eq(places::named_in(*one, "/etc/passwd"), shelf->at + "/passwd"));
+    // Nothing of the host's is touched to make it fit: a file in a directory that is written stays, and is said.
+    expect(refused({{MountKind::Bind, identity.string(), "/id/"}, {MountKind::RoBind, (identity / "secret").string(), "/id/secret"}}).contains("cannot be kept from being written"));
+    expect(eq(tk::read_file(identity / "secret"), "s"));
     expect(refused({{MountKind::RoBind, host.string(), "/h"}, {MountKind::Tmpfs, "", "/h/nowhere"}}).contains("no directory there to cover"));
 }};
 

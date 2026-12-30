@@ -23,9 +23,21 @@ bool holds(std::string_view at, std::string_view path) {
     return at == "/" || path == at || (path.starts_with(at) && path.size() > at.size() && path[at.size()] == '/');
 }
 
+// A name of one spelling: `/work/`, `/work/.` and `/work` are one place.
+std::string plain(const std::string& path) {
+    auto text = fs::path(path).lexically_normal().generic_string();
+    while (text.size() > 1 && text.ends_with('/')) text.pop_back();
+    return text;
+}
+
 class Layout {
 public:
-    Layout(std::span<const spec::MountOp> mounts, fs::path own) : mounts_(mounts), own_(std::move(own)) {}
+    Layout(std::span<const spec::MountOp> mounts, fs::path own) : mounts_(mounts.begin(), mounts.end()), own_(std::move(own)) {
+        for (auto& mount : mounts_) {
+            mount.dst = plain(mount.dst);
+            if (!mount.src.empty()) mount.src = plain(mount.src);
+        }
+    }
 
     std::expected<std::vector<Place>, std::string> run() {
         cover("/", made("root"), false, true);
@@ -102,13 +114,16 @@ private:
         const auto name = in.from / below(mount.dst, in.at);
         std::error_code ec;
         const bool read_there = in.own && !in.write;    // what is put there can only be read
-        if (!in.own && !in.write) {
-            // The directory it is in shows the same file at that name.
-            if (fs::equivalent(name, source, ec) && !ec) return std::nullopt;
-            return std::format("a file cannot be put over one of {}, which is the host's", in.at);
+        if (!in.own) {
+            // What is the host's stays as it is. The same file, by the same right, is there already.
+            const bool there = fs::exists(fs::symlink_status(name, ec));
+            if (there && in.write == (mount.kind == MountKind::Bind) && fs::equivalent(name, source, ec) && !ec) return std::nullopt;
+            if (there && in.write) return std::format("a file of {} cannot be kept from being written where that is", in.at);
+            if (there || !in.write) return std::format("a file cannot be put over one of {}, which is the host's", in.at);
+        } else if (fs::exists(fs::symlink_status(name, ec))) {
+            fs::remove(name, ec);
         }
         fs::create_directories(name.parent_path(), ec);
-        if (fs::exists(fs::symlink_status(name, ec))) fs::remove(name, ec);
         if (mount.kind == MountKind::Bind) {
             const auto link = name;
             if (!with_its_directory(source)) {
@@ -190,7 +205,7 @@ private:
         return std::nullopt;
     }
 
-    std::span<const spec::MountOp> mounts_;
+    std::vector<spec::MountOp> mounts_;
     fs::path own_;
     std::vector<Node> nodes_;                        // the root first
     std::map<fs::path, std::string> given_;          // directories given for the files in them

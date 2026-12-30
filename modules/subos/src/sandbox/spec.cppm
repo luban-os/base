@@ -27,6 +27,8 @@ enum class Backend { Openkal, Bwrap, Proot, HomeRedirect, Landlock, Fake };
 enum class Storage { Shared, Image, Tmpfs };
 
 std::string_view to_string(Backend b);
+// One a caller may ask for by its name (`--sandbox openkal`); none for another word.
+std::optional<Backend> backend_named(std::string_view name);
 std::string_view to_string(Storage s);
 std::optional<Storage> storage_from_string(std::string_view s);
 

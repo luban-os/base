@@ -67,7 +67,8 @@ select(const in::Intent& intent, const Caps& caps, std::optional<sp::Backend> pr
     if (caps.bwrap && caps.bwrap->usable) return take(sp::Backend::Bwrap);
     if (caps.openkal && intent.root.empty()) return take(sp::Backend::Openkal);
     if (caps.proot && !kernel_only) return take(sp::Backend::Proot);
-    return refuse({"backend", "no sandbox backend available", "xlings install bwrap (or: xlings install proot)",
+    return refuse({"backend", "nothing here holds a program" + (caps.openkal_missing.empty() ? std::string{} : ": " + caps.openkal_missing),
+                   "xlings self doctor --isolation --fix  (or a view that holds nothing: xlings install proot)",
                    luban::subos::policy::Need::Must});
 }
 

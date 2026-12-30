@@ -2,10 +2,13 @@ module luban.subos.tools;
 
 import std;
 import luban.platform;
+import mcpplibs.os;
 import luban.subos.home_view;
 import luban.subos.ports;
 
 namespace luban::subos::tools {
+
+namespace os = mcpplibs::os;
 
 namespace {
 
@@ -38,6 +41,9 @@ const std::vector<Entry>& table() {
          {{Source::RootOwned, "/usr/lib/xlings/bwrap"},
           {Source::Host, "/usr/bin/bwrap"}, {Source::Host, "/usr/local/bin/bwrap"},
           {Source::Payload, "bin"}}},
+        // The loader of ok images, and what an administrator does once with it where the system lets no
+        // ordinary program make a sandbox (`okrun --prepare`): the package's, whose program can be that helper.
+        {{"okrun", "okrun", {}, "linux"}, "xim-x-okrun", {{Source::Payload, "bin"}}},
         {{"proot", "proot"}, "xim-x-proot",
          {{Source::Payload, "bin"}, {Source::Runtimedir, "proot"},
           {Source::Host, "/usr/bin/proot"}, {Source::Host, "/usr/local/bin/proot"}}},
@@ -110,20 +116,40 @@ const Entry* entry(std::string_view name) {
     return nullptr;
 }
 
+// Whether `a` names a later version than `b`: runs of digits by their value, `0.10.6` after `0.9.1`.
+bool later(std::string_view a, std::string_view b) {
+    const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    const auto number = [&](std::string_view& s) {
+        s.remove_prefix(std::min(s.find_first_not_of('0'), s.size()));
+        const auto run = s.substr(0, std::ranges::find_if_not(s, digit) - s.begin());
+        s.remove_prefix(run.size());
+        return run;
+    };
+    while (!a.empty() && !b.empty()) {
+        if (digit(a.front()) && digit(b.front())) {
+            const auto x = number(a), y = number(b);
+            if (x != y) return x.size() != y.size() ? x.size() > y.size() : x > y;
+            continue;
+        }
+        if (a.front() != b.front()) return a.front() > b.front();
+        a.remove_prefix(1);
+        b.remove_prefix(1);
+    }
+    return !a.empty();
+}
+
+// <root>/<version>/<relative>, of the latest version that has it.
 // Sentinel iteration: a range-for over a directory_iterator through a BMI
 // fails to link on the musl cross toolchain (see caps.cpp's history).
-std::optional<fs::path> payload_bin(const fs::path& root, std::string_view dir, std::string_view bin) {
+std::optional<fs::path> latest(const fs::path& root, const fs::path& relative) {
     std::error_code ec;
     if (!fs::is_directory(root, ec)) return std::nullopt;
     std::vector<fs::path> versions;
     for (auto it = fs::directory_iterator(root, ec); !ec && it != std::default_sentinel; it.increment(ec))
         versions.push_back(it->path());
-    std::ranges::sort(versions);
-    for (const auto& v : versions) {
-        const auto candidate = v / std::string(dir) / std::string(bin);
-        std::error_code fe;
-        if (fs::is_regular_file(candidate, fe)) return candidate;
-    }
+    std::ranges::sort(versions, [](const fs::path& a, const fs::path& b) { return later(os::fs::to_utf8(a.filename()), os::fs::to_utf8(b.filename())); });
+    for (const auto& v : versions)
+        if (std::error_code fe; fs::is_regular_file(v / relative, fe)) return v / relative;
     return std::nullopt;
 }
 
@@ -170,8 +196,8 @@ std::vector<Found> candidates(std::string_view tool, const luban::subos::HomeVie
             break;
         }
         case Source::Payload:
-            if (auto bin = payload_bin(home.home / "data" / "xpkgs" / std::string(e->xpkgs_dir), loc.where,
-                                       loc.file.empty() ? tool : loc.file))
+            if (auto bin = latest(home.home / "data" / "xpkgs" / std::string(e->xpkgs_dir),
+                                  fs::path(loc.where) / std::string(loc.file.empty() ? tool : loc.file)))
                 if (std::ranges::none_of(out, [&](const Found& f) { return f.bin == *bin; }))
                     out.push_back({std::string(tool), *bin, Source::Payload});
             break;
@@ -212,17 +238,7 @@ std::string how_to_get(std::string_view tool) {
 }
 
 std::optional<fs::path> payload_file(const luban::subos::HomeView& home, std::string_view package, const fs::path& relative) {
-    // data/xpkgs/xim-x-<package>/<version>/<relative>, the newest version first.
-    const auto root = home.home / "data" / "xpkgs" / ("xim-x-" + std::string(package));
-    std::error_code ec;
-    if (!fs::is_directory(root, ec)) return std::nullopt;
-    std::vector<fs::path> versions;
-    for (auto it = fs::directory_iterator(root, ec); !ec && it != std::default_sentinel; it.increment(ec))
-        versions.push_back(it->path());
-    std::ranges::sort(versions, std::greater{});
-    for (const auto& v : versions)
-        if (std::error_code fe; fs::is_regular_file(v / relative, fe)) return v / relative;
-    return std::nullopt;
+    return latest(home.home / "data" / "xpkgs" / ("xim-x-" + std::string(package)), relative);
 }
 
 }  // namespace luban::subos::tools

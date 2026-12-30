@@ -19,6 +19,12 @@ std::string_view to_string(Backend b) {
     }
 }
 
+std::optional<Backend> backend_named(std::string_view name) {
+    for (const auto b : {Backend::Openkal, Backend::Bwrap, Backend::Proot, Backend::Landlock})
+        if (to_string(b) == name) return b;
+    return std::nullopt;
+}
+
 std::string_view to_string(Storage s) {
     switch (s) {
     case Storage::Image: return "image";

@@ -2,6 +2,7 @@ module luban.subos.confine;
 
 import std;
 import mcpplibs.os;
+import luban.platform;
 import luban.subos.core;
 import luban.subos.places;
 import luban.subos.spec;
@@ -38,14 +39,17 @@ std::optional<std::filesystem::path> program_of(const std::string& name,
 struct Unit::State {
     std::optional<os::process::process> process;
     std::optional<core::Unit> held;
+    std::atomic<bool> asked { false };    // told by one thread, while another waits
 };
 
 namespace {
 
 os::error said(const core::Failure& failure) { return {.code = os::errc::io, .context = failure.what}; }
 
-os::process::exit_status ended(const core::Exit& exit) {
-    return {.code = exit.status, .by_environment = exit.how != core::Exit::How::returned};
+// As a backend's own end is told: what was asked to end ended by that request.
+os::process::exit_status ended(const core::Exit& exit, bool asked) {
+    const bool returned = exit.how == core::Exit::How::returned;
+    return {.code = asked && !returned ? luban::platform::sig::terminate : exit.status, .by_environment = !returned};
 }
 
 std::string all_of(const std::vector<core::Problem>& problems) {
@@ -102,7 +106,7 @@ std::expected<Within, std::string> within(const spec::SandboxSpec& sandbox, cons
 }
 
 Unit::Unit(std::unique_ptr<State> state) : state_(std::move(state)) {}
-Unit::Unit(os::process::process backend) : state_(std::make_unique<State>(State{.process = std::move(backend)})) {}
+Unit::Unit(os::process::process backend) : state_(std::make_unique<State>(std::move(backend))) {}
 Unit::Unit(Unit&&) noexcept = default;
 Unit& Unit::operator=(Unit&&) noexcept = default;
 Unit::~Unit() = default;
@@ -115,18 +119,23 @@ std::uint64_t Unit::id() const {
 
 os::result<os::process::exit_status> Unit::wait() {
     if (state_->process) return state_->process->wait();
-    return state_->held->wait().transform(ended).transform_error(said);
+    return state_->held->wait().transform([&](const core::Exit& exit) { return ended(exit, state_->asked); }).transform_error(said);
 }
 
 os::result<std::optional<os::process::exit_status>> Unit::try_wait() {
     if (state_->process) return state_->process->try_wait();
     return state_->held->wait(std::chrono::nanoseconds{0})
-        .transform([](const std::optional<core::Exit>& exit) { return exit.transform(ended); }).transform_error(said);
+        .transform([&](const std::optional<core::Exit>& exit) {
+            return exit.transform([&](const core::Exit& e) { return ended(e, state_->asked); });
+        }).transform_error(said);
 }
 
 void Unit::terminate() {
     if (state_->process) return static_cast<void>(state_->process->terminate());
-    static_cast<void>(state_->held->ask_stop());
+    // A backend that is asked ends, and all it holds with it. The first program of a unit openkal holds
+    // may take the request over and go on (session-init lets Ctrl-C go): the unit is ended.
+    state_->asked = true;
+    static_cast<void>(state_->held->stop());
 }
 
 void Unit::kill() {
@@ -167,7 +176,7 @@ struct Holding {
         for (const auto& [name, value] : env) program.variables.push_back(std::format("{}={}", name, value));
         auto unit = running->start(program, streams);
         if (!unit) return std::unexpected(unit.error().what);
-        return Unit(std::make_unique<Unit::State>(Unit::State{.held = std::move(*unit)}));
+        return Unit(std::make_unique<Unit::State>(std::nullopt, std::move(*unit)));
     }
 };
 

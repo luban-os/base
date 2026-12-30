@@ -73,7 +73,7 @@ class Unit {
     std::uint64_t id() const;
     os::result<os::process::exit_status> wait();
     os::result<std::optional<os::process::exit_status>> try_wait();
-    void terminate();      // the program is asked to end
+    void terminate();      // the backend is asked to end, and all it holds ends
     void kill();           // the program is ended
     void end_unit();       // everything of the unit is ended
 

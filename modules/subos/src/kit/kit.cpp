@@ -45,7 +45,7 @@ std::expected<Prepared, spec::Refusal> prepare(const Environment& environment, c
                                              caps.platform),
                       "take [policy] out of the declaration on this system, or run it on Linux");
     if (!caps.openkal && !caps.bwrap)
-        return refuse("backend", "nothing here holds a program: " + caps.openkal_missing, "xlings install bwrap");
+        return refuse("backend", "nothing here holds a program: " + caps.openkal_missing, "xlings self doctor --isolation --fix");
     if (!caps.openkal && !caps.bwrap->usable)
         return refuse("backend", "bwrap cannot make a sandbox here: " +
                                      caps.bwrap->probe_output.substr(0, caps.bwrap->probe_output.find('\n')),

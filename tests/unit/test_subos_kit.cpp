@@ -68,11 +68,11 @@ UTest SubosKit__AnEnvironmentNothingHereCanHoldIsRefused{"SubosKit.AnEnvironment
     auto home = tk::Home::isolated("kit-refused");
     const luban::subos::HomeView view{.home = home.dir()};
     const kit::Environment environment{.name = "e", .state = home.root() / "state"};
-    // No bwrap: its install.
+    // Nothing that holds a program: what an administrator does once.
     luban::subos::caps::Caps none{.platform = "linux"};
     auto missing = kit::prepare(environment, view, none, {"true"}, {}, {});
     expect(fatal(!static_cast<bool>(missing)));
-    expect(eq(missing.error().missing.front().fix, "xlings install bwrap"));
+    expect(eq(missing.error().missing.front().fix, "xlings self doctor --isolation --fix"));
     // A bwrap that cannot make a sandbox: the repair.
     luban::subos::caps::Caps broken{.platform = "linux"};
     broken.bwrap = luban::subos::caps::Backend{.name = "bwrap", .bin = "/usr/bin/bwrap", .source = "fixture",
