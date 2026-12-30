@@ -301,6 +301,39 @@ UTest Generation__WhatIsKeptIsNotCollectedAndWhatIsInEffectIsNotDropped{"Generat
     expect(eq(disagreement(box.dir), ""));
 }};
 
+UTest Generation__TheSubosOwnFilesAreThoseOfTheGenerationInEffect{"Generation.TheSubosOwnFilesAreThoseOfTheGenerationInEffect", tag{"area:subos"}, clause{"ROOT-GEN-IMMUTABLE"}, [] {
+    Box box("generation-own");
+    const auto release = box.dir / "usr/share/factory/etc/os-release";
+    const auto headers = box.dir / "usr/include/two";
+    expect(sv::begin_change(box.dir).has_value());
+    expect(eq(box.change("one"), 1));
+    // A change that is prepared alone: they are the next one's, and are brought back.
+    expect(sv::begin_change(box.dir).has_value());
+    tk::write_file(release, "VERSION=2\n");
+    fs::create_directories(headers.parent_path());
+    fs::create_directory_symlink(box.package("two"), headers);
+    tk::write_file(box.dir / "etc/two/two.conf", "of two");
+    box.packages.push_back("two");
+    const auto made = box.prepare();
+    expect(sv::bring_back(box.dir).has_value());
+    expect(eq(tk::read_file(release), "VERSION=1\n"));
+    expect(!fs::exists(fs::symlink_status(headers)));
+    expect(!fs::exists(box.dir / "etc/two"));
+    // Taken, they are its own again; and an interrupted change after it leaves nothing.
+    expect(sv::take(box.dir, made.number, made.base).has_value());
+    expect(eq(tk::read_file(release), "VERSION=2\n"));
+    expect(eq(fs::read_symlink(headers), box.package("two")));
+    expect(eq(tk::read_file(box.dir / "etc/two/two.conf"), "of two"));
+    expect(sv::begin_change(box.dir).has_value());
+    tk::write_file(release, "VERSION=half");
+    fs::remove(headers);
+    expect(sv::begin_change(box.dir).has_value());
+    expect(eq(tk::read_file(release), "VERSION=2\n"));
+    expect(fs::is_symlink(fs::symlink_status(headers)));
+    expect(sv::take(box.dir, 1, 2).has_value());
+    expect(eq(tk::read_file(release), "VERSION=1\n"));
+}};
+
 UTest Generation__EndedAtAnyMomentTheSystemIsOneWholeGeneration{"Generation.EndedAtAnyMomentTheSystemIsOneWholeGeneration", tag{"area:subos"}, tag{"medium"}, clause{"ROOT-GEN-ATOMIC"}, [] {
     if constexpr (!tk::is_posix || mcpplibs::os::is_openkal) skip("a program is ended here by a signal of the system");
     Box box("generation-ended");

@@ -667,20 +667,26 @@ std::expected<Plan, std::string> freeze(const fs::path& subos, Plan plan) {
 }
 
 void sweep_files(const fs::path& subos) {
-    const auto files = subos / std::string(kGenerations) / std::string(kFiles);
+    const auto dir = subos / std::string(kGenerations), files = dir / std::string(kFiles);
     std::set<std::string> used;
     auto numbers = generations(subos);
     numbers.append_range(prepared(subos));
-    for (const int k : numbers) {
-        const auto text = read_checked_text(view_dir(subos, k) / "links.tsv");
-        if (!text) return;   // what it holds is not known: nothing goes
-        for (const auto part : std::views::split(*text, '\n')) {
+    // The files a record names: as the last part of a link's target, or after the `F` of a list of own files.
+    const auto read = [&](const std::string& text) {
+        for (const auto part : std::views::split(text, '\n')) {
             const std::string_view line(part.begin(), part.end());
             const auto tab = line.find('\t');
             if (tab == std::string_view::npos) continue;
-            const fs::path target(line.substr(tab + 1));
-            if (target.parent_path().filename() == kFiles) used.insert(target.filename().string());
+            const auto what = line.substr(tab + 1);
+            if (what.starts_with('F')) used.emplace(what.substr(1));
+            else if (const fs::path target(what); target.parent_path().filename() == kFiles) used.insert(target.filename().string());
         }
+    };
+    for (const int k : numbers) {
+        const auto records = read_checked_text(view_dir(subos, k) / "links.tsv");
+        if (!records) return;   // what it holds is not known: nothing goes
+        read(*records);
+        if (const auto own = read_checked_text(dir / std::format(".{}", k) / "own.tsv")) read(*own);
     }
     std::error_code ec;
     for (auto& e : sorted_entries(files))

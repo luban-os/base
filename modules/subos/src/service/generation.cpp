@@ -176,6 +176,108 @@ std::expected<std::optional<rf::Link>, std::string> library_list(const Root& roo
     return std::optional{rf::Link{.rel = std::string(cache::kInView), .target = *file, .from = "library list"}};
 }
 
+// ── the SubOS's own directories ────────────────────────────────────────
+
+constexpr std::array<std::string_view, 4> kOwn{"usr", "lib", "share", "etc"};
+
+fs::path own_marker(const fs::path& scope_dir) { return generations_dir(scope_dir) / "own"; }
+int own_number(const fs::path& scope_dir) {
+    const auto text = luban::platform::read_file(own_marker(scope_dir));
+    int k = 0;
+    if (text) std::from_chars(text->data(), text->data() + text->size(), k);
+    return k;
+}
+
+// What is in them, by path: `L<target>` for a link, `F<digest>` for a file kept by its content.
+std::expected<std::map<std::string, std::string>, std::string> own_entries(const fs::path& scope_dir, bool keep) {
+    std::map<std::string, std::string> out;
+    for (const auto top : kOwn) {
+        std::error_code ec;
+        const auto dir = scope_dir / std::string(top);
+        if (!fs::is_directory(fs::symlink_status(dir, ec))) continue;
+        for (fs::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto name = it->path().filename().string();
+            const auto status = it->symlink_status(ec);
+            if (ec) break;
+            if (name.starts_with(".xlings-")) { it.disable_recursion_pending(); continue; }   // a writer's staging
+            const auto rel = it->path().lexically_relative(scope_dir).generic_string();
+            if (rel.find_first_of("\t\n\r") != std::string::npos) return std::unexpected(rel + ": a name with a separator cannot be recorded");
+            if (fs::is_symlink(status)) {
+                const auto to = luban::platform::read_symlink(it->path(), ec).generic_string();
+                if (ec) break;
+                if (to.find_first_of("\t\n\r") != std::string::npos) return std::unexpected(rel + ": leads to a name with a separator");
+                out.emplace(rel, "L" + to);
+            } else if (fs::is_regular_file(status)) {
+                const auto bytes = luban::platform::read_file(it->path());
+                if (!bytes) return std::unexpected(std::format("{}: {}", it->path().string(), bytes.error().message()));
+                const bool program = luban::platform::file_is_executable(it->path());
+                if (keep)
+                    if (auto kept = rf::keep_file(scope_dir, *bytes, program); !kept) return std::unexpected(kept.error());
+                out.emplace(rel, "F" + luban::sha256::hex(*bytes) + (program ? "x" : ""));
+            }
+        }
+        if (ec) return std::unexpected(std::format("{}: {}", dir.string(), ec.message()));
+    }
+    return out;
+}
+
+std::string encode(const std::map<std::string, std::string>& own) {
+    std::string out;
+    for (const auto& [rel, what] : own) out += rel + "\t" + what + "\n";
+    return out;
+}
+
+std::optional<std::map<std::string, std::string>> own_of(const fs::path& scope_dir, int number) {
+    if (!origin_of(scope_dir, number)) return std::nullopt;
+    const auto text = luban::platform::read_file(facts_dir(scope_dir, number) / "own.tsv");
+    if (!text) return std::nullopt;
+    std::map<std::string, std::string> out;
+    for (const auto part : std::views::split(*text, '\n')) {
+        const std::string_view line(part.begin(), part.end());
+        if (const auto tab = line.find('\t'); tab != std::string_view::npos) out.emplace(line.substr(0, tab), line.substr(tab + 1));
+    }
+    return out;
+}
+
+// Makes them what generation `number` had. Only what differs is touched; one that an earlier program made has no
+// list, and they stay.
+std::expected<void, std::string> put_own(const fs::path& scope_dir, int number) {
+    const auto wanted = own_of(scope_dir, number);
+    if (!wanted) return {};
+    const auto there = own_entries(scope_dir, false);
+    if (!there) return std::unexpected(there.error());
+    std::error_code ec;
+    for (const auto& [rel, what] : *there)
+        if (const auto it = wanted->find(rel); it == wanted->end() || it->second != what) fs::remove(scope_dir / rel, ec);
+    for (const auto& [rel, what] : *wanted) {
+        if (const auto it = there->find(rel); it != there->end() && it->second == what) continue;
+        const auto at = scope_dir / rel;
+        fs::create_directories(at.parent_path(), ec);
+        if (what.starts_with('L')) {
+            fs::create_symlink(what.substr(1), at, ec);
+            if (ec) return std::unexpected(std::format("{}: {}", at.string(), ec.message()));
+            continue;
+        }
+        const auto bytes = luban::platform::read_file(generations_dir(scope_dir) / std::string(rf::kFiles) / what.substr(1));
+        if (!bytes) return std::unexpected(std::format("{}: the file kept for it cannot be read", at.string()));
+        if (auto done = write(at, *bytes); !done) return done;
+        if (what.ends_with('x') && !luban::platform::set_file_executable(at, true)) return std::unexpected(at.string() + ": cannot be made a program");
+    }
+    // Directories nothing is left in.
+    for (const auto top : kOwn) {
+        std::vector<fs::path> dirs;
+        for (fs::recursive_directory_iterator it(scope_dir / std::string(top), ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code none;
+            if (fs::is_directory(it->symlink_status(none))) dirs.push_back(it->path());
+        }
+        for (const auto& dir : dirs | std::views::reverse) {
+            std::error_code none;
+            if (fs::is_empty(dir, none) && !none) fs::remove(dir, none);
+        }
+    }
+    return write(own_marker(scope_dir), std::format("{}\n", number));
+}
+
 // The tree a root's programs see /etc of: laid out and completed from `usr`. Only what is missing is added, so the
 // generation in effect reads what it read.
 std::expected<void, std::string> complete_tree(const Root& root, const fs::path& scope_dir, const fs::path& usr) {
@@ -279,6 +381,8 @@ std::expected<Prepared, std::string> prepare(const fs::path& scope_dir, Facts fa
             return out;
         }
     }
+    const auto own = own_entries(scope_dir, true);
+    if (!own) return std::unexpected(own.error());
     out.number = highest(scope_dir) + 1;
     out.changed = true;
     facts.content["generation"] = out.number;
@@ -293,6 +397,7 @@ std::expected<Prepared, std::string> prepare(const fs::path& scope_dir, Facts fa
             for (const auto& [name, value] : {std::pair{"content.json", &facts.content}, std::pair{"packages.json", &facts.selection},
                                               std::pair{"origin.json", &facts.origin}})
                 if (auto done = write(dir / name, value->dump(1) + "\n"); !done) return done;
+            if (auto done = write(dir / "own.tsv", encode(*own)); !done) return done;
             luban::platform::sync_directory(dir);
             return {};
         }};
@@ -305,6 +410,7 @@ std::expected<Prepared, std::string> prepare(const fs::path& scope_dir, Facts fa
     auto completed = complete_tree(**root, scope_dir, out.usr);
     if (completed && out.base == 0)
         if (std::error_code none; fs::exists(fs::symlink_status(out.usr / "lib/ld.so.cache", none))) completed = cache::lead_to_view((*root)->tree / "etc");
+    if (completed) completed = write(own_marker(scope_dir), std::format("{}\n", out.number));
     if (completed) return out;
     (void)remove_view(scope_dir, out.number);
     return std::unexpected(completed.error());
@@ -340,6 +446,21 @@ std::expected<void, std::string> settle(const fs::path& scope_dir) {
     return write(done_for, std::format("{}\n", *now));
 }
 
+std::expected<void, std::string> bring_back(const fs::path& scope_dir) {
+    const auto root = root_at(scope_dir);
+    if (!root) return std::unexpected(root.error());
+    const int now = rf::current(scope_dir).value_or(0);
+    if (!*root || now == 0 || own_number(scope_dir) == now) return {};
+    return put_own(scope_dir, now);
+}
+
+std::expected<void, std::string> begin_change(const fs::path& scope_dir) {
+    if (auto done = bring_back(scope_dir); !done) return done;
+    const auto root = root_at(scope_dir);
+    if (!root || !*root || rf::current(scope_dir).value_or(0) == 0) return {};
+    return write(own_marker(scope_dir), "0\n");
+}
+
 std::expected<Taken, Refusal> take(const fs::path& scope_dir, int number, int expected) {
     const auto root = root_at(scope_dir);
     if (!root) return std::unexpected(broken(root.error()));
@@ -353,6 +474,7 @@ std::expected<Taken, Refusal> take(const fs::path& scope_dir, int number, int ex
     if (rf::view_dir(scope_dir, number).empty()) return refuse(Refusal::Why::Absent, std::format("there is no generation {}", number));
     if (number == now) {
         if (auto done = settle(scope_dir); !done) return refuse(Refusal::Why::Broken, done.error());
+        if (auto done = write(own_marker(scope_dir), std::format("{}\n", now)); !done) return refuse(Refusal::Why::Broken, done.error());
         return Taken{number, now};
     }
     const bool first = std::ranges::contains(rf::prepared(scope_dir), number);
@@ -360,7 +482,9 @@ std::expected<Taken, Refusal> take(const fs::path& scope_dir, int number, int ex
         if (auto placed = rf::publish(scope_dir, number); !placed) return refuse(Refusal::Why::Broken, placed.error());
     if (auto done = rf::switch_to(scope_dir, number, rf::Flush::Durable, first ? rf::Verify::Tree : rf::Verify::TreeAndPayloads); !done)
         return refuse(Refusal::Why::Broken, done.error());
-    if (auto done = settle(scope_dir); !done) {
+    auto done = settle(scope_dir);
+    if (done && own_number(scope_dir) != number) done = put_own(scope_dir, number);
+    if (!done) {
         auto why = done.error();
         if (now > 0) {
             if (auto back = rf::switch_to(scope_dir, now, rf::Flush::Durable, rf::Verify::Tree); !back) why += "; cannot restore prior generation: " + back.error();

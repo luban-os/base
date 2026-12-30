@@ -4,10 +4,14 @@
 //
 //   root -> root.gen/7        in effect
 //   root.gen/7/               the view (luban.subos.rootfs), in the form every released program checks
-//   root.gen/.7/              its facts: content.json, packages.json, origin.json
+//   root.gen/.7/              its facts: content.json, packages.json, origin.json, own.tsv
 //   root.gen/.8-prepared/     a view made and never in effect, which no released program takes for a generation
 //   root.gen/.files/          the files of the views that the SubOS's own directories held, by content
 //   root.gen/kept.json        the numbers that are not collected
+//   root.gen/own              the number whose own.tsv the SubOS's own directories are; `0` while they are changed
+//
+// The SubOS's own directories -- usr, lib, share, etc: links to its packages' files, and files their hooks wrote --
+// are where the next generation is made. Outside a change they are those of the generation in effect (own.tsv).
 export module luban.subos.service.generation;
 
 import std;
@@ -45,6 +49,12 @@ struct Refusal {
 };
 
 struct Taken { int number { 0 }; int previous { 0 }; };
+
+// To be called before the SubOS's own directories are changed: makes them those of the generation in effect where they
+// are not -- an earlier change was interrupted, or was prepared and not taken -- and says they are being changed.
+std::expected<void, std::string> begin_change(const fs::path& scope_dir);
+// The same without a change to follow: after a generation that is prepared alone, and after a change given up.
+std::expected<void, std::string> bring_back(const fs::path& scope_dir);
 
 // Puts `number` in effect where `expected` is: one rename. An earlier generation is taken the same way.
 // The rest -- the tree's /etc, the machine's mount -- follows from it and is done again by `settle`
