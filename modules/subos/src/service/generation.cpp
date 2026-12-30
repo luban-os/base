@@ -2,6 +2,7 @@ module luban.subos.service.generation;
 
 import std;
 import nlohmann.json;
+import luban.journal;
 import luban.platform;
 import luban.sha.sha256;
 import luban.subos.home_view;
@@ -364,6 +365,7 @@ std::expected<Prepared, std::string> prepare(const fs::path& scope_dir, Facts fa
     if (!one) return std::unexpected(one.error());
     clear_unfinished(scope_dir);
 
+    std::optional<luban::journal::Timed> step{std::in_place, "what the view holds"};
     auto plan = rf::plan(*links);
     add_own_etc(plan, scope_dir);
     auto frozen = rf::freeze(scope_dir, std::move(plan));
@@ -381,6 +383,7 @@ std::expected<Prepared, std::string> prepare(const fs::path& scope_dir, Facts fa
             return out;
         }
     }
+    step.emplace("its own files");
     const auto own = own_entries(scope_dir, true);
     if (!own) return std::unexpected(own.error());
     out.number = highest(scope_dir) + 1;
@@ -389,7 +392,12 @@ std::expected<Prepared, std::string> prepare(const fs::path& scope_dir, Facts fa
     if (!facts.origin.is_object()) facts.origin = json::object();
     const auto dir = facts_dir(scope_dir, out.number);
     const rf::Making making{
-        .last = [&](const fs::path& staged) { return library_list(**root, scope_dir, facts.content, out.number, staged); },
+        .last = [&](const fs::path& staged) {
+            step.emplace("the library list");
+            auto list = library_list(**root, scope_dir, facts.content, out.number, staged);
+            step.emplace("the view's records");
+            return list;
+        },
         // The facts are there before the view is, so a view that is there has them.
         .sealed = [&](std::string_view manifest) -> std::expected<void, std::string> {
             facts.origin["base"] = out.base;
@@ -401,11 +409,13 @@ std::expected<Prepared, std::string> prepare(const fs::path& scope_dir, Facts fa
             luban::platform::sync_directory(dir);
             return {};
         }};
+    step.emplace("the view");
     if (auto made = rf::prepare_view(scope_dir, *frozen, out.number, facts.origin.value("reason", std::string("workspace change")), making); !made) {
         forget(scope_dir, out.number);
         return std::unexpected(made.error());
     }
     out.usr = rf::view_dir(scope_dir, out.number) / "usr";
+    step.emplace("the system's /etc");
     // What is tried in it finds the /etc it will have.
     auto completed = complete_tree(**root, scope_dir, out.usr);
     if (completed && out.base == 0)
@@ -494,6 +504,7 @@ std::expected<Taken, Refusal> take(const fs::path& scope_dir, int number, int ex
         if (auto placed = rf::publish(scope_dir, number); !placed) return refuse(Refusal::Why::Broken, placed.error());
     if (auto done = rf::switch_to(scope_dir, number, rf::Flush::Durable, first ? rf::Verify::Tree : rf::Verify::TreeAndPayloads); !done)
         return refuse(Refusal::Why::Broken, done.error());
+    luban::journal::Timed timed("what follows from the generation");
     auto done = settle(scope_dir);
     if (done && own_number(scope_dir) != number) done = put_own(scope_dir, number);
     if (!done) {
