@@ -35,6 +35,8 @@ struct Backend {
 
 struct Caps {
     std::string platform;                 // linux | macos | windows
+    bool openkal { false };               // a start openkal itself holds to its places (luban.subos.confine)
+    std::string openkal_missing;          // why not, as luban.subos-core says it
     std::optional<Backend> bwrap;
     std::optional<Backend> proot;
     bool userns { false };                // unprivileged user namespaces work

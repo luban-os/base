@@ -10,6 +10,8 @@ export module luban.subos.confine;
 
 import std;
 export import mcpplibs.os;
+import luban.subos.places;
+import luban.subos.spec;
 
 export namespace luban::subos::confine {
 
@@ -26,9 +28,24 @@ struct Nat {
     std::vector<std::string> pasta;
 };
 
+// The start held by openkal itself, no backend's program taking part (design 2026-12-30-host-independence
+// D312): the program finds these places and nothing else, reaches no program outside, and starts in
+// `work`. Without `network` it has its own loopback and nothing beyond it.
+struct Within {
+    std::vector<places::Place> places;
+    bool network { true };
+    std::string work;
+};
+// Whether a start can be held so on this system: empty, or what is missing, as luban.subos-core says it.
+std::string cannot_hold();
+// A sandbox compiled for `Backend::Openkal` as such a start; what of it is made for this start alone is
+// made in `own`, an empty directory of the caller's, gone with the start.
+std::expected<Within, std::string> within(const spec::SandboxSpec& sandbox, const std::filesystem::path& own);
+
 struct Start {
-    // The backend's command, the confined program last; or the program itself.
+    // The backend's command, the confined program last; or the program itself, by its path in `within`.
     std::vector<std::string> argv;
+    std::optional<Within> within;
     // The environment the backend is started with, whole.
     std::vector<std::pair<std::string, std::string>> env;
     std::optional<Nat> nat;
@@ -45,21 +62,42 @@ struct Start {
     std::chrono::milliseconds setup{10000};
 };
 
-// A confined program that was let go on: its channel and its unit (the backend and all it started).
-// Dropping it ends the unit.
+// The unit of a confined start: the backend's process and all it started, or what openkal holds.
+class Unit {
+  public:
+    explicit Unit(os::process::process backend);
+    Unit(Unit&&) noexcept;
+    Unit& operator=(Unit&&) noexcept;
+    ~Unit();
+
+    std::uint64_t id() const;
+    os::result<os::process::exit_status> wait();
+    os::result<std::optional<os::process::exit_status>> try_wait();
+    void terminate();      // the program is asked to end
+    void kill();           // the program is ended
+    void end_unit();       // everything of the unit is ended
+
+  private:
+    struct State;
+    std::unique_ptr<State> state_;
+    explicit Unit(std::unique_ptr<State> state);
+    friend struct Holding;
+};
+
+// A confined program that was let go on: its channel and its unit. Dropping it ends the unit.
 class Started {
   public:
-    Started(os::channel::endpoint channel, os::process::process backend);
+    Started(os::channel::endpoint channel, Unit unit);
     Started(Started&&) noexcept = default;
     Started& operator=(Started&&) noexcept = default;
     ~Started();
 
     os::channel::endpoint& channel() { return channel_; }
-    os::process::process& backend() { return backend_; }
+    Unit& backend() { return unit_; }
 
   private:
     os::channel::endpoint channel_;
-    os::process::process backend_;
+    Unit unit_;
 };
 
 std::expected<Started, std::string> start(Start s);

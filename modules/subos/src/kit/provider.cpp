@@ -69,7 +69,7 @@ std::map<std::string, std::string> process_env(const luban::subos::spec::Sandbox
         env[std::string(luban::subos::session::kLandlockRwEnv)] = rw;
     }
     // session-init puts the terminal-injection filter up itself (it was bwrap's `--seccomp <fd>`).
-    if (s.backend == luban::subos::spec::Backend::Bwrap && s.block_tiocsti) env[std::string(luban::subos::session::kBlockInjectionEnv)] = "1";
+    if ((s.backend == luban::subos::spec::Backend::Bwrap || s.backend == luban::subos::spec::Backend::Openkal) && s.block_tiocsti) env[std::string(luban::subos::session::kBlockInjectionEnv)] = "1";
     return env;
 }
 

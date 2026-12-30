@@ -125,12 +125,15 @@ void root_finish(const in::Intent& i, const HomeView& home, const std::map<std::
     common::proxy_env(s);
 }
 
+}  // namespace
+
 Implementation namespaces(sp::Backend backend, std::string_view name) {
     Implementation impl;
     impl.backend = backend;
     impl.name = name;
     impl.kernel = true;
     impl.presents_root = true;
+    impl.own_namespaces = true;
     impl.view = namespaces_view;
     impl.processes = namespaces_processes;
     impl.finish = [](const in::Intent& i, const HomeView& home, const Caps&,
@@ -140,8 +143,6 @@ Implementation namespaces(sp::Backend backend, std::string_view name) {
     };
     return impl;
 }
-
-}  // namespace
 
 Implementation linux_bwrap() {
     auto impl = namespaces(sp::Backend::Bwrap, "linux-bwrap");

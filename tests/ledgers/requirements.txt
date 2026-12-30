@@ -501,3 +501,7 @@ GIT-BOUNDS
 # destination that ends in a separator or names a directory receives the file inside it, a part on
 # the way that is a link off the tree refuses the copy, a link at the destination is replaced
 PLATFORM-COPY-BENEATH
+
+# a sandbox openkal holds itself: its mounts are directories, a program started in it finds those and nothing else and
+# reaches no program outside, and it is taken before a backend's program wherever it holds all that is asked
+SUBOS-HELD-BY-OPENKAL

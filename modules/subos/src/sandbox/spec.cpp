@@ -10,6 +10,7 @@ namespace luban::subos::spec {
 
 std::string_view to_string(Backend b) {
     switch (b) {
+    case Backend::Openkal:      return "openkal";
     case Backend::Bwrap:        return "bwrap";
     case Backend::Proot:        return "proot";
     case Backend::HomeRedirect: return "home-redirect";

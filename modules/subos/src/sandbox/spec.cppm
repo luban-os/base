@@ -22,7 +22,8 @@ namespace fs = std::filesystem;
 // dispatch inside it starts programs as they are, adding no second layer.
 inline constexpr std::string_view kEnvironmentVariable = "LUBAN_ENVIRONMENT";
 
-enum class Backend { Bwrap, Proot, HomeRedirect, Landlock, Fake };
+// `Openkal`: held by openkal itself (luban.subos-core), no program of the system taking part.
+enum class Backend { Openkal, Bwrap, Proot, HomeRedirect, Landlock, Fake };
 enum class Storage { Shared, Image, Tmpfs };
 
 std::string_view to_string(Backend b);

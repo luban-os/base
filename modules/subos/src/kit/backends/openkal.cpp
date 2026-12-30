@@ -1,0 +1,60 @@
+module luban.subos.backend.openkal;
+
+import std;
+import luban.subos.backend.implementation;
+import luban.subos.backend.linux_bwrap;
+import luban.subos.caps;
+import luban.subos.intent;
+import luban.subos.policy;
+import luban.subos.spec;
+
+namespace luban::subos::backend::backends {
+
+namespace policy = luban::subos::policy;
+
+namespace {
+
+// What a start by openkal gives no way to: each is had with another row, or not at all.
+std::vector<sp::Unmet> lacks(const Caps&, const in::Intent& i) {
+    std::vector<sp::Unmet> out;
+    const auto lack = [&](std::string dimension, std::string reason) {
+        const auto need = i.need(dimension);
+        out.push_back({std::move(dimension), std::move(reason), "xlings install bwrap", need});
+    };
+    if (i.net.mode == policy::Net::Nat || i.net.mode == policy::Net::Proxy || !i.net.publish.empty())
+        lack("net", "openkal gives a program the system's network or its own loopback, and joins no other");
+    if (i.id.neutral) lack("identity", "openkal gives a program no host name of its own");
+    if (i.disable_userns) lack("userns", "openkal does not forbid a name space made inside");
+    for (const auto* grant : {"gpu", "camera", "display", "audio", "ssh-agent", "dbus"})
+        if (i.grants.contains(grant)) lack(grant, "openkal gives directories, and this is a device or a socket");
+    if (std::ranges::any_of(i.mounts, &in::Grant::device)) lack("devices", "openkal gives directories, and no device");
+    return out;
+}
+
+}  // namespace
+
+Implementation openkal() {
+    auto impl = namespaces(sp::Backend::Openkal, "openkal");
+    // A system's own root is entered by its owner; here a view of the host is.
+    impl.presents_root = false;
+    impl.own_namespaces = false;
+    impl.available = [](const Caps& caps, const in::Intent& i, fs::path&) -> std::optional<sp::Unmet> {
+        if (!caps.openkal) return sp::Unmet{"backend", caps.openkal_missing, "", policy::Need::Must};
+        if (i.persist != sp::Persist::All)
+            return sp::Unmet{"persist", "keeping nothing of a session needs bwrap's memory overlay", "xlings install bwrap", policy::Need::Must};
+        return std::nullopt;
+    };
+    impl.lacks = lacks;
+    impl.gates = [](const Caps& c) -> std::vector<GateClaim> {
+        if (!c.openkal) return {};
+        return {
+            {"FsGate", true, Enforced::Kernel, "openkal, the places of a start", ""},
+            {"ProcessScope", true, Enforced::Kernel, "openkal, a process space of the start's own", ""},
+            {"NetGate", true, Enforced::Kernel, "openkal, the program's own loopback (net host, none)", ""},
+            {"DeviceGate", true, Enforced::Kernel, "openkal, a null device, random numbers and the terminal", ""},
+        };
+    };
+    return impl;
+}
+
+}  // namespace luban::subos::backend::backends

@@ -5,6 +5,7 @@ export module luban.subos.worker;
 import std;
 import mcpplibs.os;
 import luban.platform;
+import luban.subos.confine;
 export namespace luban::subos::worker {
 
 // The worker's command-line word that asks it to put up the exec and network trace (Linux).
@@ -64,7 +65,8 @@ class Process {
     static std::expected<Process, std::string> launch(const std::vector<std::string>& argv,
                                                       const std::map<std::string, std::string>& env,
                                                       const Network& network = {},
-                                                      const Trace& trace = {});
+                                                      const Trace& trace = {},
+                                                      std::optional<confine::Within> within = {});
     std::expected<std::string, std::string> exchange(std::string_view message);
     // The exchange's two pipes taken out (this side's: requests written, answers read): the host
     // door hands them to the image that asked for the worker and keeps the worker's unit (S2c).

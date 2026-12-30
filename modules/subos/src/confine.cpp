@@ -2,8 +2,15 @@ module luban.subos.confine;
 
 import std;
 import mcpplibs.os;
+import luban.subos.core;
+import luban.subos.places;
+import luban.subos.spec;
+import openkal.fs;
+import openkal.process;
 
 namespace luban::subos::confine {
+
+namespace core = luban::subos;
 
 namespace {
 
@@ -27,35 +34,173 @@ std::optional<std::filesystem::path> program_of(const std::string& name,
 
 }  // namespace
 
-Started::Started(os::channel::endpoint channel, os::process::process backend)
-    : channel_(std::move(channel)), backend_(std::move(backend)) {}
+// Either of the two that hold a confined program: a backend's process, or an environment openkal holds.
+struct Unit::State {
+    std::optional<os::process::process> process;
+    std::optional<core::Unit> held;
+};
 
-Started::~Started() {
-    if (backend_.valid()) backend_.end_unit();
+namespace {
+
+os::error said(const core::Failure& failure) { return {.code = os::errc::io, .context = failure.what}; }
+
+os::process::exit_status ended(const core::Exit& exit) {
+    return {.code = exit.status, .by_environment = exit.how != core::Exit::How::returned};
 }
+
+std::string all_of(const std::vector<core::Problem>& problems) {
+    std::string out;
+    for (const auto& p : problems) out += std::format("{}{} {}", out.empty() ? "" : "; ", p.where, p.what);
+    return out;
+}
+
+// A directory held open for a start.
+class Directory {
+public:
+    static std::expected<Directory, std::string> open(const std::filesystem::path& path) {
+        const auto name = path.string();
+        const auto at = kal::fs::locate(name.data(), name.size());
+        const std::string rest = at.rest == name.size() ? "." : name.substr(at.rest);
+        Directory out;
+        if (at.base.h == 0 || kal_fs_open_dir(at.base, rest.data(), rest.size(), &out.handle_) != kal_ok)
+            return std::unexpected(std::format("{} cannot be opened as a directory", name));
+        return out;
+    }
+    Directory(Directory&& other) noexcept : handle_(std::exchange(other.handle_, kal_dir{})) {}
+    Directory& operator=(Directory&&) = delete;
+    ~Directory() { if (handle_.h != 0) kal::fs::close(handle_); }
+    kal_dir get() const { return handle_; }
+
+private:
+    Directory() = default;
+    kal_dir handle_{};
+};
+
+core::Environment environment_of(const Within& within) {
+    // Of its own root, which is a place like the others.
+    auto e = *core::preset("system");
+    e.network = within.network ? core::Network::all : core::Network::none;
+    for (const auto& place : within.places)
+        e.places.push_back({.at = place.at, .from = "host:" + place.from.generic_string(), .write = place.write});
+    return e;
+}
+
+}  // namespace
+
+std::string cannot_hold() {
+    static const std::string answer = [] {
+        const auto planned = core::plan(environment_of({.places = {{.at = "/", .from = "/", .write = false}}}), core::abilities());
+        return planned ? std::string{} : all_of(planned.error());
+    }();
+    return answer;
+}
+
+std::expected<Within, std::string> within(const spec::SandboxSpec& sandbox, const std::filesystem::path& own) {
+    auto laid = places::lay_out(sandbox.mounts, own);
+    if (!laid) return std::unexpected(laid.error());
+    return Within{.places = std::move(*laid), .network = !sandbox.unshare_net, .work = sandbox.cwd.generic_string()};
+}
+
+Unit::Unit(std::unique_ptr<State> state) : state_(std::move(state)) {}
+Unit::Unit(os::process::process backend) : state_(std::make_unique<State>(State{.process = std::move(backend)})) {}
+Unit::Unit(Unit&&) noexcept = default;
+Unit& Unit::operator=(Unit&&) noexcept = default;
+Unit::~Unit() = default;
+
+std::uint64_t Unit::id() const {
+    if (state_->process) return state_->process->id();
+    const auto members = state_->held->members();
+    return members && !members->programs.empty() ? members->programs.front().id : 0;
+}
+
+os::result<os::process::exit_status> Unit::wait() {
+    if (state_->process) return state_->process->wait();
+    return state_->held->wait().transform(ended).transform_error(said);
+}
+
+os::result<std::optional<os::process::exit_status>> Unit::try_wait() {
+    if (state_->process) return state_->process->try_wait();
+    return state_->held->wait(std::chrono::nanoseconds{0})
+        .transform([](const std::optional<core::Exit>& exit) { return exit.transform(ended); }).transform_error(said);
+}
+
+void Unit::terminate() {
+    if (state_->process) return static_cast<void>(state_->process->terminate());
+    static_cast<void>(state_->held->ask_stop());
+}
+
+void Unit::kill() {
+    if (state_->process) return static_cast<void>(state_->process->kill());
+    static_cast<void>(state_->held->stop());
+}
+
+void Unit::end_unit() {
+    if (!state_) return;
+    if (state_->process) {
+        if (state_->process->valid()) state_->process->end_unit();
+        return;
+    }
+    static_cast<void>(state_->held->stop());
+}
+
+Started::Started(os::channel::endpoint channel, Unit unit) : channel_(std::move(channel)), unit_(std::move(unit)) {}
+
+Started::~Started() { unit_.end_unit(); }
+
+// The start openkal holds: its places opened, the plan made, the program started with `input` as its input.
+struct Holding {
+    static std::expected<Unit, std::string> start(const Start& s, os::channel::endpoint& input) {
+        const auto& within = *s.within;
+        auto planned = core::plan(environment_of(within), core::abilities());
+        if (!planned) return std::unexpected(all_of(planned.error()));
+        std::vector<Directory> directories;
+        std::vector<core::Given> given;
+        for (const auto& place : within.places) {
+            auto directory = Directory::open(place.from);
+            if (!directory) return std::unexpected(directory.error());
+            given.push_back({place.at, directory->get()});
+            directories.push_back(std::move(*directory));
+        }
+        auto running = core::Running::open(std::move(*planned), std::move(given));
+        if (!running) return std::unexpected(all_of(running.error()));
+        core::Program program{.path = s.argv.front(), .arguments = s.argv, .variables = {}, .work = within.work};
+        for (const auto& [name, value] : s.env) program.variables.push_back(std::format("{}={}", name, value));
+        core::Streams streams{};
+        streams.in = kal_stream{os::channel::detail::stream_of(input)};
+        auto unit = running->start(program, streams);
+        if (!unit) return std::unexpected(unit.error().what);
+        return Unit(std::make_unique<Unit::State>(Unit::State{.held = std::move(*unit)}));
+    }
+};
 
 std::expected<Started, std::string> start(Start s) {
     if (s.argv.empty() || s.argv.front().empty()) return std::unexpected("nothing to start");
     if (s.nat && os::host() != os::platform::linux) return std::unexpected("a namespace's network is joined on Linux only");
-    auto program = program_of(s.argv.front(), s.env);
-    if (!program) return std::unexpected(std::format("{} is not found", s.argv.front()));
+    if (s.nat && s.within) return std::unexpected("the network of a start openkal holds is its own or the system's");
     auto ends = os::channel::endpoint::pair();
     if (!ends) return std::unexpected("no channel: " + ends.error().message());
     auto& [mine, theirs] = *ends;
 
-    os::process::spawn_options o;
-    o.program = *program;
-    o.args.assign(s.argv.begin() + 1, s.argv.end());
-    o.clear_env = true;
-    for (auto& [k, v] : s.env) o.env.emplace_back(k, v);
-    o.out = s.out;
-    o.err = s.err;
-    o.input_channel = &theirs;
-    o.own_unit = true;
-    o.bound_lifetime = s.bound;
-    auto backend = os::process::process::spawn(o);
+    const auto by_its_backend = [&]() -> std::expected<Unit, std::string> {
+        auto program = program_of(s.argv.front(), s.env);
+        if (!program) return std::unexpected("it is not found");
+        os::process::spawn_options o;
+        o.program = *program;
+        o.args.assign(s.argv.begin() + 1, s.argv.end());
+        o.clear_env = true;
+        for (auto& [k, v] : s.env) o.env.emplace_back(k, v);
+        o.out = s.out;
+        o.err = s.err;
+        o.input_channel = &theirs;
+        o.own_unit = true;
+        o.bound_lifetime = s.bound;
+        auto spawned = os::process::process::spawn(o);
+        if (!spawned) return std::unexpected(spawned.error().message());
+        return Unit(std::move(*spawned));
+    };
+    auto backend = s.within ? Holding::start(s, theirs) : by_its_backend();
     theirs.close();
-    if (!backend) return std::unexpected(std::format("{} could not be started: {}", s.argv.front(), backend.error().message()));
+    if (!backend) return std::unexpected(std::format("{} could not be started: {}", s.argv.front(), backend.error()));
 
     // The program arrives, or the unit is ended when it has not within the setup time (its channel
     // then closes, and the wait below ends).
