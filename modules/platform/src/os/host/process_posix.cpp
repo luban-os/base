@@ -209,6 +209,13 @@ std::optional<std::pair<int, ExitStatus>> reap_child() {
 }
 
 bool new_session() { return ::setsid() >= 0; }
+bool leave_terminal() {
+    const int terminal = ::open("/dev/tty", O_RDWR | O_NOCTTY | O_CLOEXEC);
+    if (terminal < 0) return errno == ENXIO;
+    const bool left = ::ioctl(terminal, TIOCNOTTY) == 0;
+    ::close(terminal);
+    return left;
+}
 bool give_to(const std::filesystem::path& path, unsigned uid, unsigned gid) {
     return ::lchown(path.c_str(), static_cast<uid_t>(uid), static_cast<gid_t>(gid)) == 0;
 }

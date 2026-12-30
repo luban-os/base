@@ -266,6 +266,8 @@ int session_init(std::span<const std::string> args) {
     // None of these means anything to the commands that run here.
     for (auto name : {kTtlEnv, wire::kTtyEnv, wire::kProxyEnv, kBlockInjectionEnv})
         luban::platform::unset_env_variable(std::string(name));
+    // The caller's terminal is no terminal of what runs here, whoever started this (bwrap's new session had none).
+    if (blockInjection) (void)luban::platform::leave_terminal();
     ch::stream input = arrived->streams.size() > wire::kCarriedInput
         ? std::move(arrived->streams[wire::kCarriedInput]) : ch::stream{};
 

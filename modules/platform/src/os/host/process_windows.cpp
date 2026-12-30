@@ -43,6 +43,7 @@ int exec_path(const std::vector<std::string>&, const std::map<std::string, std::
 std::optional<ExitStatus> wait_process(int, bool) { return std::nullopt; }
 std::optional<std::pair<int, ExitStatus>> reap_child() { return std::nullopt; }
 bool new_session() { return false; }
+bool leave_terminal() { return true; }
 bool become_user(unsigned, unsigned) { return false; }
 bool give_to(const std::filesystem::path&, unsigned, unsigned) { return false; }
 bool take_controlling_terminal() { return false; }

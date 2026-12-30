@@ -75,6 +75,8 @@ std::optional<ExitStatus> wait_process(int pid, bool block);
 std::optional<std::pair<int, ExitStatus>> reap_child();
 
 bool new_session();                     // setsid
+// This program and what it starts have no controlling terminal any more; its streams stay what they are.
+bool leave_terminal();
 // Gives up root for `uid`/`gid` (no supplementary groups). False when it could not.
 bool become_user(unsigned uid, unsigned gid);
 // `path` owned by `uid`/`gid` (not following a link). False when it could not be.

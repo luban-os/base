@@ -86,12 +86,23 @@ private:
         return !ec;
     }
 
+    // A file put where it can only be read: a program is the same file by another name, where the file system
+    // lets it be.
+    static std::optional<std::string> put(const fs::path& source, const fs::path& name) {
+        std::error_code ec;
+        if (fs::create_hard_link(source, name, ec); !ec) return std::nullopt;
+        if (fs::file_size(source, ec) > kFile) return "is more than a file to be copied";
+        fs::copy_file(source, name, ec);
+        return ec ? std::optional(ec.message()) : std::nullopt;
+    }
+
     std::optional<std::string> file(const spec::MountOp& mount) {
         const fs::path source = mount.src, at = mount.dst;
         auto& in = holder(at.parent_path().generic_string());
         const auto name = in.from / below(mount.dst, in.at);
         std::error_code ec;
-        if (!in.own) {
+        const bool read_there = in.own && !in.write;    // what is put there can only be read
+        if (!in.own && !in.write) {
             // The directory it is in shows the same file at that name.
             if (fs::equivalent(name, source, ec) && !ec) return std::nullopt;
             return std::format("a file cannot be put over one of {}, which is the host's", in.at);
@@ -111,10 +122,16 @@ private:
             fs::create_symlink(fs::path(given) / source.filename(), link, ec);
         } else {
             if (!fs::is_regular_file(source, ec)) return "is no file that can be read";
-            // A program is the same file by another name, where the file system lets it be.
-            if (fs::create_hard_link(source, name, ec); !ec) return std::nullopt;
-            if (fs::file_size(source, ec) > kFile) return "is more than a file to be copied";
-            fs::copy_file(source, name, ec);
+            if (read_there) return put(source, name);
+            // Beneath a directory that is written: a link to where it can only be read, since what is put into
+            // the directory itself could be written there -- and, as another name of the host's file, be the host's.
+            if (!nodes_.front().own) return "the root is the host's, and has no place for it";
+            const auto shelf = made("read");
+            if (auto wrong = put(source, shelf / source.filename())) return wrong;
+            const auto given = std::format("/run/given/read-{}", count_);
+            fs::create_directories(nodes_.front().from / given.substr(1), ec);
+            nodes_.push_back({given, shelf, false, true});
+            fs::create_symlink(fs::path(given) / source.filename(), name, ec);
         }
         return ec ? std::optional(ec.message()) : std::nullopt;
     }
