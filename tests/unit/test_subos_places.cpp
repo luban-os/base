@@ -208,7 +208,11 @@ UTest SubosPlaces__OpenkalIsTakenWhereItHoldsAllThatIsAsked{"SubosPlaces.Openkal
     // A bwrap that is here and cannot start is not to be installed again.
     auto unusable = caps(true, true);
     unusable.bwrap->usable = false;
-    expect(eq(refused_for(compiled(unusable, Net::Proxy)), "net: xlings self doctor --isolation --fix"));
+    const auto past = compiled(unusable, Net::Proxy), lacking = compiled(caps(true, false), Net::Proxy);
+    expect(eq(refused_for(past), "net: xlings self doctor --isolation --fix"));
+    expect(fatal(!past && !lacking));
+    expect(eq(luban::subos::backend::package_that_gives(lacking.error().missing).value_or(""), "bwrap"));
+    expect(!luban::subos::backend::package_that_gives(past.error().missing));
     // A system's own root says what it needs, and not that nothing holds a program.
     auto root = kept;
     root.storage = sp::Storage::Shared;

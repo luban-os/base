@@ -29,6 +29,10 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
                                                     const HomeView& home, const Caps& caps,
                                                     const sp::Request& request);
 
+// The package of the index that gives what a compilation lacked, refused or degraded, where one does and this machine has
+// not got it: whoever may install it asks again with it.
+std::optional<std::string> package_that_gives(std::span<const luban::subos::spec::Unmet> lacking);
+
 // The command that starts `s`. Landlock and the home redirect have no view to
 // start a program in: their argv is `s.argv` run as `self` (this binary) --
 // Landlock's fences itself before it starts anything. Empty for fake.

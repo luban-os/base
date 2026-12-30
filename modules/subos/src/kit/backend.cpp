@@ -74,6 +74,16 @@ select(const in::Intent& intent, const Caps& caps, std::optional<sp::Backend> pr
 
 }  // namespace
 
+std::optional<std::string> package_that_gives(std::span<const sp::Unmet> lacking) {
+    constexpr std::string_view install = "xlings install ";
+    for (const auto& unmet : lacking) {
+        if (!unmet.fix.starts_with(install)) continue;
+        // A fix that offers a choice names no one package.
+        if (auto package = unmet.fix.substr(install.size()); !package.contains(' ')) return package;
+    }
+    return std::nullopt;
+}
+
 std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::Policy& pol, const HomeView& home,
                                                     const Caps& caps, const sp::Request& r) {
     const auto i = subos::intent::lower(pol, home, r);
