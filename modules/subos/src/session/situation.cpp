@@ -101,7 +101,7 @@ Situation measure(const fs::path& home) {
     return from(f, home);
 }
 
-Way route(const Situation& s, Touch t) {
+Way route(const Situation& s, Touch t, Scope scope) {
     if (t == Touch::Read || s.place == Place::Host) return Way::Here;
     if (s.who == Who::User) {
         // A user's view: their own packages, versions and settings are theirs
@@ -110,6 +110,10 @@ Way route(const Situation& s, Touch t) {
         return t == Touch::Index ? Way::Admin : Way::Here;
     }
     if (s.store == Store::Own) return Way::Here;
+    // A project is a view of the store, as a user's home is: a payload the store lacks is asked of the broker by the
+    // install itself, by name and version. Sent whole, the command would run where the project is not, or, given its
+    // directory, run the hooks of an index that anyone inside can name.
+    if (scope == Scope::Project && (t == Touch::Fetch || t == Touch::Instance)) return Way::Here;
     if (t == Touch::Home) return Way::Owner;
     return s.broker ? Way::Broker : Way::NoBroker;
 }

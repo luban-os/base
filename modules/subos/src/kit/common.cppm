@@ -37,6 +37,9 @@ void proxy_env(sp::SandboxSpec& s);
 // `--env K=V` the policy admits, the rest degraded with the command that
 // admits it. `config_name` is how the hint names the instance.
 void explicit_env(const in::Intent& i, sp::SandboxSpec& s, std::string_view config_name);
+// PATH of an instance shown over the host: the view xlings keeps in the person's directory inside (the commands of a
+// project, whose state the read-only home cannot hold: design 2026-12-30 D321), the instance, the home, the system.
+std::string view_path(const HomeView& home, const fs::path& person, std::string_view instance);
 
 // The environment, directory and command of a view of the host (bwrap,
 // fake, proot): the instance's home, the home's shims first on PATH.

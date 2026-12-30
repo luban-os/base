@@ -67,8 +67,7 @@ Implementation linux_landlock() {
         s.env["XDG_CACHE_HOME"] = sandbox_home + "/.cache";
         s.env["XDG_STATE_HOME"] = sandbox_home + "/.local/state";
         s.env["TMPDIR"] = posix(i.instance_dir / "tmp");
-        s.env["PATH"] = std::format("{0}/subos/{1}/bin:{0}/bin:/usr/local/bin:/usr/bin:/bin",
-                                    posix(home.home), i.instance);
+        s.env["PATH"] = common::view_path(home, i.instance_dir / "home" / i.id.login, i.instance);
         s.env["XLINGS_BROKER_SOCKET"] = posix(home.broker_name(i.instance));
         if (s.clear_env) {
             s.env["USER"] = i.id.user;

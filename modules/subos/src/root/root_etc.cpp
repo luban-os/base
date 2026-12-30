@@ -362,22 +362,24 @@ end
 }
 
 std::expected<std::vector<std::string>, std::string> ensure_user_layer_scripts(const fs::path& etc) {
-    static constexpr std::string_view sh = R"SH(# A regular user's own packages (design 2026-10-16 L §8): xlings installs
-# them into ~/.xlings, the system's home being root's, and they are found
-# before the system's. Not in a sandbox, where the broker installs into the
-# system. Machine state: edit freely; an upgrade never rewrites it.
-if [ "$(id -u)" != 0 ] && [ -n "$HOME" ] && [ "$XLINGS_SUBOS_MODE" != sandbox ]; then
+    static constexpr std::string_view sh = R"SH(# What is not the system's own (design 2026-10-16 L §8; 2026-12-30 D321): a
+# regular user's packages, and the commands of a project where the system's
+# home is read-only. xlings keeps both in ~/.xlings, over the system's home,
+# and they are found before the system's.
+# Machine state: edit freely; an upgrade never rewrites it.
+if [ -n "$HOME" ]; then
     case ":$PATH:" in
         *":$HOME/.xlings/subos/current/bin:"*) ;;
         *) PATH="$HOME/.xlings/subos/current/bin:$PATH"; export PATH ;;
     esac
 fi
 )SH";
-    static constexpr std::string_view fish = R"FISH(# A regular user's own packages (design 2026-10-16 L §8): xlings installs
-# them into ~/.xlings, the system's home being root's, and they are found
-# before the system's. Not in a sandbox, where the broker installs into the
-# system. Machine state: edit freely; an upgrade never rewrites it.
-if test (id -u) != 0; and set -q HOME; and test "$XLINGS_SUBOS_MODE" != sandbox
+    static constexpr std::string_view fish = R"FISH(# What is not the system's own (design 2026-10-16 L §8; 2026-12-30 D321): a
+# regular user's packages, and the commands of a project where the system's
+# home is read-only. xlings keeps both in ~/.xlings, over the system's home,
+# and they are found before the system's.
+# Machine state: edit freely; an upgrade never rewrites it.
+if set -q HOME
     contains -- $HOME/.xlings/subos/current/bin $PATH; or set -gx PATH $HOME/.xlings/subos/current/bin $PATH
 end
 )FISH";

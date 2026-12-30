@@ -89,7 +89,11 @@ Situation from(const Facts& f, const fs::path& home);
 // replaces it): measured each call.
 Situation measure(const fs::path& home);
 
-Way route(const Situation& s, Touch t);
+// Whose state a command changes: the environment's, or that of a project in it. A project keeps its own in its
+// directory, which is written from inside; what it takes from the store is there to be read.
+enum class Scope { Environment, Project };
+
+Way route(const Situation& s, Touch t, Scope scope = Scope::Environment);
 
 std::string_view to_string(Place p);
 std::string_view to_string(Who w);
