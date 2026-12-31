@@ -278,6 +278,13 @@ struct Plan {
 
 Plan whole_(std::string at) { return {.refspecs = {"+refs/heads/*:refs/remotes/origin/*"}, .depth = 0, .tags = true, .branch = {}, .at = std::move(at)}; }
 
+// A commit that a ref stands at is had through that ref, from every server; another one by its name, where the server
+// gives one so.
+std::string itself_(const std::string& commit, const std::vector<Announced>& refs) {
+    const auto it = std::ranges::find_if(refs, [&](const Announced& r) { return r.commit == commit && !r.name.ends_with("^{}") && r.name != "HEAD"; });
+    return it != refs.end() ? std::format("+{}:refs/luban/wanted", it->name) : commit;
+}
+
 Result<Plan> planned_(const Wanted& wanted, git_remote* remote, const std::vector<Announced>& refs) {
     std::string branch = wanted.at;
     if (wanted.at.empty()) {
@@ -292,12 +299,7 @@ Result<Plan> planned_(const Wanted& wanted, git_remote* remote, const std::vecto
     }
     if (wanted.whole_history) return whole_(wanted.at);
     if (const auto tag = "refs/tags/" + wanted.at; find_(refs, tag) != nullptr) return Plan{.refspecs = {std::format("+{0}:{0}", tag)}, .depth = 1, .at = tag};
-    if (is_commit_(wanted.at)) {
-        // A commit that a ref stands at is had through that ref, from every server; another one by its name, where
-        // the server gives one so.
-        const auto it = std::ranges::find_if(refs, [&](const Announced& r) { return r.commit == wanted.at && !r.name.ends_with("^{}") && r.name != "HEAD"; });
-        return Plan{.refspecs = {it != refs.end() ? std::format("+{}:refs/luban/wanted", it->name) : wanted.at}, .depth = 1, .at = wanted.at};
-    }
+    if (is_commit_(wanted.at)) return Plan{.refspecs = {itself_(wanted.at, refs)}, .depth = 1, .at = wanted.at};
     return whole_(wanted.at);   // an abbreviated commit, or `v1~2`: only the history tells
 }
 
@@ -413,6 +415,17 @@ Result<void> cloned_(const Wanted& wanted, const fs::path& dir, const Operation&
         remote = reachable_(origin_(repo.get()));
         const_cast<Operation&>(op).ended.reset();
         had = fetch_(remote.get(), plan->refspecs, plan->depth, plan->tags);
+    }
+    // And one no branch or tag holds any more is in no history that was fetched: a pull request's, whose branch went when
+    // it was merged. Its own ref, or its name, still has it.
+    if (had && plan->depth == 0 && is_commit_(wanted.at) && !commit_(repo.get(), wanted.at)) {
+        remote = reachable_(origin_(repo.get()));
+        const std::array only{itself_(wanted.at, *refs)};
+        const auto found = fetch_(remote.get(), only, 0, false);
+        const_cast<Operation&>(op).ended.reset();
+        if (!found)
+            return std::unexpected(found.error().kind == Failure::Cancelled ? found.error() : Error{Failure::Missing,
+                std::format("no branch or tag of the repository holds the commit `{}`, and it is not given by its name ({})", wanted.at, found.error().message)});
     }
     if (!had) return had;
     auto done = plan->branch.empty() ? detached_(repo.get(), plan->at) : on_branch_(repo.get(), plan->branch, plan->depth != 0);

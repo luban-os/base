@@ -88,6 +88,31 @@ UTest SubosSituation__OneTableSaysWhereAChangeGoes{"SubosSituation.OneTableSaysW
     }
 }};
 
+UTest SubosSituation__AProjectsStateIsWrittenWhereTheProjectIs{"SubosSituation.AProjectsStateIsWrittenWhereTheProjectIs", tag{"area:subos"}, clause{"SUBOS-SITUATION"}, [] {
+    using sit::Way;
+    const auto sandbox = sit::from({.mode = "sandbox", .writable = false, .broker = true}, "/home/user/.xlings");
+    const auto admin = sit::from(machine(true), "/home/user/.xlings");
+    const auto alone = sit::from(machine(true, false), "/home/user/.xlings");
+    const auto host = sit::from({}, "/home/user/.xlings");
+    const std::vector<std::pair<std::vector<std::string>, Way>> rows{
+        {{"install", "-y"},               Way::Here},
+        {{"install", "xim:jq"},           Way::Here},
+        {{"use", "node", "24"},           Way::Here},
+        {{"remove", "xim:jq"},            Way::Here},
+        // The index and the store's settings are nobody's project.
+        {{"update"},                      Way::Broker},
+        {{"config", "--mirror", "CN"},    Way::Owner},
+        {{"install", "xlings"},           Way::Owner},
+    };
+    for (const auto& [argv, way] : rows) {
+        const auto t = touch(argv);
+        expect(eq(sit::route(sandbox, t, sit::Scope::Project), way)) << argv.front() << " in a sandbox";
+        expect(eq(sit::route(admin, t, sit::Scope::Project), way)) << argv.front() << " as root in a machine";
+        expect(eq(sit::route(host, t, sit::Scope::Project), Way::Here)) << argv.front() << " on a host";
+        if (way == Way::Here) expect(eq(sit::route(alone, t, sit::Scope::Project), Way::Here)) << argv.front() << " with no broker";
+    }
+}};
+
 UTest SubosSituation__TheRootRecordNamesTheStoreAndTheSystem{"SubosSituation.TheRootRecordNamesTheStoreAndTheSystem", tag{"area:subos"}, clause{"SUBOS-SITUATION"}, [] {
     const auto r = sit::parse_root_record("/home/user/.xlings/subos/desk/root/usr\n");
     expect(fatal(static_cast<bool>(r.has_value())));

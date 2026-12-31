@@ -350,6 +350,9 @@ class PrivateView final : public View {
                 const auto pointer = fs::path("root.gen") / std::to_string(generation_);
                 fs::create_directory_symlink(pointer, instance_ / "root");
                 bind(home, generationUsr, guestInstance / pointer / "usr");
+                // The files the view keeps by their content, at the path its links name.
+                const auto files = fs::path(luban::subos::rootfs::kGenerations) / luban::subos::rootfs::kFiles;
+                if (std::error_code none; fs::is_directory(instance / files, none)) bind(home, instance / files, guestInstance / files);
                 // The root's /usr is the generation, mounted (not a link into the store), and so
                 // is each of its directories (mounts.tsv): inside, a path is the path a person typed.
                 root_bind(generationUsr, "/usr");

@@ -169,6 +169,23 @@ UTest Git__ATagOrACommitIsWhereItWasAskedFor{"Git.ATagOrACommitIsWhereItWasAsked
     }
 }};
 
+// A pull request's branch goes when it is merged; what named its commit is built again.
+UTest Git__ACommitNoBranchHoldsAnyMoreIsStillHad{"Git.ACommitNoBranchHoldsAnyMoreIsStillHad", tag{"area:git"}, clause{"GIT-CLONE"}, [] {
+    const Scratch at;
+    Published remote(at.dir / "remote");
+    const auto kept = remote.commit({{"a.txt", "one\n"}});
+    const auto left = remote.commit({{"a.txt", "two\n"}});
+    remote.refer("refs/pull/1/head", left);
+    remote.refer("refs/heads/main", kept);
+    for (const bool whole : {true, false}) {
+        const auto dir = at.dir / (whole ? "whole" : "alone");
+        const auto done = git::clone({.url = remote.url(), .at = left, .whole_history = whole}, dir);
+        expect(fatal(done.has_value())) << why(done);
+        expect(eq(git::head_commit(dir), left));
+        expect(eq(read(dir / "a.txt"), std::string("two\n")));
+    }
+}};
+
 UTest Git__WhatFailsSaysWhichKindAndLeavesNothing{"Git.WhatFailsSaysWhichKindAndLeavesNothing", tag{"area:git"}, clause{"GIT-FAILURE"}, [] {
     const Scratch at;
     Published remote(at.dir / "remote");

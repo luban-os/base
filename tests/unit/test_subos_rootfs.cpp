@@ -213,6 +213,22 @@ UTest SubosRootfs__UnsafePlansAndForeignPointersAreRefusedWithoutWritingOutsideT
         expect(!static_cast<bool>(entry.path().filename().string().starts_with(".xlings-stage-")));
 }};
 
+// What a new system's shells are told, each file once: an edit stays.
+UTest RootEtc__TheShellsSayWhereOneIs{"RootEtc.TheShellsSayWhereOneIs", [] {
+    const std::filesystem::path etc = temp_dir() / "etc";
+    const auto written = luban::subos::root_etc::ensure_prompt_script(etc);
+    expect(fatal(written.has_value()));
+    expect(std::ranges::contains(*written, "fish/conf.d/luban-greeting.fish"));
+    std::ifstream in(etc / "fish/conf.d/luban-greeting.fish");
+    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    expect(text.contains("not set -q fish_greeting")) << "one the person has is left alone\n" << text;
+    expect(text.contains("VERSION_ID") && text.contains("xlings install <package>") && text.contains("leave: exit")) << text;
+    in.close();
+    std::ofstream(etc / "fish/conf.d/luban-greeting.fish") << "mine";
+    const auto again = luban::subos::root_etc::ensure_prompt_script(etc);
+    expect(again.has_value() && again->empty());
+}};
+
 UTest SubosRootfs__MachineStateIsFilledNeverOverwritten{"SubosRootfs.MachineStateIsFilledNeverOverwritten", tag{"area:subos"}, clause{"ROOT-ETC-FACTORY"}, [] {
     if constexpr (!tk::is_posix) skip((std::ostringstream{} << "root trees are Linux").str());
     Tmp t("etc");

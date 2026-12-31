@@ -23,10 +23,17 @@ sources = ["src/windows.cpp"]
 ldflags = ["-lshell32", "-ladvapi32"]
 cxxflags = ["-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX"]
 
-# An image has no host system: it reaches a host's provider over a channel
-# (hostdoor::start), and this kit answers nothing of its own there.
+# An image reads what a system keeps as files, and reaches a host's provider over a channel
+# (hostdoor::start) for the rest.
 [target.'cfg(os = "openkal")'.build]
-sources = ["src/none.cpp"]
+sources = ["src/image.cpp"]
+
+# What an image answers with no door is asked in one.
+[target.'cfg(os = "openkal")'.test]
+discover = ["tests/openkal/*.cpp"]
+
+[dev-dependencies]
+mcpplibs.mtest = "0.11.6"
 
 [dependencies]
 luban.hostdoor = { path = "../hostdoor" }

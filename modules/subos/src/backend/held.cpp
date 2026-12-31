@@ -59,8 +59,10 @@ private:
 };
 
 core::Environment environment_of(const Within& within) {
-    // Of its own root, which is a place like the others.
+    // Of its own root, which is a place like the others, and held by the kernel: the preset is content with less, and
+    // what this backend starts is told as held.
     auto e = *core::preset("system");
+    e.isolation = core::Isolation::kernel;
     e.network = within.network ? core::Network::all : core::Network::none;
     for (const auto& place : within.places)
         e.places.push_back({.at = place.at, .from = "host:" + place.from.generic_string(), .write = place.write});

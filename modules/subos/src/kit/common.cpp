@@ -122,6 +122,12 @@ void explicit_env(const in::Intent& i, sp::SandboxSpec& s, std::string_view conf
     }
 }
 
+std::string view_path(const HomeView& home, const fs::path& person, std::string_view instance) {
+    const auto own = person / ".xlings";
+    return std::format("{0}{1}/subos/{2}/bin:{1}/bin:/usr/local/bin:/usr/bin:/bin",
+                       own == home.home ? std::string{} : posix(own / "subos/current/bin") + ":", posix(home.home), instance);
+}
+
 // The environment of a view of the host (bwrap, fake, proot).
 void view_finish(const in::Intent& i, const HomeView& home, const std::map<std::string, std::string>& grant_env,
                  sp::SandboxSpec& s) {
@@ -142,8 +148,7 @@ void view_finish(const in::Intent& i, const HomeView& home, const std::map<std::
     // /run/xlings last: the client that hosts the session, there whatever the
     // home holds -- every instance has an xlings (design §8). The home's own
     // entry comes first and stays the authority on what dispatches.
-    s.env["PATH"] = std::format("{0}/subos/{1}/bin:{0}/bin:/usr/local/bin:/usr/bin:/bin:/run/xlings",
-                                posix(home.home), i.instance);
+    s.env["PATH"] = view_path(home, i.id.home_inside, i.instance) + ":/run/xlings";
     if (s.backend == sp::Backend::Proot) s.env["PROOT_NO_SECCOMP"] = "1";
     if (s.clear_env) {
         s.env["USER"] = i.id.user;

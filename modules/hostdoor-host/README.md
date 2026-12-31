@@ -13,7 +13,7 @@ auto provider = luban::hostdoor::host::provider();    // `luban::hostdoor::Provi
 |---|---|
 | `host.cppm`, `provider.cpp` | the verbs, the same on every system |
 | `posix.cpp`, `windows.cpp` | what a system answers; `mcpp.toml` chooses the unit |
-| `none.cpp` | an ok image, which has no host of its own and asks a program that has |
+| `image.cpp` | an ok image: what Linux keeps as files, read there; the rest it asks a program of the system |
 
 - A verb a system cannot answer is declined with the reason, never left to fail.
 

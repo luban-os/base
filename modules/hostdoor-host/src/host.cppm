@@ -1,6 +1,6 @@
 // The host door's provider on a host system (design 2026-12-12-host-door-design.md §3, HD7).
 // The verbs are the protocol's; what a system answers each with is one unit per system
-// (posix.cpp, windows.cpp; none.cpp where there is no host), chosen by the manifest.
+// (posix.cpp, windows.cpp; image.cpp in an ok image), chosen by the manifest.
 export module luban.hostdoor.host;
 
 import std;
@@ -22,6 +22,22 @@ struct Invoker {
     std::string user;
 };
 std::optional<Invoker> parse_sudo(std::string_view uid, std::string_view gid, std::string_view user);
+
+// WHAT LINUX KEEPS AS FILES, for a program that has no call to ask it by: the numbers a program runs under
+// (/proc/self/status), and an account of the user database (/etc/passwd; one that a directory service keeps is not
+// there, and nothing is answered).
+struct RunningAs {
+    std::uint32_t uid = 0, effective = 0, gid = 0;
+};
+std::optional<RunningAs> running_as(std::string_view status);
+
+struct Account {
+    std::string name;
+    std::uint32_t uid = 0, gid = 0;
+    std::filesystem::path home;
+};
+std::optional<Account> account_of(std::string_view passwd, std::uint32_t uid);
+std::optional<Account> account_of(std::string_view passwd, std::string_view name);
 
 // THE HOST'S DEVICES GIVEN TO AN ENVIRONMENT (`devices', H2 of the openkal layered design):
 // where a sandbox or a root is given a device by binding its node (Linux), the nodes of a kind

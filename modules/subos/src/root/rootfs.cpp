@@ -4,6 +4,7 @@ import std;
 import nlohmann.json;
 import luban.platform;
 import luban.journal;
+import luban.sha.sha256;
 import luban.subos.home_view;
 
 namespace luban::subos::rootfs {
@@ -127,7 +128,7 @@ bool is_mount_entry(const Link& link, Directories form = Directories::Mounted) {
     const auto under = [&](std::string_view dir) { return link.rel == dir || link.rel.starts_with(std::string(dir) + "/"); };
     if (under("usr/share/factory") || under("usr/lib/sysusers.d")) return false;
     std::error_code ec;
-    return link.target.is_absolute() && fs::is_directory(link.target, ec);
+    return !link.within && link.target.is_absolute() && fs::is_directory(link.target, ec);
 }
 
 fs::path generation_dir(const fs::path& subos, int k) {
@@ -366,6 +367,27 @@ std::expected<void, std::string> write_inventory(const fs::path& subos, int gene
     return {};
 }
 
+// The directories of a view's directory `dir` and the payloads it links into, from its records.
+struct Parts { std::set<fs::path> directories, payloads; };
+std::optional<Parts> parts_of(const fs::path& dir) {
+    const auto links = read_checked_text(dir / "links.tsv");
+    if (!links) return std::nullopt;
+    Parts out{.directories = {fs::path{}, fs::path{"usr"}}, .payloads = {}};
+    const auto lines = [](const std::string& text, auto&& each) {
+        for (const auto part : std::views::split(text, '\n')) {
+            const std::string_view line(part.begin(), part.end());
+            if (const auto tab = line.find('\t'); tab != std::string_view::npos) each(fs::path(line.substr(0, tab)), fs::path(line.substr(tab + 1)));
+        }
+    };
+    lines(*links, [&](const fs::path& rel, const fs::path& target) {
+        for (auto parent = rel.parent_path(); !parent.empty(); parent = parent.parent_path()) out.directories.insert(parent);
+        if (auto root = payload_root(target)) out.payloads.insert(*root);
+    });
+    if (const auto mounts = read_checked_text(dir / "mounts.tsv"))
+        lines(*mounts, [&](const fs::path& rel, const fs::path&) { out.directories.insert(rel); });
+    return out;
+}
+
 enum class Inventory { Matches, Differs, Missing };
 
 // `missingPayload` names the first payload the generation links into that
@@ -579,6 +601,98 @@ Plan plan(const Inputs& in) {
     return p;
 }
 
+// ── what a generation keeps of the SubOS's own directories ───────────
+
+std::expected<fs::path, std::string> keep_file(const fs::path& subos, std::string_view bytes, bool program) {
+    const auto dir = subos / std::string(kGenerations) / std::string(kFiles);
+    const auto at = dir / (luban::sha256::hex(bytes) + (program ? "x" : ""));
+    std::error_code ec;
+    if (fs::is_regular_file(fs::symlink_status(at, ec))) return at;
+    try {
+        fs::create_directories(dir);
+        luban::platform::write_file_atomic(at.string(), std::string(bytes));
+        if (program)
+            if (!luban::platform::set_file_executable(at, true)) return std::unexpected(at.string() + ": cannot be made a program");
+    } catch (const std::exception& e) {
+        return std::unexpected(std::format("{}: cannot be kept: {}", at.string(), e.what()));
+    }
+    sync_file(at);
+    sync_dir(dir);
+    return at;
+}
+
+std::expected<Plan, std::string> freeze(const fs::path& subos, Plan plan) {
+    const auto own = [&](const fs::path& p) {
+        const auto rel = p.lexically_normal().lexically_relative(subos.lexically_normal());
+        return !rel.empty() && *rel.begin() != ".." && *rel.begin() != kGenerations;
+    };
+    Plan out;
+    out.conflicts = std::move(plan.conflicts);
+    std::function<std::expected<void, std::string>(Link)> put;
+    put = [&](Link link) -> std::expected<void, std::string> {
+        std::error_code ec;
+        // A link of the SubOS's is what it leads to; one that leads on inside the SubOS is followed.
+        for (int hops = 0; link.target.is_absolute() && own(link.target); ++hops) {
+            const auto to = luban::platform::read_symlink(link.target, ec);
+            if (ec) break;
+            if (hops == 40) return std::unexpected(link.target.string() + ": is a link that leads to itself");
+            link.target = (to.is_absolute() ? to : link.target.parent_path() / to).lexically_normal();
+        }
+        if (!link.target.is_absolute() || !own(link.target)) {
+            out.links.push_back(std::move(link));
+            return {};
+        }
+        const auto status = fs::symlink_status(link.target, ec);
+        if (fs::is_directory(status)) {
+            // A hidden file is the system's (a skeleton's .profile); the materializer's staging is not.
+            for (auto& e : sorted_entries(link.target))
+                if (const auto name = e.path().filename().string(); name.starts_with(".xlings-"))
+                    continue;
+                else if (auto done = put({.rel = link.rel + "/" + name, .target = e.path(), .from = link.from, .within = true}); !done)
+                    return done;
+            return {};
+        }
+        if (!fs::is_regular_file(status)) return {};   // gone, or no file of a system: as a dangling link, nothing
+        const auto bytes = read_checked_text(link.target);
+        if (!bytes) return std::unexpected(link.target.string() + ": cannot be read");
+        auto kept = keep_file(subos, *bytes, luban::platform::file_is_executable(link.target));
+        if (!kept) return std::unexpected(kept.error());
+        link.target = std::move(*kept);
+        out.links.push_back(std::move(link));
+        return {};
+    };
+    for (auto& link : plan.links)
+        if (auto done = put(std::move(link)); !done) return std::unexpected(done.error());
+    return out;
+}
+
+void sweep_files(const fs::path& subos) {
+    const auto dir = subos / std::string(kGenerations), files = dir / std::string(kFiles);
+    std::set<std::string> used;
+    auto numbers = generations(subos);
+    numbers.append_range(prepared(subos));
+    // The files a record names: as the last part of a link's target, or after the `F` of a list of own files.
+    const auto read = [&](const std::string& text) {
+        for (const auto part : std::views::split(text, '\n')) {
+            const std::string_view line(part.begin(), part.end());
+            const auto tab = line.find('\t');
+            if (tab == std::string_view::npos) continue;
+            const auto what = line.substr(tab + 1);
+            if (what.starts_with('F')) used.emplace(what.substr(1));
+            else if (const fs::path target(what); target.parent_path().filename() == kFiles) used.insert(target.filename().string());
+        }
+    };
+    for (const int k : numbers) {
+        const auto records = read_checked_text(view_dir(subos, k) / "links.tsv");
+        if (!records) return;   // what it holds is not known: nothing goes
+        read(*records);
+        if (const auto own = read_checked_text(dir / std::format(".{}", k) / "own.tsv")) read(*own);
+    }
+    std::error_code ec;
+    for (auto& e : sorted_entries(files))
+        if (!used.contains(e.path().filename().string())) fs::remove(e.path(), ec);
+}
+
 // ── generations ──────────────────────────────────────────────────────
 
 std::vector<int> generations(const fs::path& subos) {
@@ -662,7 +776,39 @@ std::expected<void, std::string> switch_to(const fs::path& subos, int generation
     return {};
 }
 
-std::expected<int, std::string> commit(const fs::path& subos, const Plan& p, std::string_view reason, Directories form) {
+std::string records_of(const Plan& plan) { return fingerprint(plan); }
+
+std::optional<std::string> records_of(const fs::path& subos, int generation) {
+    return read_checked_text(generation_dir(subos, generation) / "links.tsv");
+}
+
+fs::path prepared_dir(const fs::path& subos, int number) {
+    return subos / std::string(kGenerations) / std::format(".{}-prepared", number);
+}
+
+fs::path view_dir(const fs::path& subos, int number) {
+    std::error_code ec;
+    for (auto dir : {generation_dir(subos, number), prepared_dir(subos, number)})
+        if (fs::is_directory(fs::symlink_status(dir, ec))) return dir;
+    return {};
+}
+
+std::vector<int> prepared(const fs::path& subos) {
+    std::vector<int> out;
+    for (auto& e : sorted_entries(subos / std::string(kGenerations))) {
+        const auto name = e.path().filename().string();
+        int k = 0;
+        if (!name.starts_with('.') || !name.ends_with("-prepared")) continue;
+        const auto end = name.data() + name.size() - std::string_view("-prepared").size();
+        if (auto [ptr, ec] = std::from_chars(name.data() + 1, end, k); ec == std::errc{} && ptr == end && k > 0) out.push_back(k);
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+namespace {
+
+std::expected<void, std::string> sound(const Plan& p) {
     std::set<fs::path> names;
     for (const auto& link : p.links) {
         const fs::path rel = link.rel;
@@ -675,6 +821,89 @@ std::expected<int, std::string> commit(const fs::path& subos, const Plan& p, std
     for (const auto& rel : names)
         for (auto parent = rel.parent_path(); !parent.empty(); parent = parent.parent_path())
             if (names.contains(parent)) return std::unexpected("projection link has a link as parent: " + rel.string());
+    return {};
+}
+
+}  // namespace
+
+std::expected<void, std::string> prepare_view(const fs::path& subos, const Plan& p, int number, std::string_view reason,
+                                              const Making& making, Directories form) {
+    if (auto ok = sound(p); !ok) return ok;
+    auto links = p.links;
+    auto scratch = OwnedStage::create(subos / std::string(kGenerations));
+    if (!scratch) return std::unexpected(scratch.error());
+    const auto staging = scratch->path() / "generation";
+    std::error_code ec;
+    fs::create_directories(staging / "usr", ec);
+    if (ec) return std::unexpected("cannot create generation: " + ec.message());
+    std::string mountRecords;
+    const auto place = [&](const Link& link) -> std::expected<void, std::string> {
+        const auto at = staging / link.rel;
+        fs::create_directories(at.parent_path(), ec);
+        if (ec) return std::unexpected("cannot create projection directory: " + ec.message());
+        if (is_mount_entry(link, form)) {
+            fs::create_directory(at, ec);
+            if (ec) return std::unexpected(std::format("cannot make mount point {}: {}", link.rel, ec.message()));
+            mountRecords += link.rel + "\t" + link.target.generic_string() + "\n";
+            return {};
+        }
+        fs::create_symlink(link.target, at, ec);
+        if (ec) return std::unexpected(std::format("cannot link {}: {}", link.rel, ec.message()));
+        return {};
+    };
+    const auto written = [&](std::string_view name, std::string_view text) {
+        std::ofstream out(staging / name, std::ios::binary);
+        out << text;
+        out.close();
+        if (out) sync_file(staging / name);
+        return static_cast<bool>(out);
+    };
+    for (const auto& link : links)
+        if (auto placed = place(link); !placed) return placed;
+    if (!mountRecords.empty() && !written("mounts.tsv", mountRecords)) return std::unexpected("cannot write generation mounts");
+    if (making.last) {
+        auto more = making.last(staging);
+        if (!more) return std::unexpected(more.error());
+        if (*more) {
+            if (auto placed = place(**more); !placed) return placed;
+            links.push_back(std::move(**more));
+        }
+    }
+    const nlohmann::json metadata{{"number", number}, {"created", utc_now()}, {"reason", std::string(reason)},
+                                  {"links", links.size()}, {"conflicts", conflicts_json(p.conflicts)}};
+    const auto manifest = metadata.dump(2) + "\n";
+    if (!written("links.tsv", fingerprint({.links = links, .conflicts = {}})) || !written("generation.json", manifest))
+        return std::unexpected("cannot write generation metadata");
+    // Durable before it is published: the records above, then every directory the links were created
+    // in, deepest first.
+    const auto parts = parts_of(staging);
+    if (!parts) return std::unexpected("cannot read back the records of the generation");
+    std::vector<fs::path> deepest(parts->directories.begin(), parts->directories.end());
+    std::ranges::sort(deepest, std::greater<>{}, [](const fs::path& d) { return std::ranges::distance(d.begin(), d.end()); });
+    for (const auto& d : deepest) sync_dir(d.empty() ? staging : staging / d);
+    if (making.sealed)
+        if (auto told = making.sealed(manifest); !told) return told;
+    if (auto placed = luban::platform::rename_no_replace(staging, prepared_dir(subos, number)); !placed)
+        return std::unexpected(std::format("cannot place generation {}: {}", number, placed.error()));
+    sync_dir(subos / std::string(kGenerations));
+    return {};
+}
+
+std::expected<void, std::string> publish(const fs::path& subos, int number) {
+    const auto dir = generation_dir(subos, number);
+    if (auto placed = luban::platform::rename_no_replace(prepared_dir(subos, number), dir); !placed)
+        return std::unexpected(std::format("cannot place generation {}: {}", number, placed.error()));
+    sync_dir(subos / std::string(kGenerations));
+    // Of the directory at its last name: a rename changes its ctime.
+    const auto parts = parts_of(dir);
+    if (auto inventory = parts ? write_inventory(subos, number, parts->directories, parts->payloads)
+                               : std::expected<void, std::string>(std::unexpected("its records cannot be read")); !inventory)
+        trace_sync("inventory-skipped", inventory_path(subos, number));   // the full check still works
+    return {};
+}
+
+std::expected<int, std::string> commit(const fs::path& subos, const Plan& p, std::string_view reason, Directories form) {
+    if (auto ok = sound(p); !ok) return std::unexpected(ok.error());
     const auto gens = generations(subos);
     const auto now = current(subos);
     const auto print = fingerprint(p);
@@ -695,77 +924,17 @@ std::expected<int, std::string> commit(const fs::path& subos, const Plan& p, std
     }
     if (!gens.empty() && gens.back() == std::numeric_limits<int>::max())
         return std::unexpected("generation numbers are exhausted");
-    const int next = gens.empty() ? 1 : gens.back() + 1;
-    const auto dir = generation_dir(subos, next);
-    auto scratch = OwnedStage::create(subos / std::string(kGenerations));
-    if (!scratch) return std::unexpected(scratch.error());
-    const auto staging = scratch->path() / "generation";
-    std::error_code ec;
-    fs::create_directories(staging / "usr", ec);
-    if (ec) return std::unexpected("cannot create generation: " + ec.message());
-    std::string mountRecords;
-    for (const auto& link : p.links) {
-        const auto at = staging / link.rel;
-        fs::create_directories(at.parent_path(), ec);
-        if (ec) return std::unexpected("cannot create projection directory: " + ec.message());
-        if (is_mount_entry(link, form)) {
-            fs::create_directory(at, ec);
-            if (ec) return std::unexpected(std::format("cannot make mount point {}: {}", link.rel, ec.message()));
-            mountRecords += link.rel + "\t" + link.target.generic_string() + "\n";
-            continue;
-        }
-        fs::create_symlink(link.target, at, ec);
-        if (ec) return std::unexpected(std::format("cannot link {}: {}", link.rel, ec.message()));
-    }
-    {
-        std::ofstream records(staging / "links.tsv", std::ios::binary);
-        records << print;
-        records.close();
-        if (!mountRecords.empty()) {
-            std::ofstream mounts(staging / "mounts.tsv", std::ios::binary);
-            mounts << mountRecords;
-            mounts.close();
-            if (!mounts) return std::unexpected("cannot write generation mounts");
-        }
-        nlohmann::json metadata{{"number", next}, {"created", utc_now()}, {"reason", std::string(reason)},
-                               {"links", p.links.size()}, {"conflicts", conflicts_json(p.conflicts)}};
-        std::ofstream manifest(staging / "generation.json");
-        manifest << metadata.dump(2) << "\n";
-        manifest.close();
-        if (!records || !manifest) return std::unexpected("cannot write generation metadata");
-    }
-    // Durable before it is published: the records, then every directory the
-    // links were created in, deepest first.
-    std::set<fs::path> directories{fs::path{}, fs::path{"usr"}};
-    std::set<fs::path> payloads;
-    for (const auto& link : p.links) {
-        for (auto parent = fs::path(link.rel).parent_path(); !parent.empty(); parent = parent.parent_path())
-            directories.insert(parent);
-        if (auto root = payload_root(link.target)) payloads.insert(*root);
-    }
-    for (const auto& link : p.links)
-        if (is_mount_entry(link, form)) directories.insert(link.rel);
-    sync_file(staging / "links.tsv");
-    if (!mountRecords.empty()) sync_file(staging / "mounts.tsv");
-    sync_file(staging / "generation.json");
-    std::vector<fs::path> deepest(directories.begin(), directories.end());
-    std::ranges::sort(deepest, std::greater<>{}, [](const fs::path& d) {
-        return std::ranges::distance(d.begin(), d.end());
-    });
-    for (const auto& d : deepest) sync_dir(d.empty() ? staging : staging / d);
-    if (auto placed = luban::platform::rename_no_replace(staging, dir); !placed)
-        return std::unexpected(std::format("cannot place generation {}: {}", next, placed.error()));
-    sync_dir(subos / std::string(kGenerations));
-    if (auto inventory = write_inventory(subos, next, directories, payloads); !inventory)
-        trace_sync("inventory-skipped", inventory_path(subos, next));   // the full check still works
+    const int next = std::max(gens.empty() ? 0 : gens.back(), prepared(subos).empty() ? 0 : prepared(subos).back()) + 1;
+    if (auto made = prepare_view(subos, p, next, reason, {}, form); !made) return std::unexpected(made.error());
+    if (auto placed = publish(subos, next); !placed) return std::unexpected(placed.error());
     if (auto sw = switch_to(subos, next, Flush::Durable, Verify::Tree); !sw) return std::unexpected(sw.error());
     return next;
 }
 
 std::expected<std::vector<fs::path>, std::string> linked_targets(const fs::path& subos, int generation) {
-    const auto file = generation_dir(subos, generation) / "links.tsv";
+    const auto file = view_dir(subos, generation) / "links.tsv";
     const auto text = read_checked_text(file);
-    if (!text) return std::unexpected(file.string() + ": cannot be read");
+    if (!text) return std::unexpected(std::format("generation {} of {}: its links cannot be read", generation, subos.string()));
     std::vector<fs::path> out;
     std::istringstream records(*text);
     for (std::string line; std::getline(records, line);) {

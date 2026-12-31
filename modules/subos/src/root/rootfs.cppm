@@ -72,6 +72,9 @@ struct Link {
     std::string rel;         // "usr/bin/sh"
     fs::path target;         // absolute
     std::string from;        // who claimed it: "program", "library", a payload, "sysroot"
+    // Inside a directory of the sysroot that was claimed whole: it stays the link it is there, also
+    // where it leads to a directory (a mount for each would be one of every package's headers).
+    bool within { false };
 };
 
 struct Conflict {
@@ -87,11 +90,22 @@ struct Plan {
 
 Plan plan(const Inputs& in);
 
+// `plan` with nothing of it left in the SubOS's own directories, which the next change writes: a link
+// into them is what it leads to, a directory its entries, and a file one that is kept by its content
+// (<subos>/root.gen/.files/<digest>). A generation is then what it was made as, whatever happens to
+// the SubOS after (design 2026-12-31 D324). Writes the kept files and nothing else.
+std::expected<Plan, std::string> freeze(const fs::path& subos, Plan plan);
+// Keeps `bytes` by its content, and says where.
+std::expected<fs::path, std::string> keep_file(const fs::path& subos, std::string_view bytes, bool program = false);
+// Removes the kept files that no generation, prepared ones included, links to.
+void sweep_files(const fs::path& subos);
+
 // ── generations ──────────────────────────────────────────────────────
 
 inline constexpr std::string_view kPointer = "root";
 inline constexpr std::string_view kGenerations = "root.gen";
 inline constexpr std::string_view kTree = "rootfs";
+inline constexpr std::string_view kFiles = ".files";         // of kGenerations: files kept by content
 
 // Ascending. Unreadable or absent is empty.
 std::vector<int> generations(const fs::path& subos);
@@ -122,6 +136,26 @@ std::optional<GenerationInfo> info(const fs::path& subos, int generation);
 enum class Directories { Mounted, Linked };
 std::expected<int, std::string> commit(const fs::path& subos, const Plan& plan,
                                        std::string_view reason, Directories form = Directories::Mounted);
+// A view made and not in effect. Its directory is `root.gen/.<N>-prepared`, a name no program takes for a
+// generation, until its first `publish` gives it its number; `switch_to` then moves the pointer.
+//
+// `last` is asked once the view's links and mount points are there, with the staged directory: what it answers is
+// one more link of the view (the library list, which is made from the others). `sealed` is told the view's manifest
+// before the view has its name, for what must be there by then.
+struct Making {
+    std::function<std::expected<std::optional<Link>, std::string>(const fs::path& staged)> last {};
+    std::function<std::expected<void, std::string>(std::string_view manifest)> sealed {};
+};
+std::expected<void, std::string> prepare_view(const fs::path& subos, const Plan& plan, int number, std::string_view reason,
+                                              const Making& making = {}, Directories form = Directories::Mounted);
+std::expected<void, std::string> publish(const fs::path& subos, int number);
+fs::path prepared_dir(const fs::path& subos, int number);
+fs::path view_dir(const fs::path& subos, int number);      // where the view of `number` is now; empty when it is nowhere
+std::vector<int> prepared(const fs::path& subos);          // ascending
+// What makes two plans one view: its records.
+std::string records_of(const Plan& plan);
+std::optional<std::string> records_of(const fs::path& subos, int generation);
+
 // Whether a switch waits for the pointer to reach stable storage. Every
 // caller in the product switches durably (ROOT-GEN-DURABLE); Deferred exists
 // so the performance lane can time the CHECK apart from the disk's flush

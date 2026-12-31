@@ -42,16 +42,60 @@ void offer(hostdoor::Provider& p, std::string verb, hostdoor::Provider::Handler 
     else p.offer(std::move(verb), std::move(h));
 }
 
+std::optional<std::uint32_t> number(std::string_view t) {
+    std::uint32_t v = 0;
+    if (t.empty()) return std::nullopt;
+    auto [end, ec] = std::from_chars(t.data(), t.data() + t.size(), v);
+    if (ec != std::errc{} || end != t.data() + t.size()) return std::nullopt;
+    return v;
+}
+
+// The parts of `text` between `mark`s, the empty ones too.
+std::vector<std::string_view> parts(std::string_view text, char mark) {
+    std::vector<std::string_view> out;
+    for (const auto part : std::views::split(text, mark)) out.emplace_back(part.begin(), part.end());
+    return out;
+}
+
+// name:password:uid:gid:gecos:home:shell
+std::optional<Account> account(std::string_view line) {
+    const auto f = parts(line, ':');
+    if (f.size() < 6 || f[0].empty()) return std::nullopt;
+    const auto uid = number(f[2]), gid = number(f[3]);
+    if (!uid || !gid) return std::nullopt;
+    return Account{std::string(f[0]), *uid, *gid, std::filesystem::path(f[5])};
+}
+
+std::optional<Account> first(std::string_view passwd, const std::function<bool(const Account&)>& wanted) {
+    for (const auto line : parts(passwd, '\n'))
+        if (auto a = account(line); a && wanted(*a)) return a;
+    return std::nullopt;
+}
+
 }  // namespace
 
+std::optional<RunningAs> running_as(std::string_view status) {
+    // `Uid:` and `Gid:`, then the real, the effective, the saved and the file system's, each after a tab.
+    std::optional<std::uint32_t> uid, effective, gid;
+    for (const auto line : parts(status, '\n')) {
+        const auto f = parts(line, '\t');
+        if (f.size() < 3) continue;
+        if (f[0] == "Uid:") { uid = number(f[1]); effective = number(f[2]); }
+        if (f[0] == "Gid:") gid = number(f[1]);
+    }
+    if (!uid || !effective || !gid) return std::nullopt;
+    return RunningAs{*uid, *effective, *gid};
+}
+
+std::optional<Account> account_of(std::string_view passwd, std::uint32_t uid) {
+    return first(passwd, [&](const Account& a) { return a.uid == uid; });
+}
+
+std::optional<Account> account_of(std::string_view passwd, std::string_view name) {
+    return first(passwd, [&](const Account& a) { return a.name == name; });
+}
+
 std::optional<Invoker> parse_sudo(std::string_view uid, std::string_view gid, std::string_view user) {
-    auto number = [](std::string_view t) -> std::optional<std::uint32_t> {
-        std::uint32_t v = 0;
-        if (t.empty()) return std::nullopt;
-        auto [end, ec] = std::from_chars(t.data(), t.data() + t.size(), v);
-        if (ec != std::errc{} || end != t.data() + t.size()) return std::nullopt;
-        return v;
-    };
     auto u = number(uid), g = number(gid);
     if (!u || !g) return std::nullopt;
     return Invoker{*u, *g, std::string(user)};

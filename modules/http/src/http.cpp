@@ -241,7 +241,7 @@ DownloadFileResult download_once(const std::string& url, const std::filesystem::
         };
     }
     if (budgetExpired) return {.success = false, .error = "transfer budget expired",
-                               .failure = FailureKind::Transfer};
+                               .failure = FailureKind::Transfer, .answered = result.statusCode > 0 || result.bytesWritten > 0};
     if (result.ok() && !stalled) {
         return {
             .success = true,
@@ -283,6 +283,7 @@ DownloadFileResult download_once(const std::string& url, const std::filesystem::
         .etag = result.etag,
         .lastModified = result.lastModified,
         .failure = kind,
+        .answered = kind != FailureKind::Transfer || result.statusCode > 0 || result.bytesWritten > 0,
     };
 }
 
@@ -398,6 +399,8 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
     std::string lastErr;
     FailureKind lastKind = FailureKind::None;
     std::vector<bool> exhausted(opts.urls.size(), false);
+    std::vector<double> silent(opts.urls.size(), 0);   // how long each was waited for without an answer
+    bool answered = false;                             // one of them did
     for (int round = 0; round <= opts.retryCount; ++round) {
         bool anyLive = false;
         for (std::size_t i = 0; i < opts.urls.size(); ++i) {
@@ -409,12 +412,14 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
             }
             anyLive = true;
             if (opts.onUrlAttempt) opts.onUrlAttempt(url);
+            const auto begun = std::chrono::steady_clock::now();
+            const int wait = opts.connectTimeoutSec > 0 ? std::max(1, opts.connectTimeoutSec - static_cast<int>(silent[i])) : opts.connectTimeoutSec;
             auto r = opts.transferOverride
                 ? opts.transferOverride(url, opts.destFile)
                 : opts.loopbackHttp && url.starts_with("http://127.0.0.1:")
                     ? opts.loopbackHttp(url, opts.destFile)
                 : detail_::download_once(url, opts.destFile,
-                      opts.connectTimeoutSec, opts.maxTimeSec,
+                      wait, opts.maxTimeSec,
                       opts.lowSpeedLimitBytes, opts.lowSpeedTimeSec,
                       opts.idleTimeoutSec, opts.spaceCheck,
                       opts.onProgress, opts.isCancelled, opts.totalTimeoutSec);
@@ -429,6 +434,7 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
                     }
                     lastErr = landed->error;
                     lastKind = landed->kind;
+                    answered = true;
                     if (opts.onUrlAttemptFailed) opts.onUrlAttemptFailed(url, lastErr);
                     std::filesystem::remove(opts.destFile, ec);
                     continue;
@@ -444,6 +450,7 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
                 }
                 lastErr = verdict;
                 lastKind = FailureKind::Source;
+                answered = true;
                 if (opts.onUrlAttemptFailed) opts.onUrlAttemptFailed(url, verdict);
                 std::filesystem::remove(opts.destFile, ec);
                 // The same bytes would fail again: this source is out for
@@ -463,6 +470,12 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
             // A stalled attempt means this host is throttled for us right
             // now — retrying it would burn another full window.
             if (r.error.rfind("stalled:", 0) == 0) exhausted[i] = true;
+            answered = answered || r.answered;
+            if (r.answered) continue;
+            silent[i] += std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
+            if (exhausted[i] || (opts.connectTimeoutSec > 0 && silent[i] < opts.connectTimeoutSec - 0.5 && round < opts.retryCount)) continue;
+            exhausted[i] = true;
+            if (opts.onUnanswered) opts.onUnanswered(url, silent[i]);
         }
         if (!anyLive) break;
         if (round < opts.retryCount) {
@@ -470,7 +483,7 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
                 std::chrono::milliseconds(500 * (round + 1)));
         }
     }
-    return {.success = false, .error = lastErr, .failure = lastKind};
+    return {.success = false, .error = lastErr, .failure = lastKind, .answered = answered};
 }
 
 double probe_latency(const std::string& url, int timeoutMs) {

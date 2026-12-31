@@ -51,6 +51,38 @@ UTest HostDoorHost__WhoAndWhere{"HostDoorHost.WhoAndWhere", tag{"area:hostdoor"}
     std::filesystem::remove_all(dir);
 }};
 
+// What an image reads in the place of a call: the kernel's own account of a program, and the user database's text.
+UTest HostDoorHost__WhoIsReadFromWhatLinuxKeepsAsFiles{"HostDoorHost.WhoIsReadFromWhatLinuxKeepsAsFiles", tag{"area:hostdoor"}, clause{"HOSTDOOR-HOST-IDENTITY"}, [] {
+    namespace host = hostdoor::host;
+    const auto as = host::running_as("Name:\tx\nUid:\t1000\t0\t0\t0\nGid:\t100\t0\t0\t0\nGroups:\t4 24\n");
+    expect(fatal(as.has_value()));
+    expect(as->uid == 1000u && as->effective == 0u && as->gid == 100u);
+    expect(!host::running_as("Name:\tx\nUid:\t1000\t0\n").has_value()) << "no group: it is not whole";
+    expect(!host::running_as("").has_value());
+
+    constexpr std::string_view users = "root:x:0:0:root:/root:/bin/sh\n# a remark\nbroken:x:one:1::/b:/bin/sh\n"
+                                       "one:x:1000:100:One,,,:/home/one:/bin/sh\nshort:x:7\ntwo:x:1001:100::/srv/two:";
+    const auto one = host::account_of(users, 1000u);
+    expect(fatal(one.has_value()));
+    expect(one->name == "one" && one->gid == 100u && one->home == "/home/one");
+    const auto two = host::account_of(users, "two");
+    expect(two.has_value() && two->home == "/srv/two") << "the last line has no end of line, and its shell is empty";
+    expect(!host::account_of(users, "broken") && !host::account_of(users, "short") && !host::account_of(users, 7u));
+    expect(!host::account_of(users, std::string_view{}).has_value());
+
+    if constexpr (os::is_linux) {
+        std::ifstream in("/proc/self/status", std::ios::binary);
+        const auto here = host::running_as(std::string{std::istreambuf_iterator<char>(in), {}});
+        const auto provider = host::provider();
+        hostdoor::Client door{hostdoor::in_process(provider)};
+        const auto id = door.call("identity");
+        expect(fatal(here.has_value() && id));
+        expect(eq(here->uid, id.value.value("uid", 1u << 31)));
+        expect(eq(here->gid, id.value.value("gid", 1u << 31)));
+        expect(eq(here->effective == 0, id.value.value("admin", false)));
+    }
+}};
+
 UTest HostDoorHost__NobodyToAskRunsNothing{"HostDoorHost.NobodyToAskRunsNothing", tag{"area:hostdoor"}, clause{"HOSTDOOR-HOST-ELEVATE-RECORDED"}, [] {
     const auto provider = hostdoor::host::provider();
     hostdoor::Client door{hostdoor::in_process(provider)};
