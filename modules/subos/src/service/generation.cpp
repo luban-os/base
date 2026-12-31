@@ -338,6 +338,9 @@ std::expected<void, std::string> tell_earlier(const fs::path& scope_dir, int num
 
 Refusal broken(std::string text, int current = 0) { return {.why = Refusal::Why::Broken, .current = current, .text = std::move(text)}; }
 
+// What the generation declares: the word `of` of its origin.
+json declared_of(const Facts& facts) { return facts.origin.is_object() ? facts.origin.value("of", json()) : json(); }
+
 }  // namespace
 
 std::optional<fs::path> selection_of(const fs::path& scope_dir, int number) {
@@ -384,7 +387,7 @@ std::expected<Prepared, std::string> prepare(const fs::path& scope_dir, Facts fa
         const auto had = facts_of(scope_dir, out.base);
         const auto records = rf::records_of(scope_dir, out.base);
         if (had && records && without_cache(*records) == rf::records_of(*frozen) && as_content(had->content) == as_content(facts.content)
-            && had->selection == facts.selection && rf::validate_generation(scope_dir, out.base)) {
+            && had->selection == facts.selection && declared_of(*had) == declared_of(facts) && rf::validate_generation(scope_dir, out.base)) {
             out.number = out.base;
             out.usr = generations_dir(scope_dir) / std::to_string(out.base) / "usr";
             return out;

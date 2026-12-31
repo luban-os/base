@@ -22,7 +22,8 @@ export namespace luban::subos::service {
 namespace fs = std::filesystem;
 
 // What a generation is made of. `selection` and `origin` are the content owner's words, kept as they are given;
-// `origin` holds `reason`, and may hold `asked_by` and what the generation declares.
+// `origin` holds `reason`, and may hold `asked_by`, and `of`: what the generation declares, which makes a difference of
+// two generations as their content does.
 struct Facts {
     nlohmann::json content;
     nlohmann::json selection;

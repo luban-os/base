@@ -31,6 +31,7 @@ struct Box {
     std::vector<std::string> packages;
 
     explicit Box(std::string_view name) : home(tk::Home::isolated(std::string(name))), dir(home.dir() / "subos/box") {
+        if constexpr (!tk::is_posix) skip("a root's generations are a Linux root's");
         expect(fatal(luban::subos::root::declare_kind(home.dir(), "box", luban::subos::roles::Kind::Rootfs).has_value()));
         tk::write_file(dir / "usr/share/factory/etc/os-release", "VERSION=1\n");
     }
@@ -154,6 +155,17 @@ UTest Generation__WhatIsTheSameIsNoNewOneAndOneFactMoreIs{"Generation.WhatIsTheS
     expect(fatal(made.has_value())) << made.error();
     expect(eq(made->number, 2));
     expect(made->changed);
+    expect(fatal(sv::take(box.dir, 2, 1).has_value()));
+    // Neither differs, and it is of another edition.
+    facts.origin["of"] = {{"edition", {{"ref", "demo:edition@2"}}}};
+    const auto moved = sv::prepare(box.dir, facts);
+    expect(fatal(moved.has_value())) << moved.error();
+    expect(moved->changed);
+    expect(fatal(sv::take(box.dir, moved->number, 2).has_value()));
+    facts.origin["reason"] = "another reason";
+    const auto same = sv::prepare(box.dir, facts);
+    expect(fatal(same.has_value())) << same.error();
+    expect(!same->changed) << "why it was asked makes no difference";
 }};
 
 UTest Generation__WhatChangesInTheSubosChangesNoGeneration{"Generation.WhatChangesInTheSubosChangesNoGeneration", tag{"area:subos"}, clause{"ROOT-GEN-IMMUTABLE"}, [] {
