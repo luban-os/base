@@ -176,6 +176,36 @@ UTest SubosPlaces__AProgramHeldByOpenkalFindsItsPlacesAndNothingElse{"SubosPlace
     expect(status.has_value() && status->success());
 }};
 
+// A runtime put beside the libraries of a system that has another: the directory has its own files and the one added,
+// also where the start finds the host's /run.
+UTest SubosPlaces__AFileIsAddedToADirectoryOfTheHosts{"SubosPlaces.AFileIsAddedToADirectoryOfTheHosts", tag{"area:subos"}, clause{"SUBOS-HELD-BY-OPENKAL"}, only{mcpplibs::mtest::platform::linux}, [] {
+    if (const auto missing = confine::cannot_hold(); !missing.empty()) skip("openkal holds no program here: " + missing);
+    const auto home = tk::Home::isolated("added");
+    const auto lib = home.root() / "lib", own = home.root() / "own", loader = home.root() / "loader";
+    tk::write_file(lib / "theirs", "theirs");
+    tk::write_file(loader, "loader");
+    fs::create_directories(own);
+    sp::SandboxSpec sandbox{.backend = sp::Backend::Openkal};
+    with_itself(sandbox.mounts);
+    sandbox.mounts.insert(sandbox.mounts.end(), {{MountKind::Dev, "", "/dev"}, {MountKind::Proc, "", "/proc"}, {MountKind::RoBind, "/run", "/run"},
+        {MountKind::TmpOverlay, lib.string(), lib.string()}, {MountKind::RoBind, loader.string(), (lib / "ld.so").string()}, {MountKind::Tmpfs, "", "/work"}});
+    sandbox.cwd = "/work";
+    auto within = confine::within(sandbox, own);
+    expect(fatal(within.has_value())) << (within ? "" : within.error());
+    confine::Start start;
+    start.argv = child_command("held", std::vector<std::string>{"r:" + (lib / "theirs").string(), "r:" + (lib / "ld.so").string()});
+    for (const auto& [name, value] : tk::inherited_env()) start.env.emplace_back(name, value);
+    start.within = std::move(*within);
+    auto started = confine::start(std::move(start));
+    expect(fatal(started.has_value())) << (started ? "" : started.error());
+    auto found = answers(*started);
+    expect(eq(found["r:" + (lib / "theirs").string()], "theirs"));
+    expect(eq(found["r:" + (lib / "ld.so").string()], "loader"));
+    expect(!fs::exists(lib / "ld.so")) << "the host's directory has what it had";
+    auto status = started->backend().wait();
+    expect(status.has_value() && status->success());
+}};
+
 UTest SubosPlaces__OpenkalIsTakenWhereItHoldsAllThatIsAsked{"SubosPlaces.OpenkalIsTakenWhereItHoldsAllThatIsAsked", tag{"area:subos"}, clause{"SUBOS-HELD-BY-OPENKAL"}, only{mcpplibs::mtest::platform::linux}, [] {
     using luban::subos::policy::Preset;
     const auto home = tk::Home::isolated("held-select");
