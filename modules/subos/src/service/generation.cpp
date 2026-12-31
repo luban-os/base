@@ -145,11 +145,17 @@ std::string without_cache(std::string_view records) {
     return out;
 }
 
-// What of a content table says what a generation holds: not its number, nor where the view of it was planned to be.
+// What of a content table says what a generation holds: not its number, nor where the view of it was planned to be, nor
+// what a document in it says of the home around the system -- its other environments, and the client that keeps it.
 json as_content(json table) {
     table.erase("generation");
-    if (const auto view = table.find("view"); view != table.end() && view->is_object())
-        for (const char* place : {"generation", "generation_usr"}) view->erase(place);
+    const auto view = table.find("view");
+    if (view == table.end() || !view->is_object()) return table;
+    for (const char* place : {"generation", "generation_usr"}) view->erase(place);
+    if (const auto steps = view->find("steps"); steps != view->end() && steps->is_array())
+        for (auto& step : *steps)
+            if (step.is_object() && step.value("op", "") == "document" && step.contains("value") && step["value"].is_object())
+                for (const char* around : {"subos", "upgrade", "version"}) step["value"].erase(around);
     return table;
 }
 

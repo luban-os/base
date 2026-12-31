@@ -168,6 +168,27 @@ UTest Generation__WhatIsTheSameIsNoNewOneAndOneFactMoreIs{"Generation.WhatIsTheS
     expect(!same->changed) << "why it was asked makes no difference";
 }};
 
+// The home's document in the view names every environment of the home and the client that keeps it: another system beside
+// this one, or a newer client, is no change of it, and going back stays at the generation gone back to.
+UTest Generation__WhatIsAroundTheSystemIsNoChangeOfIt{"Generation.WhatIsAroundTheSystemIsNoChangeOfIt", tag{"area:subos"}, clause{"ROOT-GEN-PREPARED"}, [] {
+    Box box("generation-around");
+    expect(eq(box.change("one"), 1));
+    const auto with = [&](json home) {
+        auto facts = box.facts();
+        facts.content["view"] = {{"stage", "/stage"}, {"instance", box.dir.string()}, {"skeleton", json::array()}, {"homes", json::array({"/xlings"})},
+                                 {"mounts", json::array()},
+                                 {"steps", json::array({{{"op", "document"}, {"home", "/xlings"}, {"destination", "/xlings/.xlings.json"}, {"value", std::move(home)}}})}};
+        auto made = sv::prepare(box.dir, std::move(facts));
+        expect(fatal(made.has_value())) << made.error();
+        return *made;
+    };
+    const auto first = with({{"mirror", "CN"}, {"subos", {{"box", 1}}}, {"version", "1"}});
+    expect(fatal(first.changed));
+    expect(fatal(sv::take(box.dir, first.number, first.base).has_value()));
+    expect(!with({{"mirror", "CN"}, {"subos", {{"box", 1}, {"other", 1}}}, {"version", "2"}, {"upgrade", {{"to", "2"}}}}).changed);
+    expect(with({{"mirror", "GLOBAL"}, {"subos", {{"box", 1}}}, {"version", "1"}}).changed) << "a setting its programs read is one";
+}};
+
 UTest Generation__WhatChangesInTheSubosChangesNoGeneration{"Generation.WhatChangesInTheSubosChangesNoGeneration", tag{"area:subos"}, clause{"ROOT-GEN-IMMUTABLE"}, [] {
     Box box("generation-frozen");
     const auto headers = box.package("glib") / "include/glib-2.0";
