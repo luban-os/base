@@ -108,7 +108,7 @@ struct Node::Impl {
     bool welcomed { false };
     std::uint64_t era { 0 };   // of the connection: its channels mean nothing on the next one
     std::string root, router;
-    std::uint32_t next_channel { 1 };
+    std::atomic<std::uint32_t> next_channel { 1 };   // two that ask at once never have one between them
 
     struct Offered { OfferOptions o; CallHandler handler; StreamHandler stream; StreamOptions so; };
     // Streams open on this node's connection, by its channel.

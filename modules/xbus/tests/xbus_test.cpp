@@ -194,6 +194,34 @@ UTest Xbus__NodesOfferCallSubscribeAndPublish{"Xbus.NodesOfferCallSubscribeAndPu
 }};
 
 // One that answers for a thousand names offers one.
+// A name is said under a channel of its own: where two offers at once had one between them, one of them was never answered, and its name
+// was given up five seconds later.
+UTest Xbus__NamesAreOfferedFromManyThreadsAtOnce{"Xbus.NamesAreOfferedFromManyThreadsAtOnce", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
+    constexpr int kThreads = 16, kNames = 200;
+    Home home{"xb"};
+    Running r{home.root};
+    auto node = luban::xbus::Node::connect({.name = "many", .router = r.at});
+    expect(fatal(node.has_value()));
+    std::atomic<int> refused { 0 };
+    const auto from = std::chrono::steady_clock::now();
+    {
+        std::barrier begin { kThreads };
+        std::vector<std::jthread> threads;
+        for (int t = 0; t < kThreads; ++t)
+            threads.emplace_back([&, t] {
+                begin.arrive_and_wait();
+                for (int n = 0; n < kNames; ++n) {
+                    const auto name = std::format("many/{}/{}", t, n);
+                    if (!(*node)->offer(name, {}, [](luban::xbus::Call c) { c.reply(c.path()); })) ++refused;
+                    (*node)->withdraw(name);
+                }
+            });
+    }
+    expect(eq(refused.load(), 0));
+    expect(std::chrono::steady_clock::now() - from < 5s) << "none waited for an answer that went to another";
+    (*node)->close();
+}};
+
 UTest Xbus__ATreeIsOfferedOnce{"Xbus.ATreeIsOfferedOnce", tag{"luban"}, tag{"area:luban"}, clause{"XBUS-NODE"}, [] {
     if constexpr (native_windows) skip("the Windows backend's local sockets are checked by the programs that use them");
     const Home home{"xbus-tree"};
