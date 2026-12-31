@@ -347,6 +347,24 @@ if set -q LUBAN_KIND; and status is-interactive
     end
 end
 )FISH";
+    // fish greets with its own name; here it says where one is, what installs software and what leaves. A
+    // `fish_greeting` of the person's, a variable or a function, is left alone.
+    static constexpr std::string_view greeting_fish = R"FISH(# What a new fish says in a Luban OS system. Machine state: edit freely; an
+# upgrade never rewrites it. `set -U fish_greeting` turns it off for a user.
+if set -q LUBAN_KIND; and status is-interactive; and not set -q fish_greeting
+    set -l release (string replace -rf '^VERSION_ID="?([^"]*)"?$' '$1' < /etc/os-release)
+    set -l edition (string replace -rf '^VARIANT="?([^"]*)"?$' '$1' < /etc/os-release)
+    set -l where (string join ' ' -- $edition $XLINGS_ROOT_INSTANCE)
+    set -l ways 'software: xlings install <package>' 'leave: exit'
+    set -g fish_greeting (string join ' · ' -- "Luban OS $release" $where)
+    if test "$COLUMNS" -ge 50
+        set -a fish_greeting (string join ' · ' -- $ways)
+    else
+        set -a fish_greeting $ways
+    end
+    set -g fish_greeting (string join \n -- $fish_greeting | string collect)
+end
+)FISH";
     // The host's proxy for this boot (design 2026-10-19 §27.3): a machine's
     // start leaves it in /run; every login shell takes it (su -, a new terminal).
     static constexpr std::string_view net_sh = R"SH(# The host's proxy for this boot (Luban OS): a machine's start writes it in
@@ -368,6 +386,7 @@ end
     std::vector<std::string> written;
     for (const auto& [rel, text] : {std::pair{fs::path("profile.d/luban.sh"), sh},
                                     std::pair{fs::path("fish/conf.d/luban.fish"), fish},
+                                    std::pair{fs::path("fish/conf.d/luban-greeting.fish"), greeting_fish},
                                     std::pair{fs::path("profile.d/luban-network.sh"), net_sh},
                                     std::pair{fs::path("fish/conf.d/luban-network.fish"), net_fish}}) {
         std::error_code ec;
