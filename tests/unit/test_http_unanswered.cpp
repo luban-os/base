@@ -2,6 +2,7 @@
 // up once, and one that answered, with whatever, is not one of these.
 import std;
 import luban.http;
+import luban.platform;
 import luban.testkit;
 
 import mcpplibs.mtest;
@@ -62,4 +63,29 @@ UTest HttpUnanswered__IsGivenUpOnceForAllItsAttempts{"HttpUnanswered.IsGivenUpOn
         return http::DownloadFileResult{.error = "HTTP 404", .failure = http::FailureKind::Source};
     });
     expect(absent.given_up.empty() && absent.result.answered);
+}};
+
+// A host that takes the connection and says nothing is not waited out by a caller that wants no more of it.
+UTest HttpUnanswered__ACallerEndsAWaitForTheFirstByte{"HttpUnanswered.ACallerEndsAWaitForTheFirstByte", [] {
+    using namespace std::chrono_literals;
+    auto listener = luban::platform::LoopbackListener::open();
+    expect(fatal(listener.has_value())) << listener.error();
+    std::atomic<bool> over{false};
+    const std::jthread host([&](std::stop_token stop) {
+        std::vector<luban::platform::TcpStream> held;
+        while (!stop.stop_requested())
+            if (auto client = listener->accept(20ms); client && *client) {
+                held.push_back(std::move(**client));
+                over = true;   // it is asked, and that is when the caller has another answer
+            }
+    });
+    http::DownloadOptions o;
+    o.destFile = fs::temp_directory_path() / std::format("unanswered-{:x}", std::random_device{}());
+    o.urls = {std::format("https://127.0.0.1:{}/x", listener->port())};
+    o.connectTimeoutSec = 30;
+    o.isCancelled = [&] { return over.load(); };
+    const auto begun = std::chrono::steady_clock::now();
+    const auto result = http::download_file(o);
+    expect(eq(result.failure, http::FailureKind::Cancelled)) << result.error;
+    expect(lt(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - begun).count(), 10));
 }};
