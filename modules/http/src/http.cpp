@@ -224,7 +224,20 @@ DownloadFileResult download_once(const std::string& url, const std::filesystem::
         };
     }
 
-    auto result = client.download_to_file(url, dest, progress, cancel);
+    // The library asks `cancel` between blocks. Before the first of them, while a name is looked up, a connection made and
+    // an answer waited for, only a stop ends it: a watch turns the caller's word into one.
+    std::stop_source stop;
+    std::jthread watch;
+    if (isCancelled)
+        watch = std::jthread([&](std::stop_token over) {
+            std::mutex mutex;
+            std::condition_variable_any changed;
+            std::unique_lock lock(mutex);
+            while (!over.stop_requested() && !isCancelled()) changed.wait_for(lock, over, std::chrono::milliseconds(50), [] { return false; });
+            if (!over.stop_requested()) stop.request_stop();
+        });
+    auto result = client.download_to_file(url, dest, progress, cancel, stop.get_token());
+    watch = {};
 
     if (shortBy > 0) {
         auto dir = dest.parent_path();
