@@ -87,7 +87,9 @@ struct DownloadOptions {
     // (a source that sent nothing was kept past the caller's own watchdog,
     // which stopped the install before the next source was tried).
     std::function<void(double total, double now)> onProgress;
-    std::function<bool()> isCancelled;      // returns true to abort download
+    // Returns true to abort the download, in whichever phase it is: a host that says nothing is not waited
+    // out. Asked from a thread of its own as well.
+    std::function<bool()> isCancelled;
     std::function<void(std::string_view)> onUrlAttempt; // before every candidate attempt
     // Per-URL attempt failure hook: called once per failed attempt with the
     // attempted URL and its error string ("stalled: ..." for watchdog
