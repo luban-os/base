@@ -347,7 +347,12 @@ UTest Generation__EndedAtAnyMomentTheSystemIsOneWholeGeneration{"Generation.Ende
         how.env = {{"XTEST_GENERATIONS", box.home.dir().string()}};
         auto run = mcpplibs::os::process::process::spawn(how);
         expect(fatal(run.has_value()));
-        std::this_thread::sleep_for(std::chrono::microseconds(2'000 + chance() % 60'000));
+        // Ended at some moment of a change: the first of the round has been taken, and as much as two more take goes by.
+        const auto before = rf::current(box.dir);
+        const auto begun = std::chrono::steady_clock::now();
+        const auto lasted = [&] { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - begun); };
+        while (rf::current(box.dir) == before && lasted() < std::chrono::seconds(20)) std::this_thread::sleep_for(std::chrono::microseconds(500));
+        std::this_thread::sleep_for(std::chrono::microseconds(chance() % std::clamp<std::int64_t>(2 * lasted().count(), 1'000, 200'000)));
         run->kill();
         const auto ended = run->wait();
         expect(fatal(ended.has_value()));

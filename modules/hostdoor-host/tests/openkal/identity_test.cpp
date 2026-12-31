@@ -24,6 +24,7 @@ std::optional<std::string> id(std::string_view option) {
 }  // namespace
 
 UTest HostDoorImage__WhoIsReadWithNoDoor{"HostDoorImage.WhoIsReadWithNoDoor", clause{"HOSTDOOR-HOST-IDENTITY"}, [] {
+    if constexpr (!os::is_openkal) skip("what a program of the system answers is all of it: this is of an image");
     const auto provider = hostdoor::host::provider();
     hostdoor::Client here{hostdoor::in_process(provider)};
     const auto who = here.call("identity");
