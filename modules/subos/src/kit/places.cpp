@@ -15,6 +15,10 @@ using spec::MountKind;
 // its directory.
 constexpr std::uintmax_t kFile = std::uintmax_t{16} << 20;
 
+// Where the directories stand that files are given from: a name of the start's own root, and beneath no other. One of
+// /run was hidden, and with it every file given, where the start has the host's /run.
+constexpr std::string_view kGiven = "/.given";
+
 std::string below(std::string_view path, std::string_view at) {
     if (at == "/") return std::string(path.substr(1));
     if (path == at) return {};
@@ -144,7 +148,7 @@ private:
                 const auto shelf = made("written");
                 if (fs::create_hard_link(source, shelf / source.filename(), ec); ec)
                     return std::format("a file that is written is given by another name of it, and it can have none ({})", ec.message());
-                const auto at_shelf = std::format("/run/given/written-{}", count_);
+                const auto at_shelf = std::format("{}/written-{}", kGiven, count_);
                 fs::create_directories(nodes_.front().from / at_shelf.substr(1), ec);
                 nodes_.push_back({at_shelf, shelf, true, true});
                 fs::create_symlink(fs::path(at_shelf) / source.filename(), link, ec);
@@ -153,7 +157,7 @@ private:
             auto& given = given_[source.parent_path()];
             if (given.empty()) {
                 if (!nodes_.front().own) return "the root is the host's, and has no place for its directory";
-                given = std::format("/run/given/{}", given_.size());
+                given = std::format("{}/{}", kGiven, given_.size());
                 fs::create_directories(nodes_.front().from / given.substr(1), ec);
                 nodes_.push_back({given, source.parent_path(), true, false});
             }
@@ -163,13 +167,19 @@ private:
             if (read_there) return put(source, name);
             // Beneath a directory that is written: a link to where it can only be read, since what is put into
             // the directory itself could be written there -- and, as another name of the host's file, be the host's.
+            // One place has them all, each in a directory of its own: a start is given no more than a few places, and
+            // a runtime is forty files.
             if (!nodes_.front().own) return "the root is the host's, and has no place for it";
-            const auto shelf = made("read");
-            if (auto wrong = put(source, shelf / source.filename())) return wrong;
-            const auto given = std::format("/run/given/read-{}", count_);
-            fs::create_directories(nodes_.front().from / given.substr(1), ec);
-            nodes_.push_back({given, shelf, false, true});
-            fs::create_symlink(fs::path(given) / source.filename(), name, ec);
+            const auto given = std::format("{}/read", kGiven);
+            if (read_.empty()) {
+                read_ = made("read");
+                fs::create_directories(nodes_.front().from / given.substr(1), ec);
+                nodes_.push_back({given, read_, false, true});
+            }
+            const auto shelf = std::to_string(++count_);
+            fs::create_directories(read_ / shelf, ec);
+            if (auto wrong = put(source, read_ / shelf / source.filename())) return wrong;
+            fs::create_symlink(fs::path(given) / shelf / source.filename(), name, ec);
         }
         return ec ? std::optional(ec.message()) : std::nullopt;
     }
@@ -179,7 +189,7 @@ private:
     std::optional<std::string> added_to(const spec::MountOp& mount) {
         if (auto wrong = point(mount.dst)) return wrong;
         if (!nodes_.front().own) return "the root is the host's, and has no place for its directory";
-        const auto given = std::format("/run/given/{}", given_.size());
+        const auto given = std::format("{}/{}", kGiven, given_.size());
         given_.emplace(fs::path(mount.src), given);
         const auto own = made("added");
         std::error_code ec;
@@ -221,6 +231,7 @@ private:
     fs::path own_;
     std::vector<Node> nodes_;                        // the root first
     std::map<fs::path, std::string> given_;          // directories given for the files in them
+    fs::path read_;                                  // of this start's own: the files that are only read, in the one place of theirs
     int count_ { 0 };
 };
 
@@ -239,7 +250,7 @@ std::string named_in(std::span<const Place> places, std::string_view path) {
     if (it == places.end() || !holds(it->at, path)) return std::string(path);
     std::error_code ec;
     const auto target = fs::read_symlink(it->from / below(path, it->at), ec);
-    return !ec && target.generic_string().starts_with("/run/given/") ? target.generic_string() : std::string(path);
+    return !ec && target.generic_string().starts_with(std::format("{}/", kGiven)) ? target.generic_string() : std::string(path);
 }
 
 }  // namespace luban::subos::places
