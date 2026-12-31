@@ -167,13 +167,19 @@ private:
             if (read_there) return put(source, name);
             // Beneath a directory that is written: a link to where it can only be read, since what is put into
             // the directory itself could be written there -- and, as another name of the host's file, be the host's.
+            // One place has them all, each in a directory of its own: a start is given no more than a few places, and
+            // a runtime is forty files.
             if (!nodes_.front().own) return "the root is the host's, and has no place for it";
-            const auto shelf = made("read");
-            if (auto wrong = put(source, shelf / source.filename())) return wrong;
-            const auto given = std::format("{}/read-{}", kGiven, count_);
-            fs::create_directories(nodes_.front().from / given.substr(1), ec);
-            nodes_.push_back({given, shelf, false, true});
-            fs::create_symlink(fs::path(given) / source.filename(), name, ec);
+            const auto given = std::format("{}/read", kGiven);
+            if (read_.empty()) {
+                read_ = made("read");
+                fs::create_directories(nodes_.front().from / given.substr(1), ec);
+                nodes_.push_back({given, read_, false, true});
+            }
+            const auto shelf = std::to_string(++count_);
+            fs::create_directories(read_ / shelf, ec);
+            if (auto wrong = put(source, read_ / shelf / source.filename())) return wrong;
+            fs::create_symlink(fs::path(given) / shelf / source.filename(), name, ec);
         }
         return ec ? std::optional(ec.message()) : std::nullopt;
     }
@@ -225,6 +231,7 @@ private:
     fs::path own_;
     std::vector<Node> nodes_;                        // the root first
     std::map<fs::path, std::string> given_;          // directories given for the files in them
+    fs::path read_;                                  // of this start's own: the files that are only read, in the one place of theirs
     int count_ { 0 };
 };
 
