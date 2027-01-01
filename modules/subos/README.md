@@ -18,6 +18,7 @@ things of an instance lie, what it declares, the policy it is entered under, and
 - It imports neither xlings nor Luban: what it needs of them is handed in, as `Ports` and as the program of the host door.
 - It is not [luban-os/subos](https://github.com/luban-os/subos), which describes and holds one environment over openkal, for a run.
 - A boundary that is missing is refused, not left out.
+- A session says what runs in it and how it was started. One that is ended asks each command to end, waits as long as it was told, and then ends.
 - Presenting a root starts no program: its links, its `/etc` and its library cache are written from the content table, on a host that could not enter it too.
 
 `tests/unit/test_subos_*.cpp`, `test_root_*.cpp`, `test_service.cpp`, `test_persona.cpp` and `test_std_loader.cpp` test it.

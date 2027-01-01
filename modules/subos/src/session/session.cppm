@@ -47,7 +47,8 @@ struct Info {
     int sandbox_pid { 0 };
     std::string started;            // UTC
     std::string backend;
-    std::string digest;             // of the compiled spec: a join with a different spec is refused
+    std::string digest;             // of `isolation`: a join that asks for another is the caller's to judge
+    nlohmann::json isolation;       // how it is held, as it was started (Launch::isolation); none: not known
     int ttl { 0 };                  // idle seconds after the last command; 0 = until stop
     bool detached { false };        // started by `subos start`
     // What a root keeps of it (all | home | none): a join that asks for the same joins.
@@ -79,6 +80,10 @@ struct Launch {
     fs::path view;
     std::string backend;
     std::string digest;
+    // What `digest` is of: the sandbox's description (SandboxSpec::describe()) without what every call has its own of,
+    // its command, variables and directory. The session's record keeps it, to be held against what a later call asks for
+    // (boundary::differences). No password is in it.
+    nlohmann::json isolation;
     nlohmann::json spec;                         // SandboxSpec::describe(), for the audit
     bool audit_required { false };              // locked: refuse/terminate on a lost record
     std::map<std::string, std::string> exec_env; // base environment of joined commands
@@ -134,6 +139,8 @@ inline constexpr std::string_view kForbidUsersEnv = "XLINGS_SESSION_FORBID_USERN
 // --sandbox landlock: the writable paths, one per line; session-init fences
 // itself with them before it starts anything.
 inline constexpr std::string_view kLandlockRwEnv = "XLINGS_SESSION_LANDLOCK_RW";
+// What a command of a session has in its own environment: `<the session's id>/<its number>`.
+inline constexpr std::string_view kCommandEnv = "XLINGS_SESSION_COMMAND";
 
 // Run the session to its end. Attached: returns the main command's exit code
 // (128+n for a signal). Detached: starts a supervisor that outlives this
@@ -183,9 +190,27 @@ ExecResult join(const luban::subos::HomeView& home, std::string_view instance, c
 std::map<std::string, std::string> joined_env(const std::map<std::string, std::string>& session_env,
                                               const nlohmann::json& request, const std::vector<std::string>& pass);
 
-// Ask a live session to end (its supervisor ends the sandbox; the host door
-// ends it outright when the supervisor does not).
-bool stop(const luban::subos::HomeView& home, std::string_view instance);
+// What runs in a live session.
+struct Command {
+    std::int64_t number { 0 };                     // 0: the command the session was started for
+    std::vector<std::string> argv;                 // as it was asked for; it may hold a secret
+    bool tty { false };                            // on a terminal: most likely somebody is at it
+    std::chrono::system_clock::time_point since;
+    bool here { false };                           // the one this process runs in
+};
+
+// The commands that run in the live session of `instance`, by their number: what its end would end. Nothing where
+// no session runs, and where it was started by a release that does not tell.
+std::optional<std::vector<Command>> who(const luban::subos::HomeView& home, std::string_view instance);
+
+// How long what runs in a session has to end by itself.
+inline constexpr std::chrono::milliseconds kGrace { 5000 };
+inline constexpr std::chrono::milliseconds kMostGrace { 3'600'000 };
+
+// Ask a live session to end, and wait for it. Each command is asked to end, and one on a terminal is told that the
+// terminal goes; the sandbox ends with the last of them, and outright after `grace`. No other command joins
+// meanwhile. A session of an older release ends at once. The host door ends the sandbox when the supervisor does not.
+bool stop(const luban::subos::HomeView& home, std::string_view instance, std::chrono::milliseconds grace = kGrace);
 
 // ── net=nat ──────────────────────────────────────────────────────────
 

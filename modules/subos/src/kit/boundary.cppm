@@ -35,6 +35,19 @@ Held agreed(std::string why = {}, std::string fix = {});
 // environment (`self doctor --isolation`).
 Held best(const caps::Caps& caps);
 
+// One thing in which a running environment is held otherwise than is asked for now.
+struct Difference {
+    std::string what;       // `boundary`, `network`, `mount`, `unshare`, or the word of the description
+    std::string running;    // as it was started; empty: not there
+    std::string asked;      // as is asked for now; empty: not there
+    bool        weaker { false };    // the running one lets a program do or see more than is asked for
+};
+// What two descriptions (spec::SandboxSpec::describe) have otherwise, the running one's first. What says nothing of
+// isolation is left out: the command, the variables' names, the directory, what was not met. `tools`: directories whose
+// files are programs of one version or another, so that a mount of another one, to be read, is no weaker. What is not
+// known here counts as weaker, and so does a description that is not there.
+std::vector<Difference> differences(const nlohmann::json& running, const nlohmann::json& asked, std::span<const std::filesystem::path> tools = {});
+
 // {"boundary": "kernel", "held": ["files", ...], "otherwise": [{"dimension", "reason", "fix"}]}
 nlohmann::json to_json(const Held& held);
 
