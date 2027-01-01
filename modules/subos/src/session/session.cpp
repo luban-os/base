@@ -344,12 +344,11 @@ ExecResult join(const luban::subos::HomeView& home, std::string_view instance, c
     return result;
 }
 
-std::vector<std::string> in_private_network(const std::vector<std::string>& argv) {
-    const auto ids = luban::subos::door::user_ids();
-    std::vector<std::string> out{luban::platform::get_executable_path().string(), "__netns", std::to_string(ids.uid),
-                                 std::to_string(ids.gid), "--"};
-    out.insert(out.end(), argv.begin(), argv.end());
-    return out;
+std::vector<std::string> in_private_network(std::vector<std::string> argv) {
+    // The user namespace too: an administrator's bwrap makes one only when asked, and a network that
+    // belongs to the system's own is nobody's to join.
+    if (!argv.empty()) argv.insert(std::next(argv.begin()), {"--unshare-user", "--unshare-net"});
+    return argv;
 }
 
 bool stop(const luban::subos::HomeView& home, std::string_view instance) {

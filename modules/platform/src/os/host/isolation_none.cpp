@@ -10,7 +10,7 @@ namespace luban::platform {
 
 namespace fs = std::filesystem;
 
-bool enter_private_network(unsigned, unsigned) { return false; }
+int network_owner(std::uint64_t) { return -1; }
 bool userns_can_mount() { return false; }
 
 namespace landlock {

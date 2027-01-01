@@ -217,38 +217,6 @@ std::expected<Running, nlohmann::json> run_here(const std::vector<std::string>& 
 
 }  // namespace
 
-int network_holder(std::span<const std::string> args) {
-    if constexpr (!luban::platform::is_linux) return kExitSetup;
-    const auto dash = std::ranges::find(args, std::string("--"));
-    if (dash == args.end() || dash - args.begin() != 2 || std::next(dash) == args.end()) {
-        std::println(std::cerr, "usage: xlings __netns <uid> <gid> -- <argv...>");
-        return kExitSetup;
-    }
-    const auto uid = static_cast<unsigned>(std::strtoul(args[0].c_str(), nullptr, 10));
-    const auto gid = static_cast<unsigned>(std::strtoul(args[1].c_str(), nullptr, 10));
-    // Before anything here starts a thread: a program with more than one cannot enter a new user
-    // namespace.
-    if (!luban::platform::enter_private_network(uid, gid)) {
-        std::println(std::cerr, "xlings: net=nat: the private network namespace could not be made");
-        return kExitSetup;
-    }
-    os::process::spawn_options o;
-    o.program = *std::next(dash);
-    o.args.assign(std::next(dash, 2), args.end());
-    luban::platform_impl::with_live_environment(o);
-    o.in = o.out = o.err = os::process::stdio::inherit;   // its input is the start's channel
-    o.bound_lifetime = true;
-    auto backend = os::process::process::spawn(o);
-    if (!backend) {
-        std::println(std::cerr, "xlings: net=nat: {}", backend.error().message());
-        return kExitSetup;
-    }
-    // A request to end this program is the backend's.
-    std::stop_callback ask(os::interrupt::token(), [&] { backend->terminate(); });
-    const auto st = backend->wait();
-    return st ? st->shell_code() : kExitSetup;
-}
-
 int session_init(std::span<const std::string> args) {
     if constexpr (!kInitSessions) return kExitSetup;
     auto arrived = luban::subos::confine::arrive();

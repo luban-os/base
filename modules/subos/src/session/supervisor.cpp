@@ -331,7 +331,6 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
     // write the moment the sandbox is let go on.
     const auto fs_since = fs::file_time_type::clock::now();
     luban::subos::confine::Start start;
-    // net=nat: the backend runs in the namespace the holder makes, which pasta joins.
     start.argv = L.pasta.empty() ? L.argv : in_private_network(L.argv);
     for (const auto& [k, v] : L.env) start.env.emplace_back(k, v);
     if (!L.pasta.empty()) start.nat = luban::subos::confine::Nat{L.pasta};
@@ -885,6 +884,49 @@ std::optional<Info> prepared_(const luban::subos::HomeView& home, Launch& L) {
                  .ttl = L.ttl, .detached = L.detached, .persist = L.persist.empty() ? std::string("all") : L.persist };
 }
 
+// How long a supervisor in the background may take to say that its session started: more than the
+// start itself is given (confine::Start::setup), so that the reason is the start's own.
+constexpr std::chrono::seconds kStartedWithin{15};
+
+// What a supervisor in the background says. It has no terminal: its output is the instance's session
+// log, and what it added there since is why its session did not start.
+class InTheBackground {
+  public:
+    InTheBackground(const luban::subos::HomeView& home, std::string_view instance)
+        : log_(home.logs_dir(instance) / "session.log") {
+        std::error_code ec;
+        fs::create_directories(log_.parent_path(), ec);
+        if (const auto size = fs::file_size(log_, ec); !ec) before_ = size;
+        if (auto file = os::file::open(log_, {.write = true, .create = true, .append = true})) {
+            file_ = std::move(*file);
+            output_ = file_.stream();
+        }
+    }
+
+    void of(os::process::spawn_options& o) const {
+        o.out = o.err = os::process::stdio::null;
+        if (output_) o.out_stream = o.err_stream = &output_;
+        o.no_terminal = true;
+    }
+
+    // The caller's answer where the session did not start: the supervisor's own words, or what is
+    // known where it said nothing.
+    int did_not_start(std::string_view otherwise) const {
+        std::ifstream in(log_, std::ios::binary);
+        in.seekg(static_cast<std::streamoff>(before_));
+        const std::string said{std::istreambuf_iterator<char>(in), {}};
+        if (said.find_first_not_of(" \r\n") == std::string::npos) report(otherwise);
+        else std::print(std::cerr, "{}{}", said, said.ends_with('\n') ? "" : "\n");
+        return kExitSetup;
+    }
+
+  private:
+    fs::path log_;
+    std::uintmax_t before_ = 0;
+    os::file file_;
+    ch::stream output_;   // the file's
+};
+
 }  // namespace
 
 // An image runs the session through the native entry's session host role: the supervisor needs
@@ -917,9 +959,10 @@ int host_via_door(const luban::subos::HomeView& home, Launch L) {
     o.program = door;
     o.args = {"__session-host", home.home.string(), launch_file.string()};
     luban::platform_impl::with_live_environment(o);
+    std::optional<InTheBackground> background;
     if (L.detached) {
-        o.in = o.out = o.err = os::process::stdio::null;
-        o.no_terminal = true;
+        o.in = os::process::stdio::null;
+        background.emplace(home, L.instance).of(o);
     } else {
         o.in = o.out = o.err = os::process::stdio::inherit;
     }
@@ -931,10 +974,12 @@ int host_via_door(const luban::subos::HomeView& home, Launch L) {
     }
     if (L.detached) {
         const auto info_file = wire::info_path(home, L.instance);
-        for (int i = 0; i < 400 && !fs::exists(info_file, ec); ++i) {
+        const auto until = std::chrono::steady_clock::now() + kStartedWithin;
+        while (!fs::exists(info_file, ec) && std::chrono::steady_clock::now() < until) {
             if (auto ended = started->try_wait(); ended && *ended) {
                 fs::remove(launch_file, ec);
-                return kExitSetup;
+                return background->did_not_start(
+                    std::format("the session's native host ended before the session started (exit {})", (*ended)->shell_code()));
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
@@ -942,7 +987,7 @@ int host_via_door(const luban::subos::HomeView& home, Launch L) {
             started->kill();
             (void)started->wait();
             fs::remove(launch_file, ec);
-            return kExitSetup;
+            return background->did_not_start(std::format("the session did not start within {}", kStartedWithin));
         }
         started->detach();
         return 0;
@@ -994,17 +1039,13 @@ int host(const luban::subos::HomeView& home, Launch L) {
         return kExitSetup;
     }
     auto& [mine, theirs] = *ends;
-    const auto log = home.logs_dir(L.instance) / "session.log";
-    fs::create_directories(log.parent_path(), ec);
-    const auto output = luban::platform::stream_of_descriptor(luban::platform::open_for_append(log));
+    const InTheBackground background(home, L.instance);
     os::process::spawn_options o;
     o.program = luban::platform::get_executable_path();
     o.args = {"__session-supervise"};
     luban::platform_impl::with_live_environment(o);
     o.input_channel = &theirs;
-    if (output) o.out_stream = o.err_stream = &output;
-    else o.out = o.err = os::process::stdio::null;
-    o.no_terminal = true;
+    background.of(o);
     auto started = os::process::process::spawn(o);
     if (!started && (started.error().code == os::errc::invalid || started.error().code == os::errc::not_supported)) {
         o.no_terminal = false;
@@ -1020,19 +1061,19 @@ int host(const luban::subos::HomeView& home, Launch L) {
     if (!wire::send_whole(mine, handed)) {
         supervisor.kill();
         (void)supervisor.wait();
-        return kExitSetup;
+        return background.did_not_start("the session's supervisor did not take its launch");
     }
     auto word = std::async(std::launch::async, [&mine] { return wire::receive(mine); });
-    if (word.wait_for(std::chrono::seconds(15)) != std::future_status::ready) {
+    if (word.wait_for(kStartedWithin) != std::future_status::ready) {
         supervisor.kill();
         (void)supervisor.wait();
         (void)word.get();
-        return kExitSetup;
+        return background.did_not_start(std::format("the session did not start within {}", kStartedWithin));
     }
     const auto said = word.get();
     if (!said || !said->json.value("ready", false)) {
         (void)supervisor.wait_for(std::chrono::seconds(5));
-        return kExitSetup;
+        return background.did_not_start("the session's supervisor ended before the session started");
     }
     supervisor.detach();
     return 0;

@@ -21,11 +21,10 @@ std::vector<std::string> bwrap_argv(const luban::subos::spec::SandboxSpec& s) {
     if (s.unshare_pid) a.push_back("--unshare-pid");
     if (s.unshare_ipc) a.push_back("--unshare-ipc");
     if (s.unshare_uts) a.push_back("--unshare-uts");
-    // nat: bwrap runs in the namespace `xlings __netns` made and pasta
-    // joined (session::in_private_network); one it made itself refuses pasta.
-    // proxy: bwrap makes it (only lo) -- the bwrap the one-time setup exempts
-    // from the user-namespace restriction -- and session-init (or the hook
-    // worker) runs the gateway.
+    // bwrap makes it (only lo): the program the one-time setup exempts from the
+    // user-namespace restriction. none and proxy ask here -- for proxy
+    // session-init (or the hook worker) runs the gateway -- and nat where the
+    // sandbox is started (session::in_private_network), for pasta to join.
     if (s.unshare_net && !s.net_nat) a.push_back("--unshare-net");
     if (!s.hostname.empty()) a.insert(a.end(), {"--hostname", s.hostname});
     if (s.die_with_parent) a.push_back("--die-with-parent");

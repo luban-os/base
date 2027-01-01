@@ -16,10 +16,12 @@ export namespace luban::platform {
 
 // ── namespaces ───────────────────────────────────────────────────────
 
-// In this process: a user namespace mapping this user to itself (not to
-// root) and a network namespace it owns -- one an unprivileged pasta can
-// join, which it cannot do for one bwrap made.
-bool enter_private_network(unsigned uid, unsigned gid);
+// The user namespace that owns the network of a running program: a descriptor
+// of it (the caller's to close), which a program that joins that network names
+// beside it. It is not always the program's own user namespace: a sandbox may
+// make a second one after its network. -1 where it cannot be told (off Linux,
+// a program that ended, a network of a namespace around this one).
+int network_owner(std::uint64_t process);
 
 // Whether an unprivileged process here can make a user namespace and mount
 // in it -- what a virtiofsd's namespace sandbox does. Ubuntu's AppArmor

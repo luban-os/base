@@ -112,8 +112,7 @@ void add_door_verbs(luban::hostdoor::Provider& provider) {
                                   r.args.value("trace", false));
         if (!watch)
             return Answer::failed(watch.error());
-        // nat: bwrap runs in the namespace the holder makes, which pasta joins (SF7).
-        if (!watch->first.pasta.empty()) argv = luban::subos::session::in_private_network(argv);
+        if (!watch->first.pasta.empty()) argv = luban::subos::session::in_private_network(std::move(argv));
         auto child = luban::subos::worker::Process::launch(argv, env, watch->first, watch->second);
         if (!child)
             return Answer::failed(child.error());
