@@ -7,6 +7,7 @@ import mcpplibs.os;
 import luban.subos.home_view;
 import luban.subos.ports;
 import luban.subos.tools;
+import luban.subos.confine;
 import luban.platform;
 
 namespace luban::subos::door {
@@ -220,10 +221,13 @@ bool end_program(std::uint64_t id, std::chrono::milliseconds grace) {
 
 std::expected<std::pair<os::channel::stream, os::channel::stream>, std::string>
 confine_start(const ConfineStart& r) {
-    auto a = client().call("confine_start", json{{"argv", r.argv}, {"env", r.env}, {"pasta", r.pasta},   // tool-ok: a JSON key
-                                                 {"proxy_url", r.proxy_url}, {"trace", r.trace},
-                                                 {"audit_log", r.audit_log.string()},
-                                                 {"audit_required", r.audit_required}});
+    auto asked = json{{"argv", r.argv}, {"env", r.env}, {"pasta", r.pasta},   // tool-ok: a JSON key
+                      {"proxy_url", r.proxy_url}, {"trace", r.trace},
+                      {"audit_log", r.audit_log.string()},
+                      {"audit_required", r.audit_required}};
+    if (r.within) asked["within"] = luban::subos::confine::to_json(*r.within);
+    // A verb of its own: a door of before it would start the command and hold it to nothing.
+    auto a = client().call(r.within ? "confine_start_held" : "confine_start", std::move(asked));
     if (!a) return std::unexpected(a.reason.empty() ? std::string("the host door did not start the worker") : a.reason);
     if (a.streams.size() != 2) return std::unexpected("the host door did not hand the worker's exchange back");
     return std::pair{std::move(a.streams[0]), std::move(a.streams[1])};

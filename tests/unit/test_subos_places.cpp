@@ -8,6 +8,7 @@ import luban.subos.boundary;
 import luban.subos.caps;
 import luban.subos.confine;
 import luban.subos.home_view;
+import luban.subos.network;
 import luban.subos.places;
 import luban.subos.policy;
 import luban.subos.spec;
@@ -221,9 +222,11 @@ UTest SubosPlaces__OpenkalIsTakenWhereItHoldsAllThatIsAsked{"SubosPlaces.Openkal
         if (bwrap) c.bwrap = luban::subos::caps::Backend{.name = "bwrap", .bin = "/usr/bin/bwrap", .source = "fixture", .usable = true};
         return c;
     };
-    const auto compiled = [&](const luban::subos::caps::Caps& c, luban::subos::policy::Net net, std::optional<sp::Backend> named = {}) {
-        auto policy = luban::subos::policy::preset(Preset::Dev);
+    const auto compiled = [&](const luban::subos::caps::Caps& c, luban::subos::policy::Net net, std::optional<sp::Backend> named = {},
+                              Preset preset = Preset::Dev) {
+        auto policy = luban::subos::policy::preset(preset);
         policy.net = net;
+        if (net == luban::subos::policy::Net::Proxy) policy.proxy = "socks5h://127.0.0.1:1080";
         return luban::subos::backend::compile(policy, view, c, {.instance = "e", .instance_dir = home.dir() / "subos/e", .user = "user", .argv = {"true"}, .preferred = named});
     };
     using luban::subos::policy::Net;
@@ -233,17 +236,33 @@ UTest SubosPlaces__OpenkalIsTakenWhereItHoldsAllThatIsAsked{"SubosPlaces.Openkal
     expect(eq(luban::subos::boundary::to_string(luban::subos::boundary::of(*both).boundary), "kernel"));
     auto cut = compiled(caps(true, true), Net::None);
     expect(cut && cut->backend == sp::Backend::Openkal && cut->unshare_net);
-    // What it does not hold is another's, where there is one; and is said where there is none.
+    // A network of its own is joined by pasta or answered by the proxy's relay: no other backend takes part.
     auto pasta = caps(true, true);
     pasta.pasta = "/usr/bin/pasta";
-    auto nat = compiled(pasta, Net::Nat);
-    expect(nat && nat->backend == sp::Backend::Bwrap && nat->net_nat);
-    auto alone = compiled(caps(true, false), Net::Nat);
-    if (alone) expect(alone->backend == sp::Backend::Openkal && std::ranges::contains(alone->degraded, "net", &sp::Unmet::dimension));
-    else expect(eq(alone.error().missing.front().dimension, "net"));
-    // What was to go through a proxy never goes past it, and what was to stay in memory is not put on a disk.
+    const auto nat = compiled(pasta, Net::Nat), proxy = compiled(caps(true, true), Net::Proxy);
+    expect(nat && nat->backend == sp::Backend::Openkal && nat->net_nat && nat->unshare_net);
+    expect(proxy && proxy->backend == sp::Backend::Openkal && proxy->net_proxy && proxy->unshare_net);
+    // Names are asked of the address pasta answers at: the host's resolver is often on its loopback, out of reach there.
+    luban::subos::network::place_resolver(view);
+    const auto asks = compiled(pasta, Net::Nat);
+    expect(asks && std::ranges::count(asks->mounts, "/etc/resolv.conf", &sp::MountOp::dst) == 1);
+    expect(asks && std::ranges::contains(asks->mounts, sp::MountOp{MountKind::RoBind, view.nat_resolver().generic_string(), "/etc/resolv.conf"}));
+    expect(eq(luban::subos::network::resolver_for_nat("# by hand\nnameserver 127.0.0.53\nnameserver 9.9.9.9\nnameserver ::1\noptions edns0\nsearch lan\n"),
+              "nameserver 169.254.1.1\nnameserver 9.9.9.9\noptions edns0\nsearch lan\n"));
+    // Without pasta it says so, and which package has it.
+    const auto alone = compiled(caps(true, false), Net::Nat);
+    const auto& without = alone ? alone->degraded : alone.error().missing;
+    expect(eq(luban::subos::backend::package_that_gives(without).value_or(""), "passt"));
+    // What it does not hold is another's, where there is one; and is said where there is none.
+    const auto named = compiled(pasta, Net::Nat, {}, Preset::Private);
+    expect(named && named->backend == sp::Backend::Bwrap && named->net_nat);
+    auto no_bwrap = pasta;
+    no_bwrap.bwrap.reset();
+    const auto unnamed = compiled(no_bwrap, Net::Nat, {}, Preset::Private);
+    expect(unnamed && unnamed->backend == sp::Backend::Openkal && unnamed->net_nat);
+    expect(unnamed && std::ranges::contains(unnamed->degraded, "identity", &sp::Unmet::dimension));
+    // What was to stay in memory is not put on a disk.
     const auto refused_for = [](const auto& outcome) { return outcome ? std::string("entered") : outcome.error().missing.front().dimension + ": " + outcome.error().missing.front().fix; };
-    expect(eq(refused_for(compiled(caps(true, false), Net::Proxy)), "net: xlings install bwrap"));
     sp::Request kept{.instance = "e", .instance_dir = home.dir() / "subos/e", .user = "user", .argv = {"true"}};
     kept.storage = sp::Storage::Tmpfs;
     const auto dev = luban::subos::policy::preset(Preset::Dev);
@@ -274,11 +293,21 @@ UTest SubosPlaces__OpenkalIsTakenWhereItHoldsAllThatIsAsked{"SubosPlaces.Openkal
     // A bwrap that is here and cannot start is not to be installed again.
     auto unusable = caps(true, true);
     unusable.bwrap->usable = false;
-    const auto past = compiled(unusable, Net::Proxy), lacking = compiled(caps(true, false), Net::Proxy);
-    expect(eq(refused_for(past), "net: xlings self doctor --isolation --fix"));
+    const auto past = luban::subos::backend::compile(dev, view, unusable, kept), lacking = luban::subos::backend::compile(dev, view, caps(true, false), kept);
+    expect(eq(refused_for(past), "storage: xlings self doctor --isolation --fix"));
     expect(fatal(!past && !lacking));
     expect(eq(luban::subos::backend::package_that_gives(lacking.error().missing).value_or(""), "bwrap"));
     expect(!luban::subos::backend::package_that_gives(past.error().missing));
+    // A declared environment's program is started as it is: a network that is set up before a program runs is refused
+    // there, and the program never finds the system's instead.
+    auto declared = plain;
+    declared.environment = true;
+    for (const auto net : {Net::Nat, Net::Proxy}) {
+        auto policy = dev;
+        policy.net = net;
+        policy.proxy = "socks5h://127.0.0.1:1080";
+        for (const auto& c : {pasta, no_bwrap}) expect(!luban::subos::backend::compile(policy, view, c, declared));
+    }
     // A system's own root says what it needs, and not that nothing holds a program.
     auto root = kept;
     root.storage = sp::Storage::Shared;

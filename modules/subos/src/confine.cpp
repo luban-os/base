@@ -1,6 +1,8 @@
 module luban.subos.confine;
 
 import std;
+import luban.platform;
+import nlohmann.json;
 import mcpplibs.os;
 
 namespace luban::subos::confine {
@@ -23,6 +25,48 @@ std::optional<std::filesystem::path> program_of(const std::string& name,
     for (const auto& [k, v] : env)
         if (k == "PATH") path = v;
     return os::env::find_executable(name, path);
+}
+
+// pasta joins the network `inside` is in, whoever made it, named by the user namespace that owns it: the
+// program is in a second one where its sandbox has one (openkal's always, bwrap's where nothing inside may
+// make more), and from there that network is another's. It returns once the network is up, and stays in the
+// background.
+std::expected<void, std::string> join_network(const Nat& nat, std::uint64_t inside,
+                                              const std::vector<std::pair<std::string, std::string>>& env,
+                                              std::chrono::milliseconds within) {
+    const auto owner = luban::platform::stream_of_descriptor(luban::platform::network_owner(inside));
+    if (!owner) return std::unexpected("the sandbox has no network of its own for pasta to join");
+    const auto program = nat.pasta.empty() ? std::nullopt : program_of(nat.pasta.front(), env);
+    if (!program) return std::unexpected("pasta is not found");
+    os::process::spawn_options p;
+    p.program = *program;
+    p.args.assign(nat.pasta.begin() + 1, nat.pasta.end());
+    // The namespace is its input: what this program holds open is not pasta's to open where pasta has fewer
+    // rights, as it does for an administrator.
+    p.args.insert(p.args.end(), {"--userns", "/proc/self/fd/0", std::to_string(inside)});
+    p.out = p.err = os::process::stdio::null;
+    p.in_stream = &owner;
+    // What it says is asked for only where it fails: in the background it has let go of its error stream.
+    auto said = os::channel::stream::pipe();
+    if (said) p.err_stream = &said->second;
+    auto pasta = os::process::process::spawn(p);
+    if (said) said->second.close();
+    if (!pasta) return std::unexpected("pasta could not be started: " + pasta.error().message());
+    const auto joined = pasta->wait_for(within);
+    if (!joined || !*joined) {
+        pasta->kill();
+        return std::unexpected("pasta did not join the namespace's network in time");
+    }
+    if ((*joined)->success()) return {};
+    std::string text;
+    while (said) {
+        auto more = said->first.read();
+        if (!more || more->empty()) break;
+        text += *more;
+    }
+    text.erase(text.find_last_not_of('\n') + 1);
+    const auto reason = text.empty() ? std::format("exit {}", (*joined)->shell_code()) : text.substr(text.rfind('\n') + 1);
+    return std::unexpected(std::format("pasta could not join the namespace's network: {}", reason));
 }
 
 }  // namespace
@@ -59,10 +103,23 @@ Started::Started(os::channel::endpoint channel, Unit unit) : channel_(std::move(
 
 Started::~Started() { unit_.end_unit(); }
 
+nlohmann::json to_json(const Within& within) {
+    auto places = nlohmann::json::array();
+    for (const auto& p : within.places) places.push_back({{"at", p.at}, {"from", p.from.generic_string()}, {"write", p.write}});
+    return {{"places", std::move(places)}, {"network", within.network}, {"work", within.work}};
+}
+
+Within within_from_json(const nlohmann::json& j) {
+    Within within{.network = j.at("network").get<bool>(), .work = j.at("work").get<std::string>()};
+    for (const auto& p : j.at("places"))
+        within.places.push_back({p.at("at").get<std::string>(), p.at("from").get<std::string>(), p.at("write").get<bool>()});
+    return within;
+}
+
 std::expected<Started, std::string> start(Start s) {
     if (s.argv.empty() || s.argv.front().empty()) return std::unexpected("nothing to start");
     if (s.nat && os::host() != os::platform::linux) return std::unexpected("a namespace's network is joined on Linux only");
-    if (s.nat && s.within) return std::unexpected("the network of a start openkal holds is its own or the system's");
+    if (s.nat && s.within && s.within->network) return std::unexpected("the system's network is joined by nobody");
     auto ends = os::channel::endpoint::pair();
     if (!ends) return std::unexpected("no channel: " + ends.error().message());
     auto& [mine, theirs] = *ends;
@@ -118,38 +175,14 @@ std::expected<Started, std::string> start(Start s) {
                                      : "the confined program ended before it arrived");
     }
     if (s.nat) {
-        const auto inside = first_child(backend->id());
-        if (!inside) {
+        // What openkal holds is the program itself; a backend's program is its first child.
+        const auto inside = s.within ? std::optional(backend->id()) : first_child(backend->id());
+        const auto joined = inside ? join_network(*s.nat, *inside, s.env, s.setup)
+                                   : std::unexpected(std::string("the backend started nothing in its namespace"));
+        if (!joined) {
             settle();
             backend->end_unit();
-            return std::unexpected("the backend started nothing in its namespace");
-        }
-        auto argv = s.nat->pasta;
-        argv.push_back(std::to_string(*inside));
-        auto pasta_program = argv.empty() ? std::nullopt : program_of(argv.front(), s.env);
-        if (!pasta_program) {
-            settle();
-            backend->end_unit();
-            return std::unexpected("pasta is not found");
-        }
-        os::process::spawn_options p;
-        p.program = *pasta_program;
-        p.args.assign(argv.begin() + 1, argv.end());
-        p.in = p.out = p.err = os::process::stdio::null;
-        // pasta returns once the namespace's network is up, and stays in the background.
-        std::string failed;
-        if (auto pasta = os::process::process::spawn(p); !pasta) {
-            failed = "pasta could not be started: " + pasta.error().message();
-        } else if (auto joined = pasta->wait_for(s.setup); !joined || !*joined) {
-            pasta->kill();
-            failed = "pasta did not join the namespace's network in time";
-        } else if (!(*joined)->success()) {
-            failed = std::format("pasta could not join the namespace's network (exit {})", (*joined)->shell_code());
-        }
-        if (!failed.empty()) {
-            settle();
-            backend->end_unit();
-            return std::unexpected(failed);
+            return std::unexpected(joined.error());
         }
     }
     settle();

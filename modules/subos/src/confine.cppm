@@ -9,6 +9,7 @@
 export module luban.subos.confine;
 
 import std;
+import nlohmann.json;
 export import mcpplibs.os;
 export import luban.subos.held;
 
@@ -31,6 +32,10 @@ struct Nat {
 using held::Within;
 using held::cannot_hold;
 using held::within;
+// The same as data, for the native program that starts what an image asks it for. Read, another shape than
+// the one written throws what nlohmann.json does.
+nlohmann::json to_json(const Within& within);
+Within within_from_json(const nlohmann::json& j);
 
 struct Start {
     // The backend's command, the confined program last; or the program itself, by its path in `within`.

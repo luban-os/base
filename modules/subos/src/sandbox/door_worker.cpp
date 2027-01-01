@@ -6,6 +6,7 @@ import luban.hostdoor;
 import luban.journal;
 import luban.platform;
 import luban.subos.network;
+import luban.subos.confine;
 import luban.subos.session;
 import luban.subos.worker;
 
@@ -94,7 +95,7 @@ void add_door_verbs(luban::hostdoor::Provider& provider) {
     // The workers this door started, held until their unit has ended.
     static std::mutex held_lock;
     static std::vector<luban::subos::worker::Process> held;
-    provider.offer("confine_start", [](luban::hostdoor::Request& r) {
+    const auto start = [](luban::hostdoor::Request& r, std::optional<luban::subos::confine::Within> within) {
         using luban::hostdoor::Answer;
         if (!r.args.contains("argv") || !r.args["argv"].is_array() || r.args["argv"].empty())
             return Answer::failed("nothing to start");
@@ -112,9 +113,8 @@ void add_door_verbs(luban::hostdoor::Provider& provider) {
                                   r.args.value("trace", false));
         if (!watch)
             return Answer::failed(watch.error());
-        // nat: bwrap runs in the namespace the holder makes, which pasta joins (SF7).
-        if (!watch->first.pasta.empty()) argv = luban::subos::session::in_private_network(argv);
-        auto child = luban::subos::worker::Process::launch(argv, env, watch->first, watch->second);
+        if (!watch->first.pasta.empty() && !within) argv = luban::subos::session::in_private_network(std::move(argv));
+        auto child = luban::subos::worker::Process::launch(argv, env, watch->first, watch->second, std::move(within));
         if (!child)
             return Answer::failed(child.error());
         auto [requests, answers] = child->release_exchange();
@@ -125,6 +125,14 @@ void add_door_verbs(luban::hostdoor::Provider& provider) {
         std::erase_if(held, [](auto& p) { return p.ended(); });
         held.push_back(std::move(*child));
         return answer;
+    };
+    provider.offer("confine_start", [start](luban::hostdoor::Request& r) { return start(r, std::nullopt); });
+    provider.offer("confine_start_held", [start](luban::hostdoor::Request& r) {
+        try {
+            return start(r, luban::subos::confine::within_from_json(r.args.at("within")));
+        } catch (const nlohmann::json::exception& e) {
+            return luban::hostdoor::Answer::failed(std::string("what the worker finds: ") + e.what());
+        }
     });
 }
 

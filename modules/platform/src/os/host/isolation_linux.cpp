@@ -32,18 +32,13 @@ namespace fs = std::filesystem;
 
 // ── namespaces ───────────────────────────────────────────────────────
 
-bool enter_private_network(unsigned uid, unsigned gid) {
-    if (::unshare(CLONE_NEWUSER | CLONE_NEWNET) != 0) return false;
-    auto put = [](const char* path, const std::string& text) {
-        const int fd = ::open(path, O_WRONLY | O_CLOEXEC);
-        if (fd < 0) return false;
-        const bool ok = ::write(fd, text.data(), text.size()) == static_cast<ssize_t>(text.size());
-        ::close(fd);
-        return ok;
-    };
-    put("/proc/self/setgroups", "deny");
-    return put("/proc/self/uid_map", std::format("{} {} 1\n", uid, uid))
-        && put("/proc/self/gid_map", std::format("{} {} 1\n", gid, gid));
+int network_owner(std::uint64_t process) {
+    constexpr unsigned long kGetUserNamespace = 0xb701;   // NS_GET_USERNS, _IO(0xb7, 1)
+    const int network = ::open(std::format("/proc/{}/ns/net", process).c_str(), O_RDONLY | O_CLOEXEC);
+    if (network < 0) return -1;
+    const int owner = ::ioctl(network, kGetUserNamespace);
+    ::close(network);
+    return owner;
 }
 
 bool userns_can_mount() {

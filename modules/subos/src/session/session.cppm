@@ -89,8 +89,8 @@ struct Launch {
     std::string persist { "all" };
     // Attached only: end the session after this long and return 124.
     std::optional<std::chrono::milliseconds> timeout;
-    // net=nat: pasta's argv without its target. The backend then starts in a
-    // user + network namespace made for it, which pasta has configured.
+    // net=nat: pasta's argv without its target. The sandbox then has a network
+    // namespace of its own (in_private_network), which pasta joins.
     std::vector<std::string> pasta;
     std::string proxy_url;                     // Linux, no-route netns and private relay
     bool trace_net { false };                  // nat connect/sendto attempts
@@ -189,15 +189,12 @@ bool stop(const luban::subos::HomeView& home, std::string_view instance);
 
 // ── net=nat ──────────────────────────────────────────────────────────
 
-// A backend's command started inside the user and network namespace that
-// `xlings __netns` makes and holds while it runs; pasta joins that namespace
-// through the holder's first child (luban.subos.confine). A namespace bwrap makes
-// itself refuses pasta (EPERM switching to its user namespace).
-std::vector<std::string> in_private_network(const std::vector<std::string>& argv);
-// `xlings __netns <uid> <gid> -- <argv...>`: the holder. It makes the
-// namespace while it is the only thread, then starts argv in it and ends as
-// that ends; a request to end it is asked of argv.
-int network_holder(std::span<const std::string> args);
+// A bwrap command whose sandbox has a network namespace of its own, which pasta joins before the
+// confined program goes on (luban.subos.confine). bwrap is the program a system lets make namespaces
+// where it restricts who may (Ubuntu's AppArmor), so nothing else here makes one. The starter asks for
+// it and the command it was handed does not (`provider::bwrap_argv`): an image and the native entry it
+// starts a session through can be of two releases.
+std::vector<std::string> in_private_network(std::vector<std::string> argv);
 
 // ── Inside ───────────────────────────────────────────────────────────
 

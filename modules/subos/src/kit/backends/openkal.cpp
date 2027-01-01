@@ -22,13 +22,10 @@ std::string by_bwrap(const Caps& caps) {
 // What a start by openkal gives no way to: each is had with another row, or not at all.
 std::vector<sp::Unmet> lacks(const Caps& caps, const in::Intent& i) {
     std::vector<sp::Unmet> out;
-    const auto lack = [&](std::string dimension, std::string reason, bool must = false) {
-        const auto need = must ? policy::Need::Must : i.need(dimension);
+    const auto lack = [&](std::string dimension, std::string reason) {
+        const auto need = i.need(dimension);
         out.push_back({std::move(dimension), std::move(reason), by_bwrap(caps), need});
     };
-    // What was to go through a proxy never goes past it, whatever the policy says of the network.
-    if (i.net.mode == policy::Net::Nat || i.net.mode == policy::Net::Proxy || !i.net.publish.empty())
-        lack("net", "openkal gives a program the system's network or its own loopback, and joins no other", i.net.mode == policy::Net::Proxy);
     if (i.id.neutral) lack("identity", "openkal gives a program no host name of its own");
     // A session's first program forbids it to all that follows; an environment's program is started as it is.
     if (i.disable_userns && i.environment) lack("userns", "openkal does not forbid a name space made inside");
@@ -79,7 +76,9 @@ Implementation openkal() {
         return {
             {"FsGate", true, Enforced::Kernel, "openkal, the places of a start", ""},
             {"ProcessScope", true, Enforced::Kernel, "openkal, a process space of the start's own", ""},
-            {"NetGate", true, Enforced::Kernel, "openkal, the program's own loopback (net host, none)", ""},
+            {"NetGate", true, Enforced::Kernel,
+             c.pasta ? "openkal, a network of the program's own; nat via pasta, proxy via SOCKS5h relay"
+                     : "openkal, a network of the program's own (host, none, SOCKS5h proxy)", ""},
             {"DeviceGate", true, Enforced::Kernel, "openkal, a null device, random numbers and the terminal", ""},
             {"ExecTracer", c.seccomp, Enforced::Kernel, "seccomp user notification (observe=full)", ""},
         };

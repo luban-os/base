@@ -42,6 +42,8 @@ struct HomeView {
     fs::path run_dir(std::string_view name) const { return run_root() / name; }
     fs::path state_dir() const { return home / "state"; }
     fs::path caps_cache() const { return state_dir() / "isolation-caps.json"; }
+    // The /etc/resolv.conf of a network that pasta joins (luban.subos.network's place_resolver).
+    fs::path nat_resolver() const { return state_dir() / "nat-resolv.conf"; }
     // Requests waiting for the owner's approval (design §8.2), hidden inside.
     fs::path requests_dir(std::string_view name) const { return state_dir() / "subos" / name / "requests"; }
     // The name the session's broker listens at (a mcpplibs.os channel, session

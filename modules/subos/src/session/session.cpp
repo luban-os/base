@@ -199,9 +199,8 @@ nlohmann::json to_json(const Launch& l) {
                         {"root_view", l.root_view}};
     if (l.timeout) j["timeout_ms"] = l.timeout->count();
     if (l.within) {
-        auto places = nlohmann::json::array();
-        for (const auto& p : l.within->places) places.push_back({{"at", p.at}, {"from", p.from.generic_string()}, {"write", p.write}});
-        j["within"] = {{"places", std::move(places)}, {"network", l.within->network}, {"work", l.within->work}, {"view", l.view.generic_string()}};
+        j["within"] = luban::subos::confine::to_json(*l.within);
+        j["within"]["view"] = l.view.generic_string();
     }
     if (l.broker_policy) j["broker_policy"] = luban::subos::policy::to_handed(*l.broker_policy);
     return j;
@@ -233,11 +232,7 @@ std::expected<Launch, std::string> launch_from_json(const nlohmann::json& j) {
         l.rw_paths = j.at("rw_paths").get<std::vector<std::string>>();
         l.root_view = j.value("root_view", nlohmann::json());
         if (auto w = j.find("within"); w != j.end()) {
-            auto& within = l.within.emplace();
-            for (const auto& p : w->at("places"))
-                within.places.push_back({p.at("at").get<std::string>(), p.at("from").get<std::string>(), p.at("write").get<bool>()});
-            within.network = w->at("network").get<bool>();
-            within.work = w->at("work").get<std::string>();
+            l.within = luban::subos::confine::within_from_json(*w);
             l.view = w->at("view").get<std::string>();
         }
         if (auto t = j.find("timeout_ms"); t != j.end())
@@ -344,12 +339,11 @@ ExecResult join(const luban::subos::HomeView& home, std::string_view instance, c
     return result;
 }
 
-std::vector<std::string> in_private_network(const std::vector<std::string>& argv) {
-    const auto ids = luban::subos::door::user_ids();
-    std::vector<std::string> out{luban::platform::get_executable_path().string(), "__netns", std::to_string(ids.uid),
-                                 std::to_string(ids.gid), "--"};
-    out.insert(out.end(), argv.begin(), argv.end());
-    return out;
+std::vector<std::string> in_private_network(std::vector<std::string> argv) {
+    // The user namespace too: an administrator's bwrap makes one only when asked, and a network that
+    // belongs to the system's own is nobody's to join.
+    if (!argv.empty()) argv.insert(std::next(argv.begin()), {"--unshare-user", "--unshare-net"});
+    return argv;
 }
 
 bool stop(const luban::subos::HomeView& home, std::string_view instance) {
