@@ -86,7 +86,8 @@ std::string prompt(std::string_view kind, std::string_view persist, std::string_
 
 // The same, for a login shell and after `su -`: etc/profile.d/luban.sh (sh,
 // bash) and etc/fish/conf.d/luban.fish (fish, which reads no PS1), from
-// LUBAN_KIND and LUBAN_PERSIST, each written when missing (machine state: an
+// LUBAN_KIND, LUBAN_PERSIST and LUBAN_HOST (`run`: the host's commands can be
+// started from here, `[luban <-> host]`), each written when missing (machine state: an
 // edit stays). With them etc/fish/conf.d/luban-greeting.fish: the system, its
 // edition and its version where fish names itself, and the two commands a
 // newcomer needs. Returns what was written, relative to `etc`.

@@ -304,10 +304,12 @@ std::string prompt(std::string_view kind, std::string_view persist, std::string_
 std::expected<std::vector<std::string>, std::string> ensure_prompt_script(const fs::path& etc) {
     static constexpr std::string_view sh = R"SH(# Where you are, in the prompt (Luban OS part 3 7.2): [luban] a system that
 # shares the host's kernel, <luban> one with its own, :temp / :home when it
-# keeps less than everything. Machine state: edit freely; an upgrade never
-# rewrites it.
+# keeps less than everything, [luban <-> host] when commands of the host can
+# be started from here (LUBAN_HOST=run). Machine state: edit freely; an upgrade
+# never rewrites it.
 if [ -n "$LUBAN_KIND" ]; then
     case "$LUBAN_PERSIST" in none) __lk=:temp __lc=31 ;; home) __lk=:home __lc=33 ;; *) __lk= __lc= ;; esac
+    [ "$LUBAN_HOST" = run ] && __lk="$__lk <-> host"
     if [ "$LUBAN_KIND" = machine ]; then __lm="<luban$__lk>"; : "${__lc:=35}"; else __lm="[luban$__lk]"; : "${__lc:=36}"; fi
     __lp=
     if [ -z "$NO_COLOR" ] && [ "$LUBAN_COLOR" != 0 ]; then
@@ -321,8 +323,9 @@ fi
     // prompt it has.
     static constexpr std::string_view fish = R"FISH(# Where you are, in the prompt (Luban OS part 3 7.2): [luban] a system that
 # shares the host's kernel, <luban> one with its own, :temp / :home when it
-# keeps less than everything. Machine state: edit freely; an upgrade never
-# rewrites it.
+# keeps less than everything, [luban <-> host] when commands of the host can
+# be started from here (LUBAN_HOST=run). Machine state: edit freely; an upgrade
+# never rewrites it.
 if set -q LUBAN_KIND; and status is-interactive
     functions -q _luban_prompt; or functions -c fish_prompt _luban_prompt
     function fish_prompt
@@ -336,6 +339,7 @@ if set -q LUBAN_KIND; and status is-interactive
             case '*'
                 test "$LUBAN_KIND" = machine; and set colour 35
         end
+        test "$LUBAN_HOST" = run; and set keep "$keep <-> host"
         set -l mark "[luban$keep]"
         test "$LUBAN_KIND" = machine; and set mark "<luban$keep>"
         if test -z "$NO_COLOR"; and test "$LUBAN_COLOR" != 0
