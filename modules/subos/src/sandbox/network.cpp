@@ -2,11 +2,34 @@ module luban.subos.network;
 
 import std;
 import luban.platform;
+import luban.subos.home_view;
 
 namespace luban::subos::network {
 
 namespace net = luban::platform::network;
 using Clock = std::chrono::steady_clock;
+
+std::string resolver_for_nat(std::string_view host) {
+    std::string out = std::format("nameserver {}\n", RESOLVER);
+    for (const auto part : std::views::split(host, '\n')) {
+        const std::string_view line(part.begin(), part.end());
+        std::istringstream words{std::string(line)};
+        std::string key, value;
+        words >> key >> value;
+        if (key.empty() || key.starts_with('#') || key.starts_with(';')) continue;
+        if (key == "nameserver" && (value.starts_with("127.") || value == "::1")) continue;
+        out.append(line).append("\n");
+    }
+    return out;
+}
+
+void place_resolver(const HomeView& home) {
+    std::ifstream in("/etc/resolv.conf", std::ios::binary);
+    const std::string host{std::istreambuf_iterator<char>(in), {}};
+    std::error_code ec;
+    std::filesystem::create_directories(home.state_dir(), ec);
+    luban::platform::write_file_atomic(home.nat_resolver().string(), resolver_for_nat(host));
+}
 
 std::expected<Proxy, std::string> parse_proxy(std::string_view url) {
     constexpr std::string_view PREFIX { "socks5h://" };

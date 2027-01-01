@@ -8,6 +8,7 @@ import luban.subos.boundary;
 import luban.subos.caps;
 import luban.subos.confine;
 import luban.subos.home_view;
+import luban.subos.network;
 import luban.subos.places;
 import luban.subos.policy;
 import luban.subos.spec;
@@ -241,6 +242,13 @@ UTest SubosPlaces__OpenkalIsTakenWhereItHoldsAllThatIsAsked{"SubosPlaces.Openkal
     const auto nat = compiled(pasta, Net::Nat), proxy = compiled(caps(true, true), Net::Proxy);
     expect(nat && nat->backend == sp::Backend::Openkal && nat->net_nat && nat->unshare_net);
     expect(proxy && proxy->backend == sp::Backend::Openkal && proxy->net_proxy && proxy->unshare_net);
+    // Names are asked of the address pasta answers at: the host's resolver is often on its loopback, out of reach there.
+    luban::subos::network::place_resolver(view);
+    const auto asks = compiled(pasta, Net::Nat);
+    expect(asks && std::ranges::count(asks->mounts, "/etc/resolv.conf", &sp::MountOp::dst) == 1);
+    expect(asks && std::ranges::contains(asks->mounts, sp::MountOp{MountKind::RoBind, view.nat_resolver().generic_string(), "/etc/resolv.conf"}));
+    expect(eq(luban::subos::network::resolver_for_nat("# by hand\nnameserver 127.0.0.53\nnameserver 9.9.9.9\nnameserver ::1\noptions edns0\nsearch lan\n"),
+              "nameserver 169.254.1.1\nnameserver 9.9.9.9\noptions edns0\nsearch lan\n"));
     // Without pasta it says so, and which package has it.
     const auto alone = compiled(caps(true, false), Net::Nat);
     const auto& without = alone ? alone->degraded : alone.error().missing;

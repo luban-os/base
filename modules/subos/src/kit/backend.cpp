@@ -350,6 +350,10 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
         s.env["XLINGS_SUBOS_LIB"] = windows ? (i.instance_dir / "lib").string() : posix(i.instance_dir / "lib");
     }
     impl.finish(i, home, caps, grant_env, s);
+    if (const auto names = home.nat_resolver(); s.net_nat && i.exists(posix(names))) {
+        std::erase_if(s.mounts, [](const sp::MountOp& m) { return m.dst == "/etc/resolv.conf"; });
+        s.mounts.push_back({sp::MountKind::RoBind, posix(names), "/etc/resolv.conf"});
+    }
     // The clipboard grants (Luban OS design part 2 §9.2b): the names programs
     // already call for a clipboard -- wl-copy, wl-paste, xclip, xsel -- first
     // on PATH, linked by session-init to the session's xlings, which reaches

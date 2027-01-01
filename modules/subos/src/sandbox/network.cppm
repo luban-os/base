@@ -2,6 +2,7 @@ export module luban.subos.network;
 
 import std;
 import luban.platform;
+import luban.subos.home_view;
 
 export namespace luban::subos::network {
 
@@ -47,6 +48,15 @@ public:
     void tick(const std::function<bool(const Event&)>& audit);
     void stop();
 };
+
+// A program in a network of its own asks for names at this address, where pasta answers with the host's
+// resolver. The host's own is often one on its loopback (systemd-resolved's 127.0.0.53), which is out of
+// reach from there.
+inline constexpr std::string_view RESOLVER { "169.254.1.1" };
+// The host's configuration for such a network: RESOLVER first, without what is on a loopback.
+std::string resolver_for_nat(std::string_view host);
+// Written where the sandbox is given it from (HomeView::nat_resolver), before one with net=nat is compiled.
+void place_resolver(const HomeView& home);
 
 // Runs in a dedicated process inside an already private, loopback-only netns.
 // Sends accepted fds over the private control channel; never opens an uplink.

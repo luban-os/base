@@ -4,6 +4,7 @@ import std;
 import luban.platform;
 import luban.subos.spec;
 import luban.subos.session;
+import luban.subos.network;
 
 namespace luban::subos::backend::provider {
 
@@ -89,7 +90,7 @@ std::vector<std::string> pasta_args(const luban::subos::spec::SandboxSpec& s,
     // own loopback, unless granted (design §19, §21.2).
     if (s.publish.empty()) a.insert(a.end(), {"-t", "none"});
     for (const auto& p : s.publish) a.insert(a.end(), {"-t", p});
-    a.insert(a.end(), {"-u", "none"});
+    a.insert(a.end(), {"-u", "none", "--dns-forward", std::string(luban::subos::network::RESOLVER)});
     if (!s.host_loopback) a.insert(a.end(), {"-T", "none", "-U", "none", "--no-map-gw"});
     return a;
 }
