@@ -2,6 +2,7 @@ module luban.subos.confine;
 
 import std;
 import luban.platform;
+import nlohmann.json;
 import mcpplibs.os;
 
 namespace luban::subos::confine {
@@ -26,16 +27,14 @@ std::optional<std::filesystem::path> program_of(const std::string& name,
     return os::env::find_executable(name, path);
 }
 
-// pasta joins the network of the namespace the backend made, named by the user namespace that owns
-// it: the backend's first program is in a second one where the sandbox has one (a policy that lets
-// nothing inside make more, a /dev of its own), and from there that network is another's. It
-// returns once the network is up, and stays in the background.
-std::expected<void, std::string> join_network(const Nat& nat, std::uint64_t backend,
+// pasta joins the network `inside` is in, whoever made it, named by the user namespace that owns it: the
+// program is in a second one where its sandbox has one (openkal's always, bwrap's where nothing inside may
+// make more), and from there that network is another's. It returns once the network is up, and stays in the
+// background.
+std::expected<void, std::string> join_network(const Nat& nat, std::uint64_t inside,
                                               const std::vector<std::pair<std::string, std::string>>& env,
                                               std::chrono::milliseconds within) {
-    const auto inside = first_child(backend);
-    if (!inside) return std::unexpected("the backend started nothing in its namespace");
-    const auto owner = luban::platform::stream_of_descriptor(luban::platform::network_owner(*inside));
+    const auto owner = luban::platform::stream_of_descriptor(luban::platform::network_owner(inside));
     if (!owner) return std::unexpected("the sandbox has no network of its own for pasta to join");
     const auto program = nat.pasta.empty() ? std::nullopt : program_of(nat.pasta.front(), env);
     if (!program) return std::unexpected("pasta is not found");
@@ -43,7 +42,7 @@ std::expected<void, std::string> join_network(const Nat& nat, std::uint64_t back
     p.program = *program;
     p.args.assign(nat.pasta.begin() + 1, nat.pasta.end());
     p.args.insert(p.args.end(), {"--userns", std::format("/proc/{}/fd/{}", luban::platform::get_pid(), luban::platform::descriptor_of(owner)),
-                                 std::to_string(*inside)});
+                                 std::to_string(inside)});
     p.in = p.out = p.err = os::process::stdio::null;
     // What it says is asked for only where it fails: in the background it has let go of its error stream.
     auto said = os::channel::stream::pipe();
@@ -102,10 +101,23 @@ Started::Started(os::channel::endpoint channel, Unit unit) : channel_(std::move(
 
 Started::~Started() { unit_.end_unit(); }
 
+nlohmann::json to_json(const Within& within) {
+    auto places = nlohmann::json::array();
+    for (const auto& p : within.places) places.push_back({{"at", p.at}, {"from", p.from.generic_string()}, {"write", p.write}});
+    return {{"places", std::move(places)}, {"network", within.network}, {"work", within.work}};
+}
+
+Within within_from_json(const nlohmann::json& j) {
+    Within within{.network = j.at("network").get<bool>(), .work = j.at("work").get<std::string>()};
+    for (const auto& p : j.at("places"))
+        within.places.push_back({p.at("at").get<std::string>(), p.at("from").get<std::string>(), p.at("write").get<bool>()});
+    return within;
+}
+
 std::expected<Started, std::string> start(Start s) {
     if (s.argv.empty() || s.argv.front().empty()) return std::unexpected("nothing to start");
     if (s.nat && os::host() != os::platform::linux) return std::unexpected("a namespace's network is joined on Linux only");
-    if (s.nat && s.within) return std::unexpected("the network of a start openkal holds is its own or the system's");
+    if (s.nat && s.within && s.within->network) return std::unexpected("the system's network is joined by nobody");
     auto ends = os::channel::endpoint::pair();
     if (!ends) return std::unexpected("no channel: " + ends.error().message());
     auto& [mine, theirs] = *ends;
@@ -161,7 +173,11 @@ std::expected<Started, std::string> start(Start s) {
                                      : "the confined program ended before it arrived");
     }
     if (s.nat) {
-        if (const auto joined = join_network(*s.nat, backend->id(), s.env, s.setup); !joined) {
+        // What openkal holds is the program itself; a backend's program is its first child.
+        const auto inside = s.within ? std::optional(backend->id()) : first_child(backend->id());
+        const auto joined = inside ? join_network(*s.nat, *inside, s.env, s.setup)
+                                   : std::unexpected(std::string("the backend started nothing in its namespace"));
+        if (!joined) {
             settle();
             backend->end_unit();
             return std::unexpected(joined.error());

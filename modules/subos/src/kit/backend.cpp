@@ -131,8 +131,11 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
         else unmet.push_back({"net", backend_name + " cannot isolate the network",
                               "xlings self doctor --isolation", i.need("net")});
     } else if (i.net.mode == luban::subos::policy::Net::Nat || i.net.mode == luban::subos::policy::Net::Proxy) {
-        if (kernel && !impl.own_namespaces) {
-            // Said by what it lacks.
+        if (i.environment) {
+            // Neither is set up before the program runs: it would have the system's network, or none that works.
+            unmet.push_back({"net", std::format("a declared environment's program is started as it is, and {} is set up before a program runs",
+                                                luban::subos::policy::to_string(i.net.mode)),
+                             "net = \"none\" or \"host\", or a SubOS entered by `xlings subos use`", luban::subos::policy::Need::Must});
         } else if (kernel && i.net.mode == luban::subos::policy::Net::Nat && caps.pasta) {
             s.unshare_net = true;
             s.net_nat = true;
@@ -146,7 +149,7 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
         } else if (i.net.mode == luban::subos::policy::Net::Nat) {
             unmet.push_back({"net", "net=nat needs pasta: " + (caps.pasta_missing.empty()
                                  ? std::string("pasta (passt) is not installed") : caps.pasta_missing),
-                             "install passt (e.g. apt install passt), or --net none for no network",
+                             caps.pasta_missing.empty() || caps.pasta_missing.contains("not installed") ? "xlings install passt" : "--net none for no network",
                              i.need("net")});
         } else if (caps.platform != "linux") {
             unmet.push_back({"net", "net=proxy requires a Linux network namespace", "--net none",

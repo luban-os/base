@@ -331,7 +331,8 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
     // write the moment the sandbox is let go on.
     const auto fs_since = fs::file_time_type::clock::now();
     luban::subos::confine::Start start;
-    start.argv = L.pasta.empty() ? L.argv : in_private_network(L.argv);
+    // What openkal holds has its own network already.
+    start.argv = L.pasta.empty() || L.within ? L.argv : in_private_network(L.argv);
     for (const auto& [k, v] : L.env) start.env.emplace_back(k, v);
     if (!L.pasta.empty()) start.nat = luban::subos::confine::Nat{L.pasta};
     start.within = L.within;

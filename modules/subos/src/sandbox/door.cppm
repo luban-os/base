@@ -6,6 +6,7 @@ import mcpplibs.os;
 import luban.subos.home_view;
 import luban.subos.ports;
 import luban.subos.tools;
+import luban.subos.confine;
 import luban.platform;
 
 // xlings' use of the host door (design 2026-12-12-host-door-design.md, HD7): the client this
@@ -106,6 +107,7 @@ std::expected<Devices, std::string> devices(std::string_view kind);
 // exchange's two pipes (requests written, answers read).
 struct ConfineStart {
     std::vector<std::string> argv;
+    std::optional<luban::subos::confine::Within> within;   // held by openkal; without it argv is a backend's command
     std::map<std::string, std::string> env;
     std::vector<std::string> pasta;   // net=nat: pasta's command without its target
     std::string proxy_url;            // net=proxy
