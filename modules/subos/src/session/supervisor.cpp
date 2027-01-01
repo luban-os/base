@@ -171,8 +171,15 @@ struct Joiner {
     std::optional<std::chrono::steady_clock::time_point> deadline;
     bool timed_out{false};
     std::string argv0;
+    nlohmann::json told;    // its command, as `who` is answered
     std::chrono::steady_clock::time_point started{};
 };
+
+nlohmann::json command_told(std::int64_t number, const nlohmann::json& request) {
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch());
+    return {{"number", number}, {"argv", request.value("argv", nlohmann::json::array())},
+            {"tty", request.value("tty", false)}, {"since_ms", now.count()}};
+}
 
 struct Brokered {
     std::uint64_t who{0};
@@ -324,6 +331,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
     const bool tty = !L.detached && os::terminal::interactive(os::terminal::stream::in);
     if (tty) L.env[std::string(wire::kTtyEnv)] = "1";
     else L.env.erase(std::string(wire::kTtyEnv));
+    L.env[std::string(kCommandEnv)] = std::format("{}/0", info.id);
     if (proxyBridge) L.env[std::string(wire::kProxyEnv)] = "1";
     else L.env.erase(std::string(wire::kProxyEnv));
 
@@ -480,6 +488,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
 
     std::vector<Joiner> joiners;
     std::vector<Brokered> brokered;
+    std::optional<nlohmann::json> main_told;    // the command the session was started for, while it runs
     std::int64_t next_id = 1;
     std::optional<os::process::exit_status> status;
     bool control_open = true;
@@ -691,7 +700,12 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
                 }
                 break;
             }
+            if (op == "main-started") {
+                main_told = command_told(0, m.json);
+                break;
+            }
             if (op == "main-ended") {
+                main_told.reset();
                 raw.reset();   // the mode this terminal had comes back
                 break;
             }
@@ -779,10 +793,25 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
             auto& m = event->message;
             const auto op = m.json.value("op", "");
             if (op == "ping") {
-                wire::send(*it->peer, to_json(info));
+                auto said = to_json(info);
+                said.erase("isolation");    // the record's; longer than a message may be
+                wire::send(*it->peer, said);
+            } else if (op == "who") {
+                auto commands = nlohmann::json::array();
+                if (main_told) commands.push_back(*main_told);
+                for (const auto& c : joiners)
+                    if (c.peer && c.exec_id) commands.push_back(c.told);
+                wire::send_whole(*it->peer, {{"session", info.id}, {"commands", std::move(commands)}});
             } else if (op == "stop") {
-                audit({{"event", "session-stop-requested"}, {"session", info.id}});
-                if (!status) sandbox->backend().terminate();
+                const auto grace = std::clamp(std::chrono::milliseconds(m.json.value("grace_ms", kGrace.count())),
+                                              std::chrono::milliseconds(0), kMostGrace);
+                audit({{"event", "session-stop-requested"}, {"session", info.id}, {"grace_ms", grace.count()}});
+                if (!status) {
+                    // session-init asks each to end and goes with the last; whoever asks again may shorten the grace.
+                    (void)tell_init({{"op", "stop"}});
+                    const auto by = std::chrono::steady_clock::now() + grace;
+                    kill_at = kill_at ? std::min(*kill_at, by) : by;
+                }
                 wire::send(*it->peer, {{"ok", true}});
             } else if (op == "end" && it->exec_id) {
                 tell_init({{"op", "end"}, {"id", *it->exec_id}});
@@ -796,7 +825,9 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
                 std::string cwd = m.json.value("cwd", "");
                 if (cwd.empty()) cwd = L.default_cwd;
                 const auto id = next_id++;
+                env[std::string(kCommandEnv)] = std::format("{}/{}", info.id, id);
                 it->exec_id = id;
+                it->told = command_told(id, m.json);
                 it->started = std::chrono::steady_clock::now();
                 it->argv0 = argv_j[0].is_string() ? argv_j[0].get<std::string>() : "";
                 if (auto t = m.json.value("timeout_ms", 0LL); t > 0)
@@ -881,7 +912,7 @@ std::optional<Info> prepared_(const luban::subos::HomeView& home, Launch& L) {
     if (L.trace_exec) L.env["XLINGS_SESSION_TRACE"] = "1";
     if (L.trace_net) L.env["XLINGS_SESSION_NET_TRACE"] = "1";
     return Info{ .instance = L.instance, .id = new_id(), .supervisor_pid = luban::platform::get_pid(),
-                 .started = luban::journal::utc_now(), .backend = L.backend, .digest = L.digest,
+                 .started = luban::journal::utc_now(), .backend = L.backend, .digest = L.digest, .isolation = L.isolation,
                  .ttl = L.ttl, .detached = L.detached, .persist = L.persist.empty() ? std::string("all") : L.persist };
 }
 

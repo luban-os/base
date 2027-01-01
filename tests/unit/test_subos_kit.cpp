@@ -109,6 +109,64 @@ UTest SubosKit__AGrantIsHeldToThePresetsLimit{"SubosKit.AGrantIsHeldToThePresets
     expect(eq(refused.error().missing.front().fix, "xlings subos info"));
 }};
 
+UTest SubosBoundary__ARunningOneIsHeldAgainstWhatIsAskedFor{"SubosBoundary.ARunningOneIsHeldAgainstWhatIsAskedFor", tag{"area:subos"}, clause{"SUBOS-BOUNDARY-DIFFERENCES"}, [] {
+    namespace bd = luban::subos::boundary;
+    using Kind = sp::MountKind;
+    const std::array<fs::path, 1> tools{"/h/data/xpkgs"};
+    const sp::SandboxSpec base{.backend = sp::Backend::Openkal,
+                               .mounts = {{Kind::RoBind, "/usr", "/usr"}, {Kind::RoBind, "/h/data/xpkgs/git/2.1", "/opt/git"}, {Kind::Bind, "/h/me", "/home/me"},
+                                          {Kind::Tmpfs, "", "/home/me/.ssh"}},
+                               .unshare_pid = true, .unshare_net = true, .disable_userns = true, .clear_env = true};
+    const auto held = [&](const auto& change_running, const auto& change_asked) {
+        auto running = base, asked = base;
+        change_running(running); change_asked(asked);
+        return bd::differences(running.describe(), asked.describe(), tools);
+    };
+    const auto same = [](sp::SandboxSpec&) {};
+    // One thing is otherwise, and whether the running one is the weaker for it.
+    const auto one = [&](std::string_view what, bool weaker, const auto& running, const auto& asked) {
+        const auto found = held(running, asked);
+        expect(fatal(eq(found.size(), std::size_t{1}))) << what;
+        expect(eq(found[0].what, what) && eq(found[0].weaker, weaker)) << what << ": " << found[0].running << " / " << found[0].asked;
+        return found[0];
+    };
+    expect(held(same, same).empty());
+    expect(held(same, [](auto& s) { s.argv = {"/bin/sh"}; s.env = {{"A", "1"}}; s.cwd = "/x"; s.degraded = {{"audio", "", ""}}; }).empty()) << "what each call has its own of";
+
+    // Another version of a tool, as after an update: said, and no weaker. The same of any other path of the host is.
+    const auto newer = one("mount", false, same, [](auto& s) { s.mounts[1].src = "/h/data/xpkgs/git/2.2"; });
+    expect(eq(newer.running, "ro-bind /h/data/xpkgs/git/2.1 at /opt/git") && eq(newer.asked, "ro-bind /h/data/xpkgs/git/2.2 at /opt/git"));
+    one("mount", true, [](auto& s) { s.mounts[1].src = "/h/data/xpkgs-of-others"; }, same);
+    // What the settings no longer give is still given, or given to be written; the other way round it gives less.
+    one("mount", true, same, [](auto& s) { s.mounts.erase(s.mounts.begin() + 2); });
+    one("mount", true, same, [](auto& s) { s.mounts[2].kind = Kind::RoBind; });
+    one("mount", false, [](auto& s) { s.mounts[2].kind = Kind::RoBind; }, same);
+    one("mount", false, same, [](auto& s) { s.mounts.push_back({Kind::Bind, "/srv", "/srv"}); });
+    // What hides a place.
+    one("mount", true, [](auto& s) { s.mounts.pop_back(); }, same);
+    one("mount", false, same, [](auto& s) { s.mounts.pop_back(); });
+    one("mounts", true, [](auto& s) { std::swap(s.mounts[2], s.mounts[3]); }, same);
+
+    one("network", true, [](auto& s) { s.unshare_net = false; }, same);
+    one("network", false, same, [](auto& s) { s.unshare_net = false; });
+    one("network", true, [](auto& s) { s.net_nat = true; s.publish = {"8080:80"}; }, [](auto& s) { s.net_nat = true; });
+    one("boundary", true, [](auto& s) { s.backend = sp::Backend::Landlock; }, same);
+    one("boundary", false, [](auto& s) { s.backend = sp::Backend::Bwrap; }, same);
+    const auto fence = [](std::vector<fs::path> dirs) { return [dirs](auto& s) { s.backend = sp::Backend::Landlock; s.landlock_rw = dirs; }; };
+    one("landlock_rw", true, fence({"/a", "/b"}), fence({"/a"}));
+    one("landlock_rw", false, fence({"/a"}), fence({"/a", "/b"}));
+    one("unshare.user", true, same, [](auto& s) { s.unshare_user = true; });
+    one("disable_userns", true, [](auto& s) { s.disable_userns = false; }, same);
+    one("disable_userns", false, same, [](auto& s) { s.disable_userns = false; });
+    one("hostname", false, same, [](auto& s) { s.hostname = "other"; });
+
+    // What is not known here is not taken for as strong: a word of a later release, a record without a description.
+    auto later = base.describe();
+    later["sealed"] = true;
+    expect(bd::differences(base.describe(), later)[0].weaker && bd::differences(later, base.describe())[0].weaker);
+    expect(eq(bd::differences({}, base.describe())[0].what, "isolation") && bd::differences({}, base.describe())[0].weaker);
+}};
+
 UTest SubosBoundary__OneOfThreeWordsWhateverHoldsIt{"SubosBoundary.OneOfThreeWordsWhateverHoldsIt", tag{"area:subos"}, clause{"SUBOS-BOUNDARY-SAID"}, [] {
     namespace bd = luban::subos::boundary;
     const auto said = [](sp::SandboxSpec s) { return bd::to_json(bd::of(s)); };

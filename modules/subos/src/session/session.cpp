@@ -49,6 +49,21 @@ std::expected<ch::endpoint, os::errc> reach(const luban::subos::HomeView& home, 
     return std::move(*peer);
 }
 
+// One request to a supervisor and its answer, which comes at once; one that hangs is waited for five seconds.
+// `whole`: the answer may be larger than a message.
+std::optional<nlohmann::json> ask(ch::endpoint reached, const nlohmann::json& request, bool whole = false) {
+    auto peer = std::make_shared<ch::endpoint>(std::move(reached));
+    if (!wire::send(*peer, request)) return std::nullopt;
+    auto answer = std::make_shared<std::promise<std::optional<nlohmann::json>>>();
+    auto heard = answer->get_future();
+    std::thread([peer, answer, whole] {
+        if (whole) return answer->set_value(wire::receive_whole(*peer));
+        auto m = wire::receive(*peer);
+        answer->set_value(m ? std::optional(std::move(m->json)) : std::nullopt);
+    }).detach();
+    return heard.wait_for(std::chrono::seconds(5)) == std::future_status::ready ? heard.get() : std::nullopt;
+}
+
 // ── COMPAT: 2027.4 -- a supervisor started by an xlings before 2026.12 ─────────
 //
 // A session outlives an update of the xlings that started it (`self update` while it runs): its
@@ -168,7 +183,7 @@ void stop(const luban::subos::HomeView& home, std::string_view instance) {
 nlohmann::json to_json(const Info& i) {
     return {{"instance", i.instance}, {"id", i.id}, {"supervisor_pid", i.supervisor_pid},
             {"sandbox_pid", i.sandbox_pid}, {"started", i.started}, {"backend", i.backend},
-            {"digest", i.digest}, {"ttl", i.ttl}, {"detached", i.detached}, {"persist", i.persist}};
+            {"digest", i.digest}, {"isolation", i.isolation}, {"ttl", i.ttl}, {"detached", i.detached}, {"persist", i.persist}};
 }
 
 Info info_from_json(const nlohmann::json& j) {
@@ -180,6 +195,7 @@ Info info_from_json(const nlohmann::json& j) {
     i.started = j.value("started", "");
     i.backend = j.value("backend", "");
     i.digest = j.value("digest", "");
+    i.isolation = j.value("isolation", nlohmann::json());
     i.ttl = j.value("ttl", 0);
     i.detached = j.value("detached", false);
     i.persist = j.value("persist", std::string("all"));
@@ -188,7 +204,7 @@ Info info_from_json(const nlohmann::json& j) {
 
 nlohmann::json to_json(const Launch& l) {
     nlohmann::json j = {{"instance", l.instance}, {"argv", l.argv}, {"env", l.env},
-                        {"backend", l.backend}, {"digest", l.digest}, {"spec", l.spec},
+                        {"backend", l.backend}, {"digest", l.digest}, {"isolation", l.isolation}, {"spec", l.spec},
                         {"audit_required", l.audit_required}, {"exec_env", l.exec_env},
                         {"env_pass", l.env_pass}, {"default_cwd", l.default_cwd}, {"ttl", l.ttl},
                         {"detached", l.detached}, {"persist", l.persist},
@@ -215,6 +231,7 @@ std::expected<Launch, std::string> launch_from_json(const nlohmann::json& j) {
         l.env = j.at("env").get<std::map<std::string, std::string>>();
         l.backend = j.at("backend").get<std::string>();
         l.digest = j.at("digest").get<std::string>();
+        l.isolation = j.value("isolation", nlohmann::json());
         l.spec = j.at("spec");
         l.audit_required = j.at("audit_required").get<bool>();
         l.exec_env = j.at("exec_env").get<std::map<std::string, std::string>>();
@@ -346,24 +363,35 @@ std::vector<std::string> in_private_network(std::vector<std::string> argv) {
     return argv;
 }
 
-bool stop(const luban::subos::HomeView& home, std::string_view instance) {
+std::optional<std::vector<Command>> who(const luban::subos::HomeView& home, std::string_view instance) {
+    auto reached = reach(home, instance);
+    if (!reached) return std::nullopt;
+    const auto said = ask(std::move(*reached), {{"op", "who"}}, true);
+    if (!said || !said->contains("commands") || !said->at("commands").is_array()) return std::nullopt;
+    const char* mark = std::getenv(std::string(kCommandEnv).c_str());
+    const std::string mine = mark ? mark : "";
+    std::vector<Command> out;
+    for (const auto& one : said->at("commands")) {
+        Command c{.number = one.value("number", std::int64_t{0}), .tty = one.value("tty", false),
+                  .since = std::chrono::system_clock::time_point(std::chrono::milliseconds(one.value("since_ms", std::int64_t{0})))};
+        for (const auto& word : one.value("argv", nlohmann::json::array()))
+            if (word.is_string()) c.argv.push_back(word.get<std::string>());
+        c.here = mine == std::format("{}/{}", said->value("session", ""), c.number);
+        out.push_back(std::move(c));
+    }
+    std::ranges::sort(out, {}, &Command::number);
+    return out;
+}
+
+bool stop(const luban::subos::HomeView& home, std::string_view instance, std::chrono::milliseconds grace) {
     auto info = find(home, instance);
     if (!info) return false;
-    if (auto reached = reach(home, instance)) {
-        // Asked, and the answer waited for a while: the supervisor answers at once, and one that
-        // hangs is left to the end below.
-        auto peer = std::make_shared<ch::endpoint>(std::move(*reached));
-        if (wire::send(*peer, {{"op", "stop"}})) {
-            auto answered = std::make_shared<std::promise<void>>();
-            auto heard = answered->get_future();
-            std::thread([peer, answered] { (void)wire::receive(*peer); answered->set_value(); }).detach();
-            (void)heard.wait_for(std::chrono::seconds(5));
-        }
-    } else {
-        compat::stop(home, instance);
-    }
     using namespace std::chrono_literals;
-    for (int i = 0; i < 100 && find(home, instance); ++i) std::this_thread::sleep_for(50ms);
+    grace = std::clamp<std::chrono::milliseconds>(grace, 0ms, kMostGrace);
+    if (auto reached = reach(home, instance)) (void)ask(std::move(*reached), {{"op", "stop"}, {"grace_ms", grace.count()}});
+    else compat::stop(home, instance);
+    for (const auto until = std::chrono::steady_clock::now() + grace + 5s; std::chrono::steady_clock::now() < until && find(home, instance);)
+        std::this_thread::sleep_for(50ms);
     // Its sandbox ended outright, through the host door, when the supervisor did not end it.
     if (find(home, instance)) {
         (void)luban::subos::door::end_program(static_cast<std::uint64_t>(info->sandbox_pid), std::chrono::milliseconds(0));

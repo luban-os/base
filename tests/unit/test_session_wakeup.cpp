@@ -125,6 +125,9 @@ UTest SessionMessages__PacketSizingPreservesBoundariesAndDescriptorsAndRejectsTr
 UTest SessionWakeup__AColdChildExitsWithoutWaitingForTheControlPollTick{"SessionWakeup.AColdChildExitsWithoutWaitingForTheControlPollTick", tag{"area:subos"}, clause{"SES-SUPERVISOR"}, only{mcpplibs::mtest::platform::linux}, resource{"serial:cpu"}, [] {
     if constexpr (!tk::is_linux) skip((std::ostringstream{} << "session-init is implemented on Linux").str());
     Init init{{"--", "/bin/sh", "-c", "/bin/sleep 0.025; exit 7"}};
+    const auto begun = init.reply(5000);
+    expect(fatal(static_cast<bool>(begun)));
+    expect(eq((*begun)["op"], "main-started") && eq((*begun)["argv"][0], "/bin/sh") && !(*begun)["tty"].get<bool>());
     // A /proc file of a process reaped between its open and its read is
     // gone, as one that no longer opens: libstdc++ throws on the read's ESRCH
     // ("basic_filebuf::underflow error reading the file: No such process").

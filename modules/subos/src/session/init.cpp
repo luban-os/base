@@ -62,6 +62,12 @@ struct Running {
         if (unit) { if (outright) unit->kill(); else unit->terminate(); }
         else if (pty_pid > 0) luban::platform::send_signal_group(pty_pid, outright ? sig::kill : sig::terminate);
     }
+    // The session ends: a program is asked to, and one on a terminal is told that the terminal goes. A shell that
+    // somebody types at lets a request to end pass, and passes this on to what it started.
+    void hang_up() const {
+        if (unit) unit->terminate();
+        else if (pty_pid > 0) luban::platform::send_signal_group(pty_pid, sig::hangup);
+    }
     // Its last output reaches the caller's terminal before the caller hears that it ended --
     // bounded: a background job of the command may hold the terminal open for longer.
     void drained() const {
@@ -406,12 +412,13 @@ int session_init(std::span<const std::string> args) {
             return started.error().value("code", kExitSetup);
         }
         main_command = std::move(*started);
+        (void)wire::send(control, {{"op", "main-started"}, {"argv", main_argv}, {"tty", tty}});
     }
 
     std::map<std::int64_t, Running> joined;
     auto last_activity = std::chrono::steady_clock::now();
     bool control_open = true;
-
+    bool stopping = false;    // what runs was told that the session ends, and is waited for
     auto end_all = [&](bool outright) {
         for (auto& [id, r] : joined) r.end(outright);
         if (main_command && !main_status) main_command->end(outright);
@@ -420,7 +427,7 @@ int session_init(std::span<const std::string> args) {
     while (true) {
         if ((main_argv.empty() || main_status) && joined.empty()) {
             if (!main_argv.empty()) return main_status->shell_code();
-            if (!control_open) return 0;
+            if (!control_open || stopping) return 0;
             if (ttl > 0 && std::chrono::steady_clock::now() - last_activity >= std::chrono::seconds(ttl))
                 return 0;
         }
@@ -453,7 +460,9 @@ int session_init(std::span<const std::string> args) {
         auto& m = event->message;
         const auto op = m.json.value("op", "");
         const auto id = m.json.value("id", std::int64_t{0});
-        if (op == "exec" && m.streams.size() == 3 && id > 0) {
+        if (op == "exec" && stopping) {
+            (void)wire::send(control, {{"id", id}, {"error", "the session ends"}, {"code", kExitSetup}});
+        } else if (op == "exec" && m.streams.size() == 3 && id > 0) {
             std::vector<std::string> argv;
             for (auto& a : m.json.value("argv", nlohmann::json::array())) if (a.is_string()) argv.push_back(a.get<std::string>());
             std::map<std::string, std::string> env;
@@ -483,8 +492,9 @@ int session_init(std::span<const std::string> args) {
         } else if (op == "kill" || op == "end") {
             if (auto it = joined.find(id); it != joined.end()) it->second.end(op == "kill");
         } else if (op == "stop") {
-            end_all(false);
-            return 0;
+            stopping = true;
+            for (auto& [_, r] : joined) r.hang_up();
+            if (main_command && !main_status) main_command->hang_up();
         }
     }
 }

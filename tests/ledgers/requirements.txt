@@ -61,6 +61,17 @@ SES-JOIN-TERMINAL
 # use / exec join a running session of the same instance
 SES-JOIN
 
+# what runs in a session is told outside it: each command, since when, whether it is on a terminal,
+# and which of them the asker runs in
+SES-WHO
+
+# a session that is ended asks each command to end, waits for them as long as was said, and is ended
+# outright after that
+SES-STOP-ASKS
+
+# the description a session was started with is kept in its record
+SES-ISOLATION-KEPT
+
 # a detached session's supervisor is a program the starting command starts (`xlings
 # __session-supervise`, no terminal, its output the session log), handed the launch and the root
 # view on the channel at its input; nothing of it crosses as a function
@@ -450,6 +461,10 @@ KIT-ENVIRONMENT
 # how an environment is held is one of three words on every system -- agreed, kernel, separate -- with
 # what the kernel holds and what was asked and is held otherwise beside it (opensubos 16.3, 16.6)
 SUBOS-BOUNDARY-SAID
+
+# a running environment is held against what a call asks for thing by thing, and each is said to be
+# weaker or not; what is not known counts as weaker
+SUBOS-BOUNDARY-DIFFERENCES
 
 # an ELF file is read in every class and byte order: its interpreter, search paths, soname and needed libraries
 OKELF-READ
