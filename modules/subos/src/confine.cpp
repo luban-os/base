@@ -41,9 +41,11 @@ std::expected<void, std::string> join_network(const Nat& nat, std::uint64_t insi
     os::process::spawn_options p;
     p.program = *program;
     p.args.assign(nat.pasta.begin() + 1, nat.pasta.end());
-    p.args.insert(p.args.end(), {"--userns", std::format("/proc/{}/fd/{}", luban::platform::get_pid(), luban::platform::descriptor_of(owner)),
-                                 std::to_string(inside)});
-    p.in = p.out = p.err = os::process::stdio::null;
+    // The namespace is its input: what this program holds open is not pasta's to open where pasta has fewer
+    // rights, as it does for an administrator.
+    p.args.insert(p.args.end(), {"--userns", "/proc/self/fd/0", std::to_string(inside)});
+    p.out = p.err = os::process::stdio::null;
+    p.in_stream = &owner;
     // What it says is asked for only where it fails: in the background it has let go of its error stream.
     auto said = os::channel::stream::pipe();
     if (said) p.err_stream = &said->second;
