@@ -229,6 +229,24 @@ UTest RootEtc__TheShellsSayWhereOneIs{"RootEtc.TheShellsSayWhereOneIs", [] {
     expect(again.has_value() && again->empty());
 }};
 
+// The mark of the prompt: the system, what it keeps, and whether the host's commands can be started from it.
+UTest RootEtc__ThePromptSaysThatTheHostsCommandsCanBeStarted{"RootEtc.ThePromptSaysThatTheHostsCommandsCanBeStarted", [] {
+    if constexpr (!tk::is_posix) skip((std::ostringstream{} << "the script is sh's").str());
+    const std::filesystem::path etc = temp_dir() / "etc";
+    expect(fatal(luban::subos::root_etc::ensure_prompt_script(etc).has_value()));
+    const auto mark = [&](std::string_view env) {
+        const auto out = etc / "prompt";
+        const auto line = std::format("env -i PATH=\"$PATH\" TERM=dumb {} sh -c '. \"$0\"; printf %s \"$PS1\"' '{}' > '{}'", env,
+                                      (etc / "profile.d/luban.sh").string(), out.string());
+        expect(fatal(std::system(line.c_str()) == 0)) << line;
+        return tk::read_file(out);
+    };
+    expect(eq(mark("LUBAN_KIND=system"), "[luban] \\u@\\h:\\w\\$ "));
+    expect(eq(mark("LUBAN_KIND=system LUBAN_HOST=run"), "[luban <-> host] \\u@\\h:\\w\\$ "));
+    expect(eq(mark("LUBAN_KIND=machine LUBAN_PERSIST=home LUBAN_HOST=run"), "<luban:home <-> host> \\u@\\h:\\w\\$ "));
+    expect(eq(mark("LUBAN_KIND=system LUBAN_HOST=read"), "[luban] \\u@\\h:\\w\\$ "));
+}};
+
 UTest SubosRootfs__MachineStateIsFilledNeverOverwritten{"SubosRootfs.MachineStateIsFilledNeverOverwritten", tag{"area:subos"}, clause{"ROOT-ETC-FACTORY"}, [] {
     if constexpr (!tk::is_posix) skip((std::ostringstream{} << "root trees are Linux").str());
     Tmp t("etc");
