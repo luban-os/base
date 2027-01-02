@@ -689,18 +689,21 @@ RunResult Home::xlings(RunOptions o) const {
 bool Home::seed_sandbox_backend() const {
     // Elsewhere the sandbox is home-redirect and needs no binary.
     if constexpr (!is_linux) return true;
-    for (const auto& candidate : {env_or("XLINGS_TEST_BWRAP"),
-                                  std::string("/usr/lib/xlings/bwrap"),
-                                  std::string("/usr/bin/bwrap"),
-                                  std::string("/usr/local/bin/bwrap")}) {
-        if (candidate.empty() || !fs::exists(candidate)) continue;
-        auto dest = dir_ / "data" / "xpkgs" / "xim-x-bwrap" / "0.0.0-host" / "bin";
-        std::error_code ec;
-        fs::create_directories(dest, ec);
-        fs::copy_file(candidate, dest / "bwrap", fs::copy_options::overwrite_existing, ec);
-        if (!ec) return true;
-    }
-    return false;
+    // The first of these this machine has, as the payload of the package.
+    const auto seeded = [&](std::string_view package, std::string_view program, std::initializer_list<std::string> places) {
+        for (const auto& candidate : places) {
+            if (candidate.empty() || !fs::exists(candidate)) continue;
+            const auto dest = dir_ / "data" / "xpkgs" / std::format("xim-x-{}", package) / "0.0.0-host" / "bin";
+            std::error_code ec;
+            fs::create_directories(dest, ec);
+            fs::copy_file(candidate, dest / program, fs::copy_options::overwrite_existing, ec);
+            if (!ec) return true;
+        }
+        return false;
+    };
+    // The network's part is asked for by `cap::pasta`, where a case needs it.
+    seeded("passt", "pasta", {"/usr/bin/pasta", "/usr/local/bin/pasta"});
+    return seeded("bwrap", "bwrap", {env_or("XLINGS_TEST_BWRAP"), "/usr/lib/xlings/bwrap", "/usr/bin/bwrap", "/usr/local/bin/bwrap"});
 }
 
 // ── Failure capture and results ──────────────────────────────────────

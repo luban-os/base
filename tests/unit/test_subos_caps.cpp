@@ -1,6 +1,8 @@
 import luban.testkit;
 import std;
 import luban.subos.caps;
+import luban.subos.home_view;
+import luban.subos.ports;
 
 import mcpplibs.mtest;
 
@@ -29,4 +31,17 @@ fi
     luban::subos::caps::probe_bwrap(candidate);
     expect(!static_cast<bool>(candidate.usable));
     expect(ne(candidate.probe_output.find("namespace denied by fixture"), std::string::npos));
+}};
+
+UTest SubosCaps__PastaIsThePackagesAndNotTheMachines{"SubosCaps.PastaIsThePackagesAndNotTheMachines", tag{"area:subos"}, clause{"SUBOS-NAT-BY-THE-PACKAGE"}, only{mcpplibs::mtest::platform::linux}, [] {
+    auto home = tk::Home::isolated("caps-pasta");
+    const luban::subos::HomeView view{home.dir()};
+    std::string why;
+    // This machine may have one of its own.
+    expect(!luban::subos::caps::locate_pasta(view, luban::subos::Ports{}, why).has_value());
+    expect(ne(why.find("not installed"), std::string::npos)) << why;
+    const auto payload = home.dir() / "data" / "xpkgs" / "xim-x-passt" / "1.0.0" / "bin" / "pasta";
+    tk::write_file(payload, "#!/bin/sh\n");
+    if (!fs::exists("/dev/net/tun")) skip("/dev/net/tun is missing");
+    expect(luban::subos::caps::locate_pasta(view, luban::subos::Ports{}, why) == payload) << why;
 }};

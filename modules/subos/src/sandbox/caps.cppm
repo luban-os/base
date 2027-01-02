@@ -69,8 +69,7 @@ std::optional<Backend> locate_bwrap(const luban::subos::HomeView& home, const lu
 std::optional<Backend> payload_bwrap(const luban::subos::HomeView& home);
 std::optional<Backend> locate_proot(const luban::subos::HomeView& home, const luban::subos::Ports& ports);
 
-// pasta (from passt) for net=nat: the payload, then the host's at the two
-// usual paths when it is not a shim. Usable only with /dev/net/tun.
+// pasta (from passt) for net=nat: the payload's. Usable only with /dev/net/tun.
 std::optional<fs::path> locate_pasta(const luban::subos::HomeView& home, const luban::subos::Ports& ports, std::string& why_not);
 
 // `bwrap --unshare-user --ro-bind / / -- /bin/true`; fills usable / probe_output,

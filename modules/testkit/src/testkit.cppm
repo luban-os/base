@@ -143,8 +143,9 @@ public:
                      std::chrono::milliseconds timeout = std::chrono::seconds(120)) const;
     RunResult xlings(RunOptions options) const;   // argv without the binary
 
-    // Place a sandbox backend this host already has into the home, so a
-    // sandbox test does not download one. Returns false when there is none.
+    // Place a sandbox backend this host already has into the home, and the
+    // pasta that joins its network, so a sandbox test does not download them.
+    // Returns false when there is no backend.
     bool seed_sandbox_backend() const;
 
     // Keep the directory after the test (set automatically on failure).
