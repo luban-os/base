@@ -95,7 +95,7 @@ UTest HttpUnanswered__ACallerEndsAWaitForTheFirstByte{"HttpUnanswered.ACallerEnd
 // reports the declared address's answer; the other sources are counted.
 UTest HttpUnanswered__AnAnsweredSourceIsAskedOnceAndTheDeclaredOneIsReported{"HttpUnanswered.AnAnsweredSourceIsAskedOnceAndTheDeclaredOneIsReported", [] {
     const auto answer = [](const std::string& url, const fs::path&) -> http::DownloadFileResult {
-        if (url.starts_with("https://declared")) return {.error = "HTTP 404", .failure = http::FailureKind::Source};
+        if (url.starts_with("https://declared")) return {.error = "HTTP 404", .failure = http::FailureKind::Source, .status = 404};
         return {.error = "Connection failed", .failure = http::FailureKind::Transfer, .answered = false};
     };
     // The declared address first: the mirror is tried after it.
@@ -109,4 +109,10 @@ UTest HttpUnanswered__AnAnsweredSourceIsAskedOnceAndTheDeclaredOneIsReported{"Ht
     const auto second = ask({"https://mirror/x", "https://declared/x"}, answer, "https://declared/x");
     expect(second.result.error == "HTTP 404 (1 other source failed)");
     expect(eq(second.attempts.at("https://declared/x"), 1));
+
+    // A server failing for a moment (503) is asked again in every round.
+    const auto moment = ask({"https://declared/x"}, [](const auto&, const auto&) {
+        return http::DownloadFileResult{.error = "HTTP 503", .failure = http::FailureKind::Source, .status = 503};
+    }, "https://declared/x");
+    expect(eq(moment.attempts.at("https://declared/x"), 3));
 }};

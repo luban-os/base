@@ -297,6 +297,7 @@ DownloadFileResult download_once(const std::string& url, const std::filesystem::
         .lastModified = result.lastModified,
         .failure = kind,
         .answered = kind != FailureKind::Transfer || result.statusCode > 0 || result.bytesWritten > 0,
+        .status = static_cast<int>(result.statusCode),
     };
 }
 
@@ -488,9 +489,10 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
             // A stalled attempt means this host is throttled for us right
             // now — retrying it would burn another full window.
             if (r.error.rfind("stalled:", 0) == 0) exhausted[i] = true;
-            // A source that answered with an error status (404, 502) has given its answer: the next round would
-            // have the same one, so it is not asked again for this download.
-            if (r.failure == FailureKind::Source) exhausted[i] = true;
+            // A source that answered that the file is not there (a 4xx status) has given its answer: the next round
+            // would have the same one. A server failing for a moment (5xx, 408, 429) is asked again.
+            if (r.failure == FailureKind::Source && r.status >= 400 && r.status < 500 && r.status != 408 && r.status != 429)
+                exhausted[i] = true;
             answered = answered || r.answered;
             if (r.answered) continue;
             silent[i] += std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();

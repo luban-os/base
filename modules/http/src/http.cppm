@@ -58,6 +58,8 @@ struct DownloadFileResult {
     FailureKind failure { FailureKind::None };
     // Whether anything came from the source: false for a connection that was not made, or carried nothing.
     bool answered { true };
+    // The HTTP status the server answered with; zero when it did not answer with one.
+    int status { 0 };
 };
 
 struct DownloadOptions {
