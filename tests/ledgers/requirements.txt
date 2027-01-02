@@ -173,11 +173,6 @@ ROOT-SWITCH-SCALE
 # doctor's terminal ends them
 ELEVATION-NOBODY-TO-ASK
 
-# a Luban system on Linux is made in the system prefix domain (/xlings): it shares no payload with
-# the host's SubOS, its paths name no host user, luban finds its files in the domain's private
-# home, and a system made before is moved there by `luban upgrade -y` with its /etc, /home, /root,
-# /var and own packages
-DOMAIN-LUBAN-SYSTEM
 
 # a program the system starts for a person is an entry of files -- a unit of systemd, a property list of launchd, a file in
 # the Startup folder -- read back as it was made, with its command whatever is in it, one for a name, and taken back;
