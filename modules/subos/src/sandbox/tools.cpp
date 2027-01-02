@@ -47,8 +47,10 @@ const std::vector<Entry>& table() {
         {{"proot", "proot"}, "xim-x-proot",
          {{Source::Payload, "bin"}, {Source::Runtimedir, "proot"},
           {Source::Host, "/usr/bin/proot"}, {Source::Host, "/usr/local/bin/proot"}}},
-        {{"pasta", "passt"}, "xim-x-passt",
-         {{Source::Payload, "bin"}, {Source::Host, "/usr/bin/pasta"}, {Source::Host, "/usr/local/bin/pasta"}}},
+        // The package's alone. A distribution's copy comes with the distribution's policy for it: SELinux moves it
+        // into a domain of its own (pasta_t), which may not look at a namespace that a person's program made, and
+        // every start with net=nat ended there (xlings#837). The package's runs with the rights of who starts it.
+        {{"pasta", "passt"}, "xim-x-passt", {{Source::Payload, "bin"}}},
         // The Luban host machine on a Mac (part 4 §6.6): its volume, a
         // case-sensitive APFS sparse image, made and attached by the system's
         // hdiutil; its tree unpacked by the system's tar. The machine itself is

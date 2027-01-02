@@ -520,3 +520,6 @@ PLATFORM-COPY-BENEATH
 # a sandbox openkal holds itself: its mounts are directories, a program started in it finds those and nothing else and
 # reaches no program outside, and it is taken before a backend's program wherever it holds all that is asked
 SUBOS-HELD-BY-OPENKAL
+# pasta, which joins the network of net=nat, is the package's and not the machine's: a distribution's copy is held by the
+# distribution's policy for it (SELinux: pasta_t) and refused what a start asks of it (xlings#837)
+SUBOS-NAT-BY-THE-PACKAGE
