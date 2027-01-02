@@ -33,6 +33,8 @@ void close_fds(std::vector<int>& fds) {
 
 bool send_signal(int, int) { return false; }
 bool send_signal_group(int, int) { return false; }
+bool adopt_orphans() { return false; }
+bool end_descendants() { return false; }
 int route_signals(std::initializer_list<int>, std::initializer_list<int>) { return -1; }
 std::vector<int> pending_signals() { return {}; }
 void ignore_signals(std::initializer_list<int>) {}

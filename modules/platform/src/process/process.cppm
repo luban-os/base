@@ -32,6 +32,13 @@ bool send_signal(int pid, int signal);
 // To every process of the group `pgid` leads.
 bool send_signal_group(int pgid, int signal);
 
+// WHAT A PROGRAM STARTED AND LEFT BEHIND. A program that goes into a session of its own is in no group of its
+// starter's, and is found by its descent. From `adopt_orphans` on, one whose starter ended is this program's child
+// (Linux; false elsewhere, and nothing changes). `end_descendants` ends all that descends from this program by
+// force and collects it, within about a second; true: nothing is left.
+bool adopt_orphans();
+bool end_descendants();
+
 // Signals delivered as bytes on a pipe, so a poll loop sees them: `forward`
 // are caught, `ignore` ignored. One pipe per process; the descriptor to poll
 // is returned (-1 when the pipe could not be made).

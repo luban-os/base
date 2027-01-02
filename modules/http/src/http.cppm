@@ -58,11 +58,17 @@ struct DownloadFileResult {
     FailureKind failure { FailureKind::None };
     // Whether anything came from the source: false for a connection that was not made, or carried nothing.
     bool answered { true };
+    // The HTTP status the server answered with; zero when it did not answer with one.
+    int status { 0 };
 };
 
 struct DownloadOptions {
     std::filesystem::path destFile;
     std::vector<std::string> urls;          // primary + fallbacks, tried in order
+    // The address the package declares, when it is not the first of `urls` (a mirror may be tried first). What a
+    // failed download reports is its answer; the other sources are counted, not reported: a mirror's "connection
+    // failed" says nothing of why the file was not taken. Empty means `urls[0]`.
+    std::string declaredUrl;
     int retryCount        { 3 };
     // How long a source may take to answer, all its attempts together: one that is refused at once is asked again, one
     // that is silent for this long is given up for good (`onUnanswered`).

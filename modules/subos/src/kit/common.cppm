@@ -42,7 +42,7 @@ void explicit_env(const in::Intent& i, sp::SandboxSpec& s, std::string_view conf
 std::string view_path(const HomeView& home, const fs::path& person, std::string_view instance);
 
 // The environment, directory and command of a view of the host (bwrap,
-// fake, proot): the instance's home, the home's shims first on PATH.
+// fake): the instance's home, the home's shims first on PATH.
 void view_finish(const in::Intent& i, const HomeView& home, const std::map<std::string, std::string>& grant_env,
                  sp::SandboxSpec& s);
 

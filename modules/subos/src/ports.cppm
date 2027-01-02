@@ -11,12 +11,16 @@ export namespace luban::subos {
 namespace fs = std::filesystem;
 
 struct Ports {
-    // Install a sandbox backend package ("bwrap", "proot") into the home.
+    // Install a sandbox backend package ("bwrap") into the home.
     std::function<std::expected<void, std::string>(std::string_view package)> install_backend;
 
     // When `path` is an xlings shim, the home that owns it. A backend binary
     // found on a host path must not be another home's shim.
     std::function<std::optional<fs::path>(const fs::path& path)> shim_owner;
+
+    // The image this program is, as a file okrun starts: with `__held-start` it starts another held to its
+    // places where this program's own openkal cannot (luban.subos.held). None where there is no such file.
+    std::function<std::optional<fs::path>()> own_image;
 };
 
 }  // namespace luban::subos

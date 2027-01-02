@@ -103,7 +103,8 @@ jobs:
       - run: bash tools/ci/run.sh out/${{ matrix.arch }}
 
   # The repositories that use base, at the branch that is worked on, built with the base that is under test: their manifests name a
-  # commit of it, which is replaced here. A change that breaks one of them is seen here.
+  # commit of it, which is replaced here. A change that breaks one of them is seen here; where it goes together with a
+  # change of the dependent, that one is on a branch of the same name there, and the two are built together.
   dependents:
     needs: lint
     runs-on: ubuntu-24.04
@@ -117,10 +118,20 @@ jobs:
           - { repo: luban-os/xdesk,    ref: eco/split, build: "mcpp build -p xdesk-app && mcpp test --no-run" }
           - { repo: luban-os/luban,    ref: main,      build: "mcpp build --workspace --target x86_64-openkal" }
     steps:
+      - name: Choose the branch
+        id: at
+        env:
+          REPO: ${{ matrix.repo }}
+          REF: ${{ matrix.ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          if [ -n "$HEAD" ] && git ls-remote --exit-code --heads "https://github.com/$REPO.git" "refs/heads/$HEAD"; then REF=$HEAD; fi
+          echo "ref=$REF" | tee -a "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
         with:
           repository: ${{ matrix.repo }}
-          ref: ${{ matrix.ref }}
+          ref: ${{ steps.at.outputs.ref }}
 
       - name: Install xlings and the build tools (xlings.toml)
         run: |

@@ -19,10 +19,6 @@ export namespace luban::subos::backend::provider {
 // descriptor is handed to bwrap by its number.
 std::vector<std::string> bwrap_argv(const luban::subos::spec::SandboxSpec& s);
 
-// `proot -r <root> --bind=... --cwd=... <argv>`. proot has no read-only bind
-// and no namespaces: it is a view, not a boundary.
-std::vector<std::string> proot_argv(const luban::subos::spec::SandboxSpec& s);
-
 // The environment the backend process is started with: exactly spec.env
 // when the spec clears it, otherwise `inherited` with spec.env on top.
 std::map<std::string, std::string> process_env(const luban::subos::spec::SandboxSpec& s,

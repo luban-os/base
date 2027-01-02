@@ -16,11 +16,12 @@ luban.subos = { git = "https://github.com/luban-os/base.git", rev = "<commit>" }
 | Package | What it holds |
 |---|---|
 | `specs/` | two specifications only Luban OS uses: `opensal` (a surface) and `openbus` (the bus) |
-| [`subos`](modules/subos) | a system's root, its instance, declaration and policy, the start into a sandbox, images and carriers |
+| [`subos`](modules/subos) | a system's root, its instance, declaration and policy, the start into a sandbox, disk images |
 | [`platform`](modules/platform) | what a program asks of its system beyond `mcpplibs.os`, one unit per system |
 | [`hostdoor`](modules/hostdoor), [`hostdoor-host`](modules/hostdoor-host) | the two ends of the host door, by which a system reaches its host |
 | [`xbus`](modules/xbus) | the implementation of openbus, and its program |
 | [`archive`](modules/archive), [`git`](modules/git), [`http`](modules/http), [`okelf`](modules/okelf), [`sha`](modules/sha) | archives, repositories, downloads, ELF files, digests |
+| [`autostart`](modules/autostart) | a program the system starts for a person, at login or when the computer starts |
 | [`climodel`](modules/climodel), [`diag`](modules/diag), [`guard`](modules/guard), [`i18n`](modules/i18n), [`term`](modules/term) | a command line, a problem told, a yes, words, a terminal's screen |
 | [`journal`](modules/journal), [`telemetry`](modules/telemetry), [`runtime`](modules/runtime), [`testkit`](modules/testkit) | what happened, what a program says of itself, cancellation, what tests share |
 

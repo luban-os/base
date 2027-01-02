@@ -27,7 +27,7 @@ inline constexpr std::string_view kNameInside = "/run/xlings/broker";
 // A machine's agent, and a supervisor started by an xlings before 2026.12:
 // a local socket (COMPAT: 2027.4 for the supervisor's).
 inline constexpr std::string_view kSocketInside = "/run/xlings/broker.sock";
-// Where a sandbox without a view of its own (Landlock) finds it: the host
+// Where a start that nothing holds finds it: the host
 // path, named by this variable.
 inline constexpr std::string_view kSocketEnv = "XLINGS_BROKER_SOCKET";
 inline constexpr int kExitPending = 75;      // EX_TEMPFAIL: waiting for approval

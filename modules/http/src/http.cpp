@@ -297,6 +297,7 @@ DownloadFileResult download_once(const std::string& url, const std::filesystem::
         .lastModified = result.lastModified,
         .failure = kind,
         .answered = kind != FailureKind::Transfer || result.statusCode > 0 || result.bytesWritten > 0,
+        .status = static_cast<int>(result.statusCode),
     };
 }
 
@@ -414,6 +415,8 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
     std::vector<bool> exhausted(opts.urls.size(), false);
     std::vector<double> silent(opts.urls.size(), 0);   // how long each was waited for without an answer
     bool answered = false;                             // one of them did
+    // Each source's last failure: the declared address's is what a failed download reports.
+    std::vector<std::pair<std::string, FailureKind>> failed(opts.urls.size());
     for (int round = 0; round <= opts.retryCount; ++round) {
         bool anyLive = false;
         for (std::size_t i = 0; i < opts.urls.size(); ++i) {
@@ -447,6 +450,7 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
                     }
                     lastErr = landed->error;
                     lastKind = landed->kind;
+                    failed[i] = {lastErr, lastKind};
                     answered = true;
                     if (opts.onUrlAttemptFailed) opts.onUrlAttemptFailed(url, lastErr);
                     std::filesystem::remove(opts.destFile, ec);
@@ -463,6 +467,7 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
                 }
                 lastErr = verdict;
                 lastKind = FailureKind::Source;
+                failed[i] = {lastErr, lastKind};
                 answered = true;
                 if (opts.onUrlAttemptFailed) opts.onUrlAttemptFailed(url, verdict);
                 std::filesystem::remove(opts.destFile, ec);
@@ -478,11 +483,16 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
             }
             lastErr = r.error;
             lastKind = r.failure == FailureKind::None ? FailureKind::Transfer : r.failure;
+            failed[i] = {lastErr, lastKind};
             if (opts.onUrlAttemptFailed) opts.onUrlAttemptFailed(url, r.error);
             std::filesystem::remove(opts.destFile, ec);
             // A stalled attempt means this host is throttled for us right
             // now — retrying it would burn another full window.
             if (r.error.rfind("stalled:", 0) == 0) exhausted[i] = true;
+            // A source that answered that the file is not there (a 4xx status) has given its answer: the next round
+            // would have the same one. A server failing for a moment (5xx, 408, 429) is asked again.
+            if (r.failure == FailureKind::Source && r.status >= 400 && r.status < 500 && r.status != 408 && r.status != 429)
+                exhausted[i] = true;
             answered = answered || r.answered;
             if (r.answered) continue;
             silent[i] += std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
@@ -496,7 +506,18 @@ DownloadFileResult download_file(const DownloadOptions& opts) {
                 std::chrono::milliseconds(500 * (round + 1)));
         }
     }
-    return {.success = false, .error = lastErr, .failure = lastKind, .answered = answered};
+    // The declared address's answer is what is reported; the other sources are counted.
+    std::size_t declared = 0;
+    if (!opts.declaredUrl.empty())
+        for (std::size_t i = 0; i < opts.urls.size(); ++i)
+            if (opts.urls[i] == opts.declaredUrl) declared = i;
+    std::size_t others = 0;
+    for (std::size_t i = 0; i < failed.size(); ++i)
+        if (i != declared && !failed[i].first.empty()) ++others;
+    std::string error = failed[declared].first.empty() ? lastErr : failed[declared].first;
+    const FailureKind kind = failed[declared].first.empty() ? lastKind : failed[declared].second;
+    if (others > 0) error += std::format(" ({} other source{} failed)", others, others == 1 ? "" : "s");
+    return {.success = false, .error = error, .failure = kind, .answered = answered};
 }
 
 double probe_latency(const std::string& url, int timeoutMs) {

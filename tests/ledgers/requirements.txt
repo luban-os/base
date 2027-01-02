@@ -65,6 +65,14 @@ SES-JOIN
 # and which of them the asker runs in
 SES-WHO
 
+# a command of a session that has ended, or is at its limit, leaves no program behind it: what it started and did not
+# wait for is the session's first program's, and ends with the session where no name space of its own ends it
+SES-LEFTOVERS
+
+# a session in the background that is started for a command is there when that has started and ends with it; where it cannot
+# be started there is none, and why is said
+SES-COMMAND
+
 # a session that is ended asks each command to end, waits for them as long as was said, and is ended
 # outright after that
 SES-STOP-ASKS
@@ -169,18 +177,15 @@ ROOT-SWITCH-SCALE
 # doctor's terminal ends them
 ELEVATION-NOBODY-TO-ASK
 
-# a Luban system on Linux is made in the system prefix domain (/xlings): it shares no payload with
-# the host's SubOS, its paths name no host user, luban finds its files in the domain's private
-# home, and a system made before is moved there by `luban upgrade -y` with its /etc, /home, /root,
-# /var and own packages
-DOMAIN-LUBAN-SYSTEM
 
-# a carrier's machine (WSL 2, a Mac's host machine) that reports another release than the client's
-# Linux build is given that build by the host (granted read-only, its files replaced by rename; no
-# network there) before it is called; a failure is not recorded as tried, refuses the call with
-# its reason, and is tried again next time; a newer guest is left as it is; the guest brings its
-# userland to its revision when probed
-CARRIER-GUEST-CURRENT
+# a program the system starts for a person is an entry of files -- a unit of systemd, a property list of launchd, a file in
+# the Startup folder -- read back as it was made, with its command whatever is in it, one for a name, and taken back;
+# a file of that name that is somebody's own is left
+AUTOSTART-FILES
+
+# an entry that files alone do not give is refused with what a person can do instead: before a login where that takes an
+# administrator, and wherever nothing starts programs for a person; what is still to be done for it is named
+AUTOSTART-REFUSED
 
 # a filesystem's type is the mount table's name for its device (9p2000.L answers statfs with the
 # far side's type); 9p, virtiofs, NFS, SMB and FUSE are another machine's; a private directory of
@@ -512,6 +517,11 @@ GIT-FAILURE
 # every wait for a remote ends at the bound the caller gave or when it asks to stop
 GIT-BOUNDS
 
+# the machine's git configuration is read where git reads it: the person's and the system's file, the file a variable
+# names in the place of either (none, where there is none), and the pairs of the environment before every file; the
+# address that is recorded is the one that was asked, and no file but the clone's own is written
+GIT-CONFIG
+
 # a copy into an instance's own tree and out of it holds one set of rules on every system: a
 # destination that ends in a separator or names a directory receives the file inside it, a part on
 # the way that is a link off the tree refuses the copy, a link at the destination is replaced
@@ -520,6 +530,16 @@ PLATFORM-COPY-BENEATH
 # a sandbox openkal holds itself: its mounts are directories, a program started in it finds those and nothing else and
 # reaches no program outside, and it is taken before a backend's program wherever it holds all that is asked
 SUBOS-HELD-BY-OPENKAL
+
+# where the kernel holds a start without a name space, a file of the host's that is only read and is put in the place of
+# another is found by the programs that run: by every command that is started after it, and by the others within a moment
+SUBOS-FILES-FOLLOWED
+
+# where nothing holds a program it is told by its environment what is its own -- a home, a directory for
+# what is temporary, the commands of the environment -- in one form on every system, and each thing that is
+# not held is said with its reason; a package that would hold it is asked for first, and a start that has to
+# be held is refused
+SUBOS-AGREED
 # pasta, which joins the network of net=nat, is the package's and not the machine's: a distribution's copy is held by the
 # distribution's policy for it (SELinux: pasta_t) and refused what a start asks of it (xlings#837)
 SUBOS-NAT-BY-THE-PACKAGE

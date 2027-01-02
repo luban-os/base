@@ -30,10 +30,10 @@ three. Headers and calls differ per system, and an image's C library answers som
 | Part | What it answers | Uses |
 |---|---|---|
 | `specs/` | [openbus](../specs/openbus/SPEC.md), a bus; [opensal](../specs/opensal/SPEC.md), a surface | `std` |
-| `sha`, `archive`, `okelf`, `http`, `git`, `climodel`, `diag`, `guard`, `journal`, `testkit` and others | one thing each | `platform`, in part |
+| `sha`, `archive`, `okelf`, `http`, `git`, `autostart`, `climodel`, `diag`, `guard`, `journal`, `testkit` and others | one thing each | `platform`, in part |
 | `hostdoor`, `hostdoor-host` | the door's protocol; what a host system answers | `mcpplibs.os` |
 | `platform` | what a program asks of a system beyond `mcpplibs.os`, a unit each | `runtime`, `hostdoor` |
-| `subos` | instances, policy, roots, sandboxes, sessions, images, carriers | `platform`, `hostdoor`, `okelf`, `journal`, `sha` |
+| `subos` | instances, policy, roots, sandboxes, sessions, images | `platform`, `hostdoor`, `okelf`, `journal`, `sha` |
 | `xbus` | openbus's router, node library and program | `openbus`, `telemetry` |
 
 ## How it goes
@@ -43,6 +43,9 @@ A confined start, for a session (`modules/subos/src/session/supervisor.cpp`) or 
 1. `confine::start` (`modules/subos/src/confine.cpp`) starts a backend's command, or the program itself, as one unit.
 2. The program inside calls `confine::arrive`: over the channel at its input it says it is there, and waits.
 3. `start` then runs pasta into the new namespace if asked, and lets it go on. One that is late is ended.
+
+Where the system gives no name space, okrun runs the client's own image in the place of a backend's command, and that image
+starts the program (`modules/subos/src/backend/held.cpp`): only a loader at an address of its own can give a program its names.
 
 A host question (`modules/subos/src/sandbox/door.cpp`) is answered in process natively; an image asks a program it names.
 
@@ -68,5 +71,6 @@ A host question (`modules/subos/src/sandbox/door.cpp`) is answered in process na
 
 - Nothing checks that two repositories use a package, or which of base's packages may use which.
 - The rule is about imports only: `subos` knows an xlings home's layout and names `xlings` commands in messages.
-- Kernel isolation and proxy network sessions are Linux only; on macOS and Windows a root runs through a carrier.
+- A start is held by the kernel on Linux, by name spaces or, without them, by Landlock from 6.2 on. On macOS and Windows a
+  session is told what is its own, and says that nothing holds it. A network of a start's own needs a name space.
 - Ledgers are judged on Linux and Windows, not macOS; of the images, only `xbus`'s are built here.

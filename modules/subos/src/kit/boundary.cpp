@@ -18,10 +18,9 @@ std::string_view to_string(Boundary b) {
 Held of(const spec::SandboxSpec& s) {
     Held held{.otherwise = s.degraded};
     // A backend with a view of its own shows the program nothing else (its mounts are the kernel's);
-    // the write fence leaves reading free; the others are a view the program may leave.
+    // the others are told what is theirs.
     const bool shows = s.backend == spec::Backend::Bwrap || s.backend == spec::Backend::Openkal;
     if (shows) held.by_kernel.emplace_back("files");
-    if (s.backend == spec::Backend::Landlock) held.by_kernel.emplace_back("writes");
     if (s.unshare_pid) held.by_kernel.emplace_back("programs");
     if (s.unshare_net) held.by_kernel.emplace_back("network");
     if (shows && s.unshare_pid) held.boundary = Boundary::Kernel;
@@ -38,9 +37,7 @@ Held agreed(std::string why, std::string fix) {
 
 Held best(const caps::Caps& caps) {
     if (caps.openkal || (caps.bwrap && caps.bwrap->usable)) return {.boundary = Boundary::Kernel, .by_kernel = {"files", "programs", "network"}};
-    Held held;
-    if (caps.landlock_abi > 0) held.by_kernel.emplace_back("writes");
-    return held;
+    return agreed(caps.openkal_missing, caps.openkal_fix);
 }
 
 namespace {
@@ -120,8 +117,7 @@ std::vector<Difference> differences(const json& running, const json& asked, std:
         const auto backend = spec::backend_named(d.value("backend", ""));
         return backend ? of({.backend = *backend, .unshare_pid = d.value("unshare", json::object()).value("pid", false)}).boundary : Boundary::Agreed;
     };
-    const bool another = running.value("backend", "") != asked.value("backend", "");
-    if (another)
+    if (running.value("backend", "") != asked.value("backend", ""))
         out.push_back({"boundary", running.value("backend", ""), asked.value("backend", ""), level(running) < level(asked)});
     // Where the exit or a port is another one the network is another, whichever reaches more.
     if (network_of(running) != network_of(asked))
@@ -140,10 +136,8 @@ std::vector<Difference> differences(const json& running, const json& asked, std:
     for (const auto& name : names) {
         if (std::ranges::contains(kTold, name)) continue;
         const auto has = running.value(name, json()), want = asked.value(name, json());
-        if (has == want || (name == "landlock_rw" && another)) continue;    // the fence's own, and `boundary` says that it is one
-        const bool weaker = std::ranges::contains(kHolds, name) ? want == json(true)
-            : name == "landlock_rw" ? std::ranges::any_of(has, [&](const json& dir) { return !std::ranges::contains(want, dir); })
-                                    : name != "hostname";
+        if (has == want) continue;
+        const bool weaker = std::ranges::contains(kHolds, name) ? want == json(true) : name != "hostname";
         out.push_back({name, said(has), said(want), weaker});
     }
     return out;

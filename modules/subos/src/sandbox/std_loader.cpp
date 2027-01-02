@@ -105,16 +105,6 @@ std::set<std::string> names_in(const fs::path& dir) {
     return out;
 }
 
-std::expected<bool, std::string> link_if_absent(const fs::path& root, const Standard& s, const fs::path& familyInRoot) {
-    const auto dir = at_(root, s.dir);
-    std::error_code ec;
-    if (fs::exists(fs::symlink_status(dir, ec))) return false;
-    // Constant: <home>/abi switches generations underneath it.
-    fs::create_symlink(familyInRoot, dir, ec);
-    if (ec) return std::unexpected(std::format("cannot link {} to {}: {}", dir.string(), familyInRoot.string(), ec.message()));
-    return true;
-}
-
 std::string note(const Standard& s, const Seen& seen) {
     const auto path = s.path().generic_string();
     switch (seen.need) {

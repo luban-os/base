@@ -10,8 +10,7 @@ namespace {
 
 // Where xlings inside a system reaches its broker (luban.subos.broker): a
 // sandbox's bind of the supervisor's name, or a machine's agent at the
-// socket's inside path; a sandbox without a view of its own (Landlock) names
-// the host path.
+// socket's inside path; a start that nothing holds names the host path.
 constexpr std::string_view kNameInside = "/run/xlings/broker";
 constexpr std::string_view kSocketInside = "/run/xlings/broker.sock";
 constexpr std::string_view kSocketEnv = "XLINGS_BROKER_SOCKET";
@@ -86,7 +85,7 @@ Situation measure(const fs::path& home) {
     f.root = luban::subos::door::is_admin();
     std::error_code ec;
     // Written as the lock is: a home this process cannot add to is not its
-    // to write (a Landlock fence says so only when tried).
+    // to write.
     f.writable = !fs::exists(home, ec) || static_cast<bool>(std::ofstream(home / ".xlings.lock", std::ios::app));
     f.read_only = fs::exists(home, ec) && luban::platform::read_only_mount(home).value_or(false);
     if (luban::platform::on_linux()) {

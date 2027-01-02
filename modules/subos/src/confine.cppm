@@ -34,8 +34,10 @@ using held::cannot_hold;
 using held::within;
 // The same as data, for the native program that starts what an image asks it for. Read, another shape than
 // the one written throws what nlohmann.json does.
-nlohmann::json to_json(const Within& within);
-Within within_from_json(const nlohmann::json& j);
+using held::to_json;
+using held::within_from_json;
+using held::kHeldWord;
+using held::starter;
 
 struct Start {
     // The backend's command, the confined program last; or the program itself, by its path in `within`.
@@ -58,10 +60,21 @@ struct Start {
 };
 
 // The unit of a confined start: the backend's process and all it started, or what openkal holds.
+// A program that holds the start for this one (`held::starter`).
+struct Starter {
+    os::process::process starter;
+    std::uint64_t id() const { return starter.id(); }
+    auto wait() { return starter.wait(); }
+    auto try_wait() { return starter.try_wait(); }
+    void terminate() { starter.terminate(); }
+    void kill();
+};
+
 class Unit {
   public:
     explicit Unit(os::process::process backend);
     explicit Unit(held::Unit unit);
+    explicit Unit(Starter starter);
 
     std::uint64_t id() const;
     os::result<os::process::exit_status> wait();
@@ -71,7 +84,7 @@ class Unit {
     void end_unit();       // everything of the unit is ended
 
   private:
-    std::variant<os::process::process, held::Unit> held_by_;
+    std::variant<os::process::process, held::Unit, Starter> held_by_;
 };
 
 // A confined program that was let go on: its channel and its unit. Dropping it ends the unit.

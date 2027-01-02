@@ -69,10 +69,35 @@ std::expected<void, std::string> join_network(const Nat& nat, std::uint64_t insi
     return std::unexpected(std::format("pasta could not join the namespace's network: {}", reason));
 }
 
+// The same start by another program, with this program's streams.
+std::expected<os::process::exit_status, std::string> run_by_starter(const std::vector<std::string>& argv,
+                                                                    const std::vector<std::pair<std::string, std::string>>& env) {
+    os::process::spawn_options o;
+    o.program = argv.front();
+    o.args.assign(argv.begin() + 1, argv.end());
+    o.clear_env = true;
+    for (const auto& [k, v] : env) o.env.emplace_back(k, v);
+    o.in = o.out = o.err = os::process::stdio::inherit;
+    o.bound_lifetime = true;
+    auto spawned = os::process::process::spawn(o);
+    if (!spawned) return std::unexpected(std::format("{} could not be started: {}", argv.front(), spawned.error().message()));
+    auto status = spawned->wait();
+    if (!status) return std::unexpected(std::format("{} could not be waited for: {}", argv.front(), status.error().message()));
+    return *status;
+}
+
 }  // namespace
 
 Unit::Unit(os::process::process backend) : held_by_(std::move(backend)) {}
 Unit::Unit(held::Unit unit) : held_by_(std::move(unit)) {}
+Unit::Unit(Starter starter) : held_by_(std::move(starter)) {}
+
+// What it started is no child of this program's, and a program that is ended by force ends nothing: it is asked first.
+void Starter::kill() {
+    if (!starter.valid()) return;
+    starter.terminate();
+    if (const auto ended = starter.wait_for(std::chrono::seconds(2)); !ended || !*ended) starter.end_unit();
+}
 
 std::uint64_t Unit::id() const {
     return std::visit([](const auto& unit) -> std::uint64_t { return unit.id(); }, held_by_);
@@ -96,6 +121,7 @@ void Unit::kill() {
 
 void Unit::end_unit() {
     if (auto* held = std::get_if<held::Unit>(&held_by_)) return held->kill();
+    if (auto* held = std::get_if<Starter>(&held_by_)) return held->kill();
     if (auto& process = std::get<os::process::process>(held_by_); process.valid()) process.end_unit();
 }
 
@@ -103,23 +129,17 @@ Started::Started(os::channel::endpoint channel, Unit unit) : channel_(std::move(
 
 Started::~Started() { unit_.end_unit(); }
 
-nlohmann::json to_json(const Within& within) {
-    auto places = nlohmann::json::array();
-    for (const auto& p : within.places) places.push_back({{"at", p.at}, {"from", p.from.generic_string()}, {"write", p.write}});
-    return {{"places", std::move(places)}, {"network", within.network}, {"work", within.work}};
-}
-
-Within within_from_json(const nlohmann::json& j) {
-    Within within{.network = j.at("network").get<bool>(), .work = j.at("work").get<std::string>()};
-    for (const auto& p : j.at("places"))
-        within.places.push_back({p.at("at").get<std::string>(), p.at("from").get<std::string>(), p.at("write").get<bool>()});
-    return within;
-}
-
 std::expected<Started, std::string> start(Start s) {
     if (s.argv.empty() || s.argv.front().empty()) return std::unexpected("nothing to start");
     if (s.nat && os::host() != os::platform::linux) return std::unexpected("a namespace's network is joined on Linux only");
     if (s.nat && s.within && s.within->network) return std::unexpected("the system's network is joined by nobody");
+    // Held by another program: that is the backend then, and its own unit ends what it started.
+    const bool by_starter = s.within && !s.within->through.empty();
+    if (by_starter) {
+        if (s.nat) return std::unexpected("there is no namespace here whose network could be joined");
+        s.argv = held::held_by(*s.within, /*channel=*/true, s.argv);
+        s.within.reset();
+    }
     auto ends = os::channel::endpoint::pair();
     if (!ends) return std::unexpected("no channel: " + ends.error().message());
     auto& [mine, theirs] = *ends;
@@ -139,7 +159,7 @@ std::expected<Started, std::string> start(Start s) {
         o.bound_lifetime = s.bound;
         auto spawned = os::process::process::spawn(o);
         if (!spawned) return std::unexpected(spawned.error().message());
-        return Unit(std::move(*spawned));
+        return by_starter ? Unit(Starter{std::move(*spawned)}) : Unit(std::move(*spawned));
     };
     auto backend = s.within ? held::Unit::start(*s.within, s.argv, s.env, &theirs).transform([](held::Unit&& unit) { return Unit(std::move(unit)); })
                             : by_its_backend();
@@ -202,6 +222,7 @@ std::expected<Started, std::string> start(Start s) {
 
 std::expected<os::process::exit_status, std::string> run(const Within& within, const std::vector<std::string>& argv,
                                                          const std::vector<std::pair<std::string, std::string>>& env) {
+    if (!within.through.empty()) return run_by_starter(held::held_by(within, /*channel=*/false, argv), env);
     auto unit = held::Unit::start(within, argv, env);
     if (!unit) return std::unexpected(std::format("{} could not be started: {}", argv.empty() ? "nothing" : argv.front(), unit.error()));
     auto status = unit->wait();

@@ -26,6 +26,9 @@ std::vector<sp::Unmet> lacks(const Caps& caps, const in::Intent& i) {
         const auto need = i.need(dimension);
         out.push_back({std::move(dimension), std::move(reason), by_bwrap(caps), need});
     };
+    if (!caps.openkal_through.empty() && (i.net.mode == policy::Net::Nat || i.net.mode == policy::Net::Proxy))
+        out.push_back({"net", std::format("net={} needs a name space, and this system gives a person's program none", policy::to_string(i.net.mode)),
+                       "xlings self doctor --isolation --fix", i.net.mode == policy::Net::Proxy ? policy::Need::Must : i.need("net")});
     if (i.id.neutral) lack("identity", "openkal gives a program no host name of its own");
     // A session's first program forbids it to all that follows; an environment's program is started as it is.
     if (i.disable_userns && i.environment) lack("userns", "openkal does not forbid a name space made inside");
@@ -62,7 +65,7 @@ Implementation openkal() {
     impl.presents_root = false;
     impl.own_namespaces = false;
     impl.available = [](const Caps& caps, const in::Intent& i, fs::path&) -> std::optional<sp::Unmet> {
-        if (!caps.openkal) return sp::Unmet{"backend", caps.openkal_missing, "", policy::Need::Must};
+        if (!caps.openkal) return sp::Unmet{"backend", caps.openkal_missing, caps.openkal_fix, policy::Need::Must};
         if (i.persist != sp::Persist::All)
             return sp::Unmet{"persist", "keeping nothing of a session needs bwrap's memory overlay", by_bwrap(caps), policy::Need::Must};
         // An empty place is a directory on a disk here, not in memory; a volume of its own is bwrap's as it was.
@@ -75,9 +78,10 @@ Implementation openkal() {
         if (!c.openkal) return {};
         return {
             {"FsGate", true, Enforced::Kernel, "openkal, the places of a start", ""},
-            {"ProcessScope", true, Enforced::Kernel, "openkal, a process space of the start's own", ""},
+            {"ProcessScope", true, Enforced::Kernel, c.openkal_through.empty() ? "openkal, a process space of the start's own" : "openkal, which lets it reach no other program", ""},
             {"NetGate", true, Enforced::Kernel,
-             c.pasta ? "openkal, a network of the program's own; nat via pasta, proxy via SOCKS5h relay"
+             !c.openkal_through.empty() ? "openkal, the system's network or none"
+             : c.pasta ? "openkal, a network of the program's own; nat via pasta, proxy via SOCKS5h relay"
                      : "openkal, a network of the program's own (host, none, SOCKS5h proxy)", ""},
             {"DeviceGate", true, Enforced::Kernel, "openkal, a null device, random numbers and the terminal", ""},
             {"ExecTracer", c.seccomp, Enforced::Kernel, "seccomp user notification (observe=full)", ""},

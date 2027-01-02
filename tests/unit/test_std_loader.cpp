@@ -1,6 +1,6 @@
 // The runtime a hook's root has at the standard loader path (design
-// 2026-11-21-issue-724 §4.1): the decision, the worker's mounts, the
-// carrier's link and what a failed hook adds. Pure functions over a root
+// 2026-11-21-issue-724 §4.1): the decision, the worker's mounts and what a
+// failed hook adds. Pure functions over a root
 // directory made here.
 import luban.testkit;
 import std;
@@ -100,28 +100,6 @@ UTest StdLoader__AFamilysEntriesAreItsFilesResolved{"StdLoader.AFamilysEntriesAr
     expect(eq(entries[0].second, fs::canonical(payload / "ld-linux-x86-64.so.2")));
     expect(eq(sl::names_in(payload), (std::set<std::string>{"ld-linux-x86-64.so.2", "libc.so.6"})));
     expect(static_cast<bool>(sl::names_in(home.root() / "none").empty()));
-}};
-
-UTest StdLoader__AnOwnRootLinksItsStandardDirectoryOnlyWhenAbsent{"StdLoader.AnOwnRootLinksItsStandardDirectoryOnlyWhenAbsent", tag{"area:subos"}, clause{"HOOK-RUNTIME-CONTRACT"}, clause{"CARRIER-GUEST-CURRENT"}, except{mcpplibs::mtest::platform::windows}, [] {
-    auto home = tk::Home::isolated("std-loader-link");
-    // x86_64: /lib64 is the loader's own directory; absent in a carrier.
-    const auto root = home.root() / "carrier";
-    fs::create_directories(root);
-    auto linked = sl::link_if_absent(root, x64(), "/xlings/abi/linux-x86_64-glibc");
-    expect(fatal(static_cast<bool>(linked))) << linked.error();
-    expect(static_cast<bool>(*linked));
-    expect(eq(fs::read_symlink(root / "lib64"), fs::path("/xlings/abi/linux-x86_64-glibc")));
-    // Idempotent.
-    linked = sl::link_if_absent(root, x64(), "/xlings/abi/linux-x86_64-glibc");
-    expect(fatal(static_cast<bool>(linked)));
-    expect(!static_cast<bool>(*linked));
-    // aarch64: /lib is a general directory (WSL makes it for /lib/modules):
-    // one that exists is never touched -- a worker merges into it instead.
-    fs::create_directories(root / "lib/modules");
-    linked = sl::link_if_absent(root, arm(), "/xlings/abi/linux-aarch64-glibc");
-    expect(fatal(static_cast<bool>(linked)));
-    expect(!static_cast<bool>(*linked));
-    expect(static_cast<bool>(fs::is_directory(fs::symlink_status(root / "lib"))));
 }};
 
 UTest StdLoader__AFailedHookSaysWhatRuntimeItSaw{"StdLoader.AFailedHookSaysWhatRuntimeItSaw", tag{"area:subos"}, clause{"HOOK-RUNTIME-CONTRACT"}, [] {

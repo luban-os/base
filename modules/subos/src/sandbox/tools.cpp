@@ -44,9 +44,6 @@ const std::vector<Entry>& table() {
         // The loader of ok images, and what an administrator does once with it where the system lets no
         // ordinary program make a sandbox (`okrun --prepare`): the package's, whose program can be that helper.
         {{"okrun", "okrun", {}, "linux"}, "xim-x-okrun", {{Source::Payload, "bin"}}},
-        {{"proot", "proot"}, "xim-x-proot",
-         {{Source::Payload, "bin"}, {Source::Runtimedir, "proot"},
-          {Source::Host, "/usr/bin/proot"}, {Source::Host, "/usr/local/bin/proot"}}},
         // The package's alone. A distribution's copy comes with the distribution's policy for it: SELinux moves it
         // into a domain of its own (pasta_t), which may not look at a namespace that a person's program made, and
         // every start with net=nat ended there (xlings#837). The package's runs with the rights of who starts it.

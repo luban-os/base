@@ -2,6 +2,8 @@ module luban.subos.held;
 
 import std;
 import mcpplibs.os;
+import nlohmann.json;
+import luban.platform;
 import luban.subos.core;
 import luban.subos.places;
 import luban.subos.spec;
@@ -82,7 +84,84 @@ std::string cannot_hold() {
 std::expected<Within, std::string> within(const spec::SandboxSpec& sandbox, const std::filesystem::path& own) {
     auto laid = places::lay_out(sandbox.mounts, own);
     if (!laid) return std::unexpected(laid.error());
-    return Within{.places = std::move(*laid), .network = !sandbox.unshare_net, .work = sandbox.cwd.generic_string()};
+    auto followed = sandbox.through.empty() ? std::vector<places::Followed>{} : places::by_parts(*laid, own);
+    return Within{.places = std::move(*laid), .network = !sandbox.unshare_net, .work = sandbox.cwd.generic_string(), .through = sandbox.through, .followed = std::move(followed)};
+}
+
+nlohmann::json to_json(const Within& within) {
+    auto places = nlohmann::json::array();
+    for (const auto& p : within.places) places.push_back({{"at", p.at}, {"from", p.from.generic_string()}, {"write", p.write}});
+    nlohmann::json out{{"places", std::move(places)}, {"network", within.network}, {"work", within.work}};
+    if (!within.through.empty()) out["through"] = within.through;
+    for (const auto& f : within.followed) out["followed"].push_back({{"from", f.from.generic_string()}, {"at", f.at.generic_string()}});
+    return out;
+}
+
+Within within_from_json(const nlohmann::json& j) {
+    Within within{.network = j.at("network").get<bool>(), .work = j.at("work").get<std::string>()};
+    for (const auto& p : j.at("places"))
+        within.places.push_back({p.at("at").get<std::string>(), p.at("from").get<std::string>(), p.at("write").get<bool>()});
+    if (const auto it = j.find("through"); it != j.end()) within.through = it->get<std::vector<std::string>>();
+    for (const auto& f : j.value("followed", nlohmann::json::array())) within.followed.push_back({f.at("from").get<std::string>(), f.at("at").get<std::string>()});
+    return within;
+}
+
+namespace {
+constexpr std::string_view kChannel = "channel", kStreams = "streams";
+constexpr int kNotStarted = 125;
+}  // namespace
+
+std::vector<std::string> held_by(const Within& within, bool channel, const std::vector<std::string>& argv) {
+    auto own = within;
+    own.through.clear();
+    own.followed.clear();
+    auto out = within.through;
+    out.insert(out.end(), {std::string(kHeldWord), to_json(own).dump(), std::string(channel ? kChannel : kStreams)});
+    out.insert(out.end(), argv.begin(), argv.end());
+    return out;
+}
+
+int starter(std::span<const std::string> args) {
+    if (args.empty()) {
+        if (const auto missing = cannot_hold(); !missing.empty()) return std::println("{}", missing), 1;
+        return 0;
+    }
+    const auto refused = [](std::string_view why) { return std::println(std::cerr, "{}", why), kNotStarted; };
+    if (args.size() < 3) return refused("nothing to start");
+    Within within;
+    try {
+        within = within_from_json(nlohmann::json::parse(args[0]));
+    } catch (const nlohmann::json::exception& e) {
+        return refused(std::format("what the program finds: {}", e.what()));
+    }
+    std::optional<os::channel::endpoint> input;
+    if (args[1] == kChannel) {
+        auto given = os::channel::endpoint::from_input();
+        if (!given) return refused("no channel at this program's input: " + given.error().message());
+        input = std::move(*given);
+    }
+    std::vector<std::pair<std::string, std::string>> env;
+    for (auto& [name, value] : luban::platform::environment()) env.emplace_back(name, value);
+    // Before the start: a request that comes at once ends what is started then.
+    static_cast<void>(os::interrupt::requested());
+    auto unit = Unit::start(within, {args.begin() + 2, args.end()}, env, input ? &*input : nullptr);
+    // The program's alone from here: it sees its starter go when that lets go of the other end.
+    if (input) input->close();
+    if (!unit) return refused(unit.error());
+    int code = 0;
+    {
+        const std::jthread asked([&](std::stop_token over) {
+            while (!over.stop_requested()) {
+                if (os::interrupt::requested()) return unit->terminate();
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        });
+        const auto ended = unit->wait();
+        if (!ended) return refused("the program could not be waited for: " + ended.error().message());
+        code = ended->shell_code();
+    }
+    unit->kill();    // what the program left running goes with it
+    return code;
 }
 
 Unit::Unit(std::unique_ptr<State> state) : state_(std::move(state)) {}

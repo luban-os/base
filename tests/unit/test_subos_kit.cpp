@@ -150,11 +150,8 @@ UTest SubosBoundary__ARunningOneIsHeldAgainstWhatIsAskedFor{"SubosBoundary.ARunn
     one("network", true, [](auto& s) { s.unshare_net = false; }, same);
     one("network", false, same, [](auto& s) { s.unshare_net = false; });
     one("network", true, [](auto& s) { s.net_nat = true; s.publish = {"8080:80"}; }, [](auto& s) { s.net_nat = true; });
-    one("boundary", true, [](auto& s) { s.backend = sp::Backend::Landlock; }, same);
+    one("boundary", true, [](auto& s) { s.backend = sp::Backend::Agreed; }, same);
     one("boundary", false, [](auto& s) { s.backend = sp::Backend::Bwrap; }, same);
-    const auto fence = [](std::vector<fs::path> dirs) { return [dirs](auto& s) { s.backend = sp::Backend::Landlock; s.landlock_rw = dirs; }; };
-    one("landlock_rw", true, fence({"/a", "/b"}), fence({"/a"}));
-    one("landlock_rw", false, fence({"/a"}), fence({"/a", "/b"}));
     one("unshare.user", true, same, [](auto& s) { s.unshare_user = true; });
     one("disable_userns", true, [](auto& s) { s.disable_userns = false; }, same);
     one("disable_userns", false, same, [](auto& s) { s.disable_userns = false; });
@@ -177,14 +174,12 @@ UTest SubosBoundary__OneOfThreeWordsWhateverHoldsIt{"SubosBoundary.OneOfThreeWor
     expect(eq(whole["held"].get<List>(), List{"files", "programs"}));
     expect(eq(said({.backend = sp::Backend::Bwrap, .unshare_pid = true, .unshare_net = true})["held"].get<List>(),
               List{"files", "programs", "network"}));
-    // A fence for writes is not one for reading: the weaker word, with what is held beside it.
-    auto fence = said({.backend = sp::Backend::Landlock, .degraded = {{"net", "no network namespace here", "xlings self doctor --isolation"}}});
-    expect(eq(fence["boundary"].get<std::string>(), "agreed"));
-    expect(eq(fence["held"].get<List>(), List{"writes"}));
-    expect(eq(fence["otherwise"][0]["dimension"].get<std::string>(), "net"));
-    expect(eq(fence["otherwise"][0]["fix"].get<std::string>(), "xlings self doctor --isolation"));
-    for (const auto view : {sp::Backend::Proot, sp::Backend::HomeRedirect, sp::Backend::Fake})
-        expect(eq(said({.backend = view})["boundary"].get<std::string>(), "agreed")) << sp::to_string(view);
+    // Held by nothing: the weaker word, with what is missing and what sets it up.
+    auto told = said({.backend = sp::Backend::Agreed, .degraded = {{"net", "no network namespace here", "xlings self doctor --isolation"}}});
+    expect(eq(told["boundary"].get<std::string>(), "agreed"));
+    expect(told["held"].empty());
+    expect(eq(told["otherwise"][0]["dimension"].get<std::string>(), "net"));
+    expect(eq(told["otherwise"][0]["fix"].get<std::string>(), "xlings self doctor --isolation"));
     expect(eq(bd::to_json(bd::separate())["boundary"].get<std::string>(), "separate"));
     expect(bd::to_json(bd::agreed())["otherwise"].empty());
     expect(eq(bd::to_json(bd::agreed("why", "how"))["otherwise"][0]["reason"].get<std::string>(), "why"));
@@ -192,8 +187,8 @@ UTest SubosBoundary__OneOfThreeWordsWhateverHoldsIt{"SubosBoundary.OneOfThreeWor
     // What a host can hold, before there is an environment on it.
     luban::subos::caps::Caps caps{.platform = "linux"};
     expect(bd::best(caps).boundary == bd::Boundary::Agreed && bd::best(caps).by_kernel.empty());
-    caps.landlock_abi = 4;
-    expect(eq(bd::best(caps).by_kernel, List{"writes"}));
+    caps.openkal_missing = "the names of a start need okrun here", caps.openkal_fix = "xlings install okrun";
+    expect(eq(bd::to_json(bd::best(caps))["otherwise"][0]["fix"].get<std::string>(), "xlings install okrun"));
     caps.bwrap = luban::subos::caps::Backend{.name = "bwrap", .bin = "/usr/bin/bwrap", .source = "fixture", .usable = false};
     expect(bd::best(caps).boundary == bd::Boundary::Agreed) << "a bwrap that cannot start holds nothing";
     caps.bwrap->usable = true;

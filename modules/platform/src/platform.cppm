@@ -21,7 +21,7 @@ export import :asset_paths;
 export import :fs_caps;
 export import :machine_etc;
 export import :domain_mount;
-// The kernel's isolation mechanisms: namespaces, Landlock, seccomp, beneath.
+// The kernel's isolation mechanisms: namespaces, seccomp, beneath.
 export import :isolation;
 
 namespace luban {

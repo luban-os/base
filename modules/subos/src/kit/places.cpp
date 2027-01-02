@@ -245,6 +245,90 @@ std::expected<std::vector<Place>, std::string> lay_out(std::span<const spec::Mou
     }
 }
 
+namespace {
+
+// What openkal gives one start at most, and some of it is for what a caller adds.
+constexpr std::size_t kMostPlaces = 56;
+
+// The entry as it is at `source`, put at `name` in one step: a link as the link, a file as another name of it, or its copy.
+void stand_in(const fs::path& source, const fs::path& name) {
+    std::error_code ec;
+    const auto fresh = fs::path(name).concat(".new");
+    fs::remove(fresh, ec);
+    if (fs::is_symlink(fs::symlink_status(source, ec))) fs::create_symlink(fs::read_symlink(source, ec), fresh, ec);
+    else if (fs::create_hard_link(source, fresh, ec); ec) {
+        if (fs::file_size(source, ec) > kFile || ec || !mcpplibs::os::fs::copy_file(source, fresh)) return;
+        fs::last_write_time(fresh, fs::last_write_time(source, ec), ec);
+    }
+    fs::rename(fresh, name, ec);
+}
+
+// Whether `name` stands for what is at `source` now.
+bool stands(const fs::path& source, const fs::path& name) {
+    std::error_code ec, one, other;
+    if (fs::is_symlink(fs::symlink_status(source, ec))) return fs::read_symlink(source, one) == fs::read_symlink(name, other) && !one && !other;
+    if (!fs::exists(name, ec) || fs::is_symlink(fs::symlink_status(name, ec))) return false;
+    if (fs::equivalent(source, name, ec) && !ec) return true;
+    // A copy: two that were written in one moment and are as long may still say another thing.
+    if (fs::last_write_time(source, one) != fs::last_write_time(name, other) || one || other || fs::file_size(source, one) != fs::file_size(name, other)) return false;
+    std::ifstream is(source, std::ios::binary), was(name, std::ios::binary);
+    return std::ranges::equal(std::views::istream<char>(is >> std::noskipws), std::views::istream<char>(was >> std::noskipws));
+}
+
+// Names beneath a directory, of those that are not directories themselves.
+std::vector<fs::path> files_in(const fs::path& directory) {
+    std::vector<fs::path> out;
+    std::error_code ec;
+    for (fs::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto kind = it->symlink_status(ec).type();
+        if (kind == fs::file_type::regular || kind == fs::file_type::symlink) out.push_back(it->path());
+    }
+    return out;
+}
+
+}  // namespace
+
+void follow(const Followed& files) {
+    std::set<fs::path> there;
+    for (const auto& source : files_in(files.from)) {
+        there.insert(source.filename());
+        if (const auto name = files.at / source.filename(); !stands(source, name)) stand_in(source, name);
+    }
+    std::error_code ec;
+    for (const auto& name : files_in(files.at))
+        if (!there.contains(name.filename())) fs::remove(name, ec);
+}
+
+std::vector<Followed> by_parts(std::vector<Place>& places, const fs::path& own) {
+    std::vector<Followed> out;
+    const auto beneath = [&](const Place& in) {
+        return std::ranges::any_of(places, [&](const Place& p) { return p.at != in.at && holds(in.at, p.at); });
+    };
+    // One at a time: the directories it is taken apart into are looked at after it.
+    for (std::size_t i = 0; i < places.size(); ++i) {
+        const auto whole = places[i];
+        if (whole.write || holds(own.generic_string(), whole.from.generic_string()) || !beneath(whole)) continue;
+        std::vector<fs::path> directories;
+        std::error_code ec;
+        for (fs::directory_iterator it(whole.from, ec), end; !ec && it != end; it.increment(ec))
+            if (it->symlink_status(ec).type() == fs::file_type::directory) directories.push_back(it->path());
+        if (ec || places.size() + directories.size() > kMostPlaces) continue;
+        const Followed files{whole.from, own / std::format("parts-{}", out.size() + 1)};
+        fs::create_directories(files.at);
+        follow(files);
+        places[i].from = files.at;
+        for (const auto& directory : directories) {
+            fs::create_directory(files.at / directory.filename(), ec);
+            const auto at = std::format("{}/{}", whole.at == "/" ? "" : whole.at, directory.filename().generic_string());
+            if (std::ranges::contains(places, at, &Place::at)) continue;
+            places.push_back({at, directory, false});
+        }
+        out.push_back(files);
+    }
+    std::ranges::stable_sort(places, {}, [](const Place& p) { return p.at == "/" ? std::string{} : p.at; });
+    return out;
+}
+
 std::string named_in(std::span<const Place> places, std::string_view path) {
     const auto it = std::ranges::max_element(places, {}, [&](const Place& p) { return holds(p.at, path) ? p.at.size() : 0; });
     if (it == places.end() || !holds(it->at, path)) return std::string(path);

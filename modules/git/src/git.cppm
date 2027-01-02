@@ -4,8 +4,9 @@
 // (`Unsupported`), a repository that asks who is there (`Refused`: git has the credential helpers), a certificate
 // that git was told to accept (`Untrusted`), the files of Git LFS (`uses_lfs`).
 //
-// Every setting is a value the caller states. Of the environment only the proxy is read, as luban.http reads it;
-// of the machine's git configuration `url.<base>.insteadOf`, `http.proxy` and `http.sslCAInfo` apply.
+// Every setting is a value the caller states. Of the environment the proxy is read, as luban.http reads it, and what names
+// git's configuration, as git reads it: GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, GIT_CONFIG_NOSYSTEM and the pairs of
+// GIT_CONFIG_COUNT. Of that configuration `url.<base>.insteadOf`, `http.proxy` and `http.sslCAInfo` apply.
 export module luban.git;
 
 import std;

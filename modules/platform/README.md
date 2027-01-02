@@ -17,7 +17,7 @@ platform::write_file_atomic(path.string(), text);                 // whole or no
 | `process/` | programs started, ended and spoken with; their output as it comes |
 | `fs/` | what a file system can do, measured where it is; files placed beneath a directory without following links |
 | `net/` | a local socket, TCP on the loopback, the sockets of a session |
-| `isolation/` | what Linux holds a program with: namespaces, mounts, seccomp, Landlock |
+| `isolation/` | what Linux holds a program with: namespaces, mounts, seccomp |
 | `triple/` | which system and processor this is |
 
 - What a system does not have is answered as absent; no caller asks which system it is on to find out.

@@ -100,10 +100,6 @@ std::optional<fs::path> program_for(const std::string& name, const std::map<std:
     return real;
 }
 
-// The directories of a Landlock fence, held open by everything started under it (J1): a
-// filesystem that keeps no inodes would forget a rule's directory otherwise.
-std::vector<fs::path> g_fenced;
-
 std::expected<Running, nlohmann::json> run_here(const std::vector<std::string>& argv,
                                                 const std::map<std::string, std::string>& env,
                                                 const fs::path& cwd, bool tty,
@@ -189,12 +185,6 @@ std::expected<Running, nlohmann::json> run_here(const std::vector<std::string>& 
     else o.out = os::process::stdio::inherit;
     if (streams.size() > 2) o.err_stream = &streams[2];
     else o.err = os::process::stdio::inherit;
-    // A copy of this program holds them across the start (the terminal's path above inherits
-    // them); a start passes on only what it grants.
-    if (!g_fenced.empty()) {
-        o.grants.emplace();
-        for (const auto& dir : g_fenced) o.grants->push_back({.name = dir.string(), .path = dir});
-    }
     o.own_unit = true;
     // Without a controlling terminal; a terminal among its streams (output to the caller's
     // terminal, its input elsewhere) is refused so, and it then starts in its own unit within this
@@ -291,25 +281,7 @@ int session_init(std::span<const std::string> args) {
         if (!wire::send(control, {{"op", "root-mount-context"}}, handed)) return kExitSetup;
     }
 
-    // --sandbox landlock: the write fence, before anything is started, so everything here and
-    // everything that joins later is inside it. Failing to put it up is a failure to set up, never
-    // a run without it.
     {
-        const auto env = luban::platform::environment();
-        if (auto rw = env.find(std::string(kLandlockRwEnv)); rw != env.end()) {
-            std::vector<fs::path> paths;
-            std::istringstream in{rw->second};
-            for (std::string line; std::getline(in, line);) if (!line.empty()) paths.emplace_back(line);
-            luban::platform::unset_env_variable(std::string(kLandlockRwEnv));
-            if (auto r = luban::platform::landlock::restrict_writes(paths); !r) {
-                std::println(std::cerr, "xlings: {}", r.error());
-                return kExitSetup;
-            }
-            for (const auto& dir : paths) {
-                std::error_code dec;
-                if (fs::is_directory(dir, dec)) g_fenced.push_back(dir);
-            }
-        }
         // The terminal-injection filter (TIOCSTI, TIOCLINUX), put up here for everything this
         // starts: a program in the sandbox cannot push input into the terminal it was given.
         if (blockInjection) {
@@ -380,6 +352,7 @@ int session_init(std::span<const std::string> args) {
     // request over and lets it go (caught, never ignored -- an ignored signal would stay ignored in
     // every command started here).
     (void)os::interrupt::requested();
+    (void)luban::platform::adopt_orphans();
 
     auto queue = std::make_shared<wire::Queue<InitEvent>>();
     std::thread([queue, held_control] {
@@ -414,6 +387,12 @@ int session_init(std::span<const std::string> args) {
         main_command = std::move(*started);
         (void)wire::send(control, {{"op", "main-started"}, {"argv", main_argv}, {"tty", tty}});
     }
+
+    // What a command left running goes with the session. Where that has a process space of its own the space's end
+    // does it; where the system gives none, this program is the one that has them.
+    struct Leftovers {
+        ~Leftovers() { (void)luban::platform::end_descendants(); }
+    } const leftovers;
 
     std::map<std::int64_t, Running> joined;
     auto last_activity = std::chrono::steady_clock::now();
@@ -491,6 +470,9 @@ int session_init(std::span<const std::string> args) {
             (void)wire::send(control, {{"id", id}, {"started", true}});
         } else if (op == "kill" || op == "end") {
             if (auto it = joined.find(id); it != joined.end()) it->second.end(op == "kill");
+        } else if (op == "end-all") {
+            stopping = true;
+            end_all(m.json.value("outright", false));
         } else if (op == "stop") {
             stopping = true;
             for (auto& [_, r] : joined) r.hang_up();

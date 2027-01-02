@@ -10,7 +10,7 @@ import luban.subos.policy;
 //
 // The spec is pure data: every mount in order, every namespace, the whole
 // environment, the identity, the command. A provider translates it and
-// nothing else (bwrap argv, proot argv, an environment for home-redirect);
+// nothing else (a back end's command, or an environment);
 // a provider never decides what a sandbox gets. That is what makes isolation
 // testable without a sandbox -- the unit tests compare compiled specs -- and
 // it is the only place a security default lives.
@@ -22,8 +22,12 @@ namespace fs = std::filesystem;
 // dispatch inside it starts programs as they are, adding no second layer.
 inline constexpr std::string_view kEnvironmentVariable = "LUBAN_ENVIRONMENT";
 
-// `Openkal`: held by openkal itself (luban.subos-core), no program of the system taking part.
-enum class Backend { Openkal, Bwrap, Proot, HomeRedirect, Landlock, Fake };
+enum class Backend {
+    Openkal,    // held by openkal (luban.subos-core), no program of the system taking part
+    Bwrap,      // held by bubblewrap, for what openkal gives no way to
+    Agreed,     // held by nothing: the program is told by its environment what is its own
+    Fake,
+};
 enum class Storage { Shared, Image, Tmpfs };
 
 std::string_view to_string(Backend b);
@@ -76,8 +80,9 @@ struct Request {
     bool interactive { false };               // stdin is a terminal
     Storage storage { Storage::Shared };
     fs::path image_mountpoint;                // Storage::Image
-    std::optional<Backend> preferred;         // `--sandbox bwrap|proot`
-    bool kernel_only { false };               // never a view that is no boundary (proot)
+    std::optional<Backend> preferred;         // `--sandbox bwrap|openkal`
+    bool kernel_only { false };               // never one that nothing holds
+    bool as_it_is { false };                  // with what is here: no package that would hold it is asked for
     std::set<std::string, std::less<>> grants;  // per-call --allow (and legacy --gpu)
     std::map<std::string, std::string> host_env;
     // `--env K=V`: set explicitly by the caller, not inherited. Bounded by
@@ -122,6 +127,7 @@ struct Request {
 struct SandboxSpec {
     Backend backend { Backend::Fake };
     fs::path backend_bin;
+    std::vector<std::string> through;         // held by openkal, by another program (luban.subos.held); empty: by this one
     std::vector<MountOp> mounts;              // in application order
     bool unshare_user { false };
     bool unshare_pid { false };
@@ -149,10 +155,6 @@ struct SandboxSpec {
     std::map<std::string, std::string> env;
     fs::path cwd;                             // inside
     std::vector<std::string> argv;            // the command inside
-    fs::path proot_root;                      // Backend::Proot only
-    // Backend::Landlock: the only places the command may write. Everything
-    // else on the host stays readable -- it is a write fence, not a view.
-    std::vector<fs::path> landlock_rw;
     std::vector<Unmet> degraded;              // Should-items not met
 
     nlohmann::json describe() const;          // for status, audit, golden tests
