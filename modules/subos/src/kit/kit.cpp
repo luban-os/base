@@ -39,11 +39,13 @@ std::expected<Prepared, spec::Refusal> prepare(const Environment& environment, c
         return std::unexpected(spec::Refusal{.missing = {{std::move(dimension), std::move(reason), std::move(fix),
                                                           policy::Need::Must}}});
     };
-    // Kernel-enforced or not at all: a view (proot) or a redirect (macOS, Windows) is not a boundary.
+    // Kernel-enforced or not at all: a start that is told what is its own is not held.
     if (caps.platform != "linux")
         return refuse("backend", std::format("a declared isolation needs a kernel boundary, and {} has none here",
                                              caps.platform),
                       "take [policy] out of the declaration on this system, or run it on Linux");
+    if (!caps.openkal && !(caps.bwrap && caps.bwrap->usable) && !caps.openkal_fix.empty())
+        return refuse("backend", "nothing here holds a program: " + caps.openkal_missing, caps.openkal_fix);
     if (!caps.openkal && !caps.bwrap)
         return refuse("backend", "nothing here holds a program: " + caps.openkal_missing, "xlings self doctor --isolation --fix");
     if (!caps.openkal && !caps.bwrap->usable)

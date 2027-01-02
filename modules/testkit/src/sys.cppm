@@ -170,8 +170,6 @@ int ask_window_size(int fd);
 // Why the owner of this process's mount namespace cannot be seen from it (NS_GET_USERNS); none
 // when it can.
 std::optional<std::string> mount_namespace_owner_hidden();
-// The Landlock ABI the kernel answers (landlock_create_ruleset's version query), or < 1.
-int landlock_abi();
 
 }  // namespace linux
 

@@ -25,7 +25,7 @@ struct Prepared {
 };
 
 // The one entry: the specification the policy and the call compile to on this host, and its start.
-// `self` is the program a backend with no view of its own (Landlock, the home redirect) runs as.
+// `self` is the program a backend with no view of its own (a start that nothing holds) runs as.
 std::expected<Prepared, spec::Refusal> prepare(const policy::Policy& policy, const HomeView& home,
                                                const caps::Caps& caps, const spec::Request& request,
                                                const std::string& self = {});
@@ -61,7 +61,7 @@ std::optional<std::string> inside(const std::map<std::string, std::string>& env)
 
 // An environment's run of `argv` in `cwd` with the caller's variables `env`: the home and the
 // system's programs read-only, the intent's paths, the network as declared. A backend that is a
-// view and not a boundary (proot, the home redirect) is refused, as is one missing.
+// view and not a boundary (a start that nothing holds) is refused, as is one missing.
 std::expected<Prepared, spec::Refusal> prepare(const Environment& environment, const HomeView& home,
                                                const caps::Caps& caps, std::vector<std::string> argv,
                                                std::string cwd, std::map<std::string, std::string> env);

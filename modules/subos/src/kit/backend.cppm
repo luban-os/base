@@ -33,9 +33,8 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
 // not got it: whoever may install it asks again with it.
 std::optional<std::string> package_that_gives(std::span<const luban::subos::spec::Unmet> lacking);
 
-// The command that starts `s`. Landlock and the home redirect have no view to
-// start a program in: their argv is `s.argv` run as `self` (this binary) --
-// Landlock's fences itself before it starts anything. Empty for fake.
+// The command that starts `s`. A start that nothing holds has no view to start a program in: its argv
+// is `s.argv` run as `self` (this binary). Empty for fake.
 std::vector<std::string> launch_argv(const sp::SandboxSpec& s, const std::string& self = {});
 
 }  // namespace luban::subos::backend

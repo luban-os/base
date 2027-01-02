@@ -13,13 +13,6 @@ namespace fs = std::filesystem;
 int network_owner(std::uint64_t) { return -1; }
 bool userns_can_mount() { return false; }
 
-namespace landlock {
-int abi() { return 0; }
-std::expected<void, std::string> restrict_writes(std::span<const fs::path>, bool) {
-    return std::unexpected("Landlock is Linux-only");
-}
-}  // namespace landlock
-
 namespace seccomp {
 std::vector<std::uint8_t> block_terminal_injection() { return {}; }
 std::vector<std::uint8_t> forbid_user_namespaces() { return {}; }

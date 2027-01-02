@@ -253,6 +253,14 @@ UTest SubosPlaces__OpenkalIsTakenWhereItHoldsAllThatIsAsked{"SubosPlaces.Openkal
     const auto alone = compiled(caps(true, false), Net::Nat);
     const auto& without = alone ? alone->degraded : alone.error().missing;
     expect(eq(luban::subos::backend::package_that_gives(without).value_or(""), "passt"));
+    // Where the system gives no name space and okrun starts it, a network is used or cut and never one of its own.
+    auto through = pasta;
+    through.bwrap.reset();
+    through.openkal_through = {"/opt/okrun", "--", "/opt/xlings.oke"};
+    const auto cut_through = compiled(through, Net::None), nat_through = compiled(through, Net::Nat);
+    expect(cut_through && cut_through->unshare_net && eq(cut_through->through, through.openkal_through));
+    expect(nat_through && !nat_through->net_nat && !nat_through->unshare_net && std::ranges::contains(nat_through->degraded, "net", &sp::Unmet::dimension));
+    expect(!compiled(through, Net::Proxy));
     // What it does not hold is another's, where there is one; and is said where there is none.
     const auto named = compiled(pasta, Net::Nat, {}, Preset::Private);
     expect(named && named->backend == sp::Backend::Bwrap && named->net_nat);
@@ -315,4 +323,89 @@ UTest SubosPlaces__OpenkalIsTakenWhereItHoldsAllThatIsAsked{"SubosPlaces.Openkal
     expect(eq(refused_for(luban::subos::backend::compile(dev, view, caps(true, false), root)), "root: xlings install bwrap"));
     expect(compiled(caps(true, true), Net::Host, sp::Backend::Bwrap)->backend == sp::Backend::Bwrap) << "by its name";
     expect(compiled(caps(false, true), Net::Host)->backend == sp::Backend::Bwrap);
+}};
+
+// Held by its directories and not by a name space: a file put in the place of another is found, for the directory that stands for
+// the host's is the start's own and is kept as that one is.
+UTest SubosPlaces__AFileThatIsReplacedIsFoundWithoutANameSpace{"SubosPlaces.AFileThatIsReplacedIsFoundWithoutANameSpace", tag{"area:subos"}, clause{"SUBOS-FILES-FOLLOWED"}, except{mcpplibs::mtest::platform::windows}, [] {
+    const auto home = tk::Home::isolated("parts");
+    const auto host = home.root() / "host", own = home.root() / "own", empty = own / "empty-1", root = own / "root-1";
+    for (const auto& d : {host / "data", host / "logs", host / "config/mine", empty, root}) fs::create_directories(d);
+    tk::write_file(host / "state.json", "one");
+    fs::create_symlink("data", host / "latest");
+    tk::write_file(host / "logs/private", "x");
+    tk::write_file(host / "config/shell", "s");
+    std::vector<places::Place> given{{"/", root, false}, {"/h", host, false}, {"/h/config/mine", empty, true}, {"/h/logs", empty, true}};
+    const auto followed = places::by_parts(given, own);
+    expect(fatal(eq(followed.size(), 2u)));
+    const auto from = [&](std::string_view at) {
+        const auto it = std::ranges::find(given, at, &places::Place::at);
+        return it == given.end() ? fs::path{} : it->from;
+    };
+    const auto files = from("/h");
+    expect(files != host && from("/h/data") == host / "data" && from("/h/logs") == empty && from("/h/config/mine") == empty && from("/") == root);
+    expect(from("/h/config") != host / "config" && eq(tk::read_file(from("/h/config") / "shell"), "s"));
+    expect(eq(tk::read_file(files / "state.json"), "one") && fs::read_symlink(files / "latest") == "data");
+    for (const auto* name : {"data", "logs", "config"}) expect(fs::is_directory(files / name) && fs::is_empty(files / name)) << name;
+    // A new file by a new name is put in its place, a link leads elsewhere, one is gone and one is new.
+    tk::write_file(host / "state.json.new", "two");
+    fs::rename(host / "state.json.new", host / "state.json");
+    fs::remove(host / "latest");
+    fs::create_symlink("config", host / "latest");
+    tk::write_file(host / "added", "a");
+    for (const auto& f : followed) places::follow(f);
+    expect(eq(tk::read_file(files / "state.json"), "two") && fs::read_symlink(files / "latest") == "config" && eq(tk::read_file(files / "added"), "a"));
+    fs::remove(host / "added");
+    for (const auto& f : followed) places::follow(f);
+    expect(!fs::exists(files / "added"));
+}};
+
+UTest SubosPlaces__AStartThatNothingHoldsSaysWhatItIsToldAndWhatIsMissing{"SubosPlaces.AStartThatNothingHoldsSaysWhatItIsToldAndWhatIsMissing", tag{"area:subos"}, clause{"SUBOS-AGREED"}, [] {
+    using luban::subos::policy::Preset;
+    const auto home = tk::Home::isolated("agreed");
+    const luban::subos::HomeView view{.home = home.dir()};
+    const auto dir = home.dir() / "subos/e";
+    const auto compiled = [&](std::string platform, std::string missing, std::string fix, Preset preset = Preset::Dev, bool kernel_only = false,
+                              std::vector<luban::subos::policy::Mount> mounts = {}) {
+        auto policy = luban::subos::policy::preset(preset);
+        policy.net = luban::subos::policy::Net::Host;
+        policy.mounts = std::move(mounts);
+        luban::subos::caps::Caps c{.platform = std::move(platform), .openkal = false, .openkal_missing = std::move(missing), .openkal_fix = std::move(fix)};
+        if (c.platform == "linux") c.bwrap = luban::subos::caps::Backend{.name = "bwrap", .bin = "/usr/bin/bwrap", .source = "fixture", .usable = false};
+        return luban::subos::backend::compile(policy, view, c, {.instance = "e", .instance_dir = dir, .user = "user", .argv = {"true"}, .kernel_only = kernel_only});
+    };
+    // The same on every system: told what is its own, and it is said that nothing holds the files and the programs.
+    for (const std::string platform : {"linux", "macos", "windows"}) {
+        const auto told = compiled(platform, "this kernel has no Landlock", "");
+        expect(fatal(told.has_value())) << platform;
+        expect(told->backend == sp::Backend::Agreed && told->mounts.empty());
+        expect(eq(told->env.at(platform == "windows" ? "USERPROFILE" : "HOME"), platform == "windows" ? (dir / "home/user").string() : (dir / "home/user").generic_string()));
+        const auto held = luban::subos::boundary::of(*told);
+        expect(held.boundary == luban::subos::boundary::Boundary::Agreed && held.by_kernel.empty());
+        for (const std::string dimension : {"fs", "pid"}) {
+            const auto lacks = std::ranges::find(held.otherwise, dimension, &sp::Unmet::dimension);
+            expect(fatal(lacks != held.otherwise.end())) << platform << " " << dimension;
+            expect(eq(lacks->reason, "this kernel has no Landlock"));
+        }
+    }
+    // A package that would hold it is asked for first; what has to be held is refused, and so is a place given another name.
+    const auto package = compiled("linux", "its names are given by okrun", "xlings install okrun");
+    expect(!package && eq(luban::subos::backend::package_that_gives(package.error().missing).value_or(""), "okrun"));
+    const auto later = compiled("linux", "its names are given by a later okrun", "xlings update okrun");
+    expect(!later && eq(luban::subos::backend::package_that_gives(later.error().missing).value_or(""), "okrun"));
+    expect(!compiled("linux", "no", "", Preset::Dev, true) && !compiled("linux", "no", "", Preset::Private));
+    expect(!compiled("linux", "no", "", Preset::Dev, false, {{.src = home.dir().generic_string(), .dst = "/elsewhere", .rw = true, .mode_given = true}}));
+}};
+
+// Where this program's openkal holds no start, another program is given the plan and the program after it: in the place of a
+// backend's command, and with the same answer.
+UTest SubosPlaces__AStartIsHeldByAnotherProgram{"SubosPlaces.AStartIsHeldByAnotherProgram", tag{"area:subos"}, clause{"SUBOS-HELD-BY-OPENKAL"}, only{mcpplibs::mtest::platform::linux}, [] {
+    namespace confine = luban::subos::confine;
+    const confine::Within within{.places = {{.at = "/", .from = "/", .write = false}, {.at = "/w", .from = "/tmp", .write = true}}, .network = false, .work = "/w",
+                                 .through = {"/bin/sh", "-c", "[ \"$1\" = __held-start ] && [ \"$3\" = streams ] || exit 90; printf %s \"$2\" | grep -q '\"at\":\"/w\"' || exit 91; shift 3; exec \"$@\"", "runner"}};
+    const auto again = confine::within_from_json(confine::to_json(within));
+    expect(eq(again.through, within.through) && eq(again.work, within.work) && again.network == within.network && eq(again.places.size(), std::size_t{2}));
+    const auto ended = confine::run(within, {"/bin/sh", "-c", "exit 7"}, {{"PATH", "/usr/bin:/bin"}});
+    expect(fatal(ended.has_value()));
+    expect(eq(ended->shell_code(), 7));
 }};

@@ -239,3 +239,11 @@ std::vector<std::string> live_environment() {
 }
 
 }  // namespace luban::platform_impl
+
+namespace luban::platform {
+
+// macOS gives a program nobody's orphans.
+bool adopt_orphans() { return false; }
+bool end_descendants() { return false; }
+
+}  // namespace luban::platform

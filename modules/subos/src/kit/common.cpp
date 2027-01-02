@@ -128,7 +128,7 @@ std::string view_path(const HomeView& home, const fs::path& person, std::string_
                        own == home.home ? std::string{} : posix(own / "subos/current/bin") + ":", posix(home.home), instance);
 }
 
-// The environment of a view of the host (bwrap, fake, proot).
+// The environment of a view of the host (openkal, bwrap, fake).
 void view_finish(const in::Intent& i, const HomeView& home, const std::map<std::string, std::string>& grant_env,
                  sp::SandboxSpec& s) {
     if (i.id.neutral) {
@@ -149,7 +149,6 @@ void view_finish(const in::Intent& i, const HomeView& home, const std::map<std::
     // home holds -- every instance has an xlings (design §8). The home's own
     // entry comes first and stays the authority on what dispatches.
     s.env["PATH"] = view_path(home, i.id.home_inside, i.instance) + ":/run/xlings";
-    if (s.backend == sp::Backend::Proot) s.env["PROOT_NO_SECCOMP"] = "1";
     if (s.clear_env) {
         s.env["USER"] = i.id.user;
         s.env["LOGNAME"] = i.id.user;
@@ -160,8 +159,8 @@ void view_finish(const in::Intent& i, const HomeView& home, const std::map<std::
     if (i.argv.empty()) {
         s.argv = {i.shell};
         // `sh -i` prints prompts and job-control warnings into a pipe; -i only
-        // on a terminal, and never under proot (it did not pass it before).
-        if (i.interactive && s.backend != sp::Backend::Proot) s.argv.push_back("-i");
+        // on a terminal.
+        if (i.interactive) s.argv.push_back("-i");
     } else {
         s.argv = i.argv;
     }

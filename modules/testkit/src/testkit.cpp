@@ -71,7 +71,6 @@ constexpr std::array<std::string_view, 21> kCapabilities {
     "root",
     "sudo",         // non-interactive sudo
     "pasta",        // pasta (passt) and /dev/net/tun: net=nat can run
-    "landlock",     // the kernel answers landlock_create_ruleset (ABI >= 1)
     "docker",       // a docker daemon this user can drive
     "qemu",         // qemu-system for this architecture
     "kvm",          // /dev/kvm is usable (a boot finishes in seconds, not minutes)
@@ -141,8 +140,7 @@ std::optional<std::string> probe_uncached(std::string_view cap) {
         return std::nullopt;
     }
     // What the program under test does with the host's isolation: an ok package does none of it.
-    if ((cap == "userns" || cap == "mntns-owner" || cap == "bwrap" || cap == "sandbox" || cap == "pasta"
-         || cap == "landlock") && xlings_is_package())
+    if ((cap == "userns" || cap == "mntns-owner" || cap == "bwrap" || cap == "sandbox" || cap == "pasta") && xlings_is_package())
         return "the xlings under test is an ok package: an image starts no sandbox";
     if (cap == "xlings-bin") {
         if (xlings_binary().empty())
@@ -212,11 +210,6 @@ std::optional<std::string> probe_uncached(std::string_view cap) {
             for (auto p : {"/usr/bin/pasta", "/usr/local/bin/pasta"})
                 if (fs::exists(p, ec)) return std::nullopt;
             return "pasta (passt) is not installed";
-        }
-        if (cap == "landlock") {
-            if constexpr (!is_linux) return "Landlock is Linux-only";
-            else if (sys::linux::landlock_abi() >= 1) return std::nullopt;
-            return "the kernel has no Landlock, or it is not in the LSM list";
         }
         if (cap == "docker") {
             if (quiet_ok({"docker", "info"})) return std::nullopt;

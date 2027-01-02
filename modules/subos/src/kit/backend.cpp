@@ -4,9 +4,7 @@ import std;
 import luban.subos.backend.implementation;
 import luban.subos.backend.openkal;
 import luban.subos.backend.linux_bwrap;
-import luban.subos.backend.linux_proot;
-import luban.subos.backend.linux_landlock;
-import luban.subos.backend.home_redirect;
+import luban.subos.backend.agreed;
 import luban.subos.backend.provider;
 import luban.subos.backend.common;
 import luban.subos.home_view;
@@ -25,8 +23,7 @@ using common::posix;
 
 std::span<const Implementation> implementations() {
     static const std::vector<Implementation> all{
-        backends::openkal(), backends::linux_bwrap(), backends::linux_proot(), backends::linux_landlock(),
-        backends::home_redirect(), backends::fake()};
+        backends::openkal(), backends::linux_bwrap(), backends::agreed(), backends::fake()};
     return all;
 }
 
@@ -45,62 +42,63 @@ std::unexpected<sp::Refusal> refuse(sp::Unmet u) {
 
 // Which implementation runs it here: the first that holds all that is asked, in the order of the table
 // -- openkal, then bwrap -- else the first of them that runs, whose lack is then a requirement not met.
-// A named backend is honoured or refused. Never Landlock on its own: it hides nothing, so it is only
-// ever asked for by name. macOS and Windows have the home redirect where nothing holds a program.
+// A named backend is honoured or refused. Where nothing holds a program and a package of the index would,
+// that package is asked for; where none would, the program is started all the same, told what is its own --
+// unless it has to be held (`kernel_only`). That a system's own root has to be is said where it is looked at.
 std::expected<std::pair<const Implementation*, fs::path>, sp::Refusal>
-select(const in::Intent& intent, const Caps& caps, std::optional<sp::Backend> preferred, bool kernel_only) {
+select(const in::Intent& intent, const Caps& caps, std::optional<sp::Backend> preferred, bool kernel_only, bool as_it_is) {
     fs::path chosen;
     auto take = [&](sp::Backend b) -> std::expected<std::pair<const Implementation*, fs::path>, sp::Refusal> {
         const auto* impl = find(b);
         if (auto why = impl->available(caps, intent, chosen)) return refuse(*why);
         return std::pair{impl, chosen};
     };
-    if (preferred && *preferred != sp::Backend::HomeRedirect && caps.platform == "linux") return take(*preferred);
+    if (preferred) return take(*preferred);
     const auto holds_all = [&](sp::Backend b) {
         const auto* impl = find(b);
         return !impl->available(caps, intent, chosen) && (intent.root.empty() || impl->presents_root) &&
                (!impl->lacks || impl->lacks(caps, intent).empty());
     };
     if (holds_all(sp::Backend::Openkal)) return take(sp::Backend::Openkal);
-    if (caps.platform == "macos" || caps.platform == "windows") return take(sp::Backend::HomeRedirect);
     if (caps.bwrap && caps.bwrap->usable) return take(sp::Backend::Bwrap);
     // Of a system's own root it says what that needs.
     if (caps.openkal) return take(sp::Backend::Openkal);
-    if (caps.proot && !kernel_only) return take(sp::Backend::Proot);
+    // bwrap holds one on a Linux that is too old for openkal.
+    const auto package = !caps.openkal_fix.empty() ? caps.openkal_fix : caps.platform == "linux" && !caps.bwrap ? std::string("xlings install bwrap") : std::string{};
+    if ((package.empty() || as_it_is) && !kernel_only) return take(sp::Backend::Agreed);
     return refuse({"backend", "nothing here holds a program" + (caps.openkal_missing.empty() ? std::string{} : ": " + caps.openkal_missing),
-                   "xlings self doctor --isolation --fix  (or a view that holds nothing: xlings install proot)",
-                   luban::subos::policy::Need::Must});
+                   package.empty() ? "xlings self doctor --isolation --fix" : package, luban::subos::policy::Need::Must});
 }
 
 }  // namespace
 
 std::optional<std::string> package_that_gives(std::span<const sp::Unmet> lacking) {
-    constexpr std::string_view install = "xlings install ";
-    for (const auto& unmet : lacking) {
-        if (!unmet.fix.starts_with(install)) continue;
-        // A fix that offers a choice names no one package.
-        if (auto package = unmet.fix.substr(install.size()); !package.contains(' ')) return package;
-    }
+    for (const auto& unmet : lacking)
+        for (const std::string_view brings : {"xlings install ", "xlings update "}) {
+            if (!unmet.fix.starts_with(brings)) continue;
+            // A fix that offers a choice names no one package.
+            if (auto package = unmet.fix.substr(brings.size()); !package.contains(' ')) return package;
+        }
     return std::nullopt;
 }
 
 std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::Policy& pol, const HomeView& home,
                                                     const Caps& caps, const sp::Request& r) {
     const auto i = subos::intent::lower(pol, home, r);
-    auto selected = select(i, caps, r.preferred, r.kernel_only);
+    auto selected = select(i, caps, r.preferred, r.kernel_only, r.as_it_is);
     if (!selected) return std::unexpected(selected.error());
     const auto& impl = *selected->first;
     sp::SandboxSpec s;
     s.backend = impl.backend;
     s.backend_bin = selected->second;
+    if (s.backend == sp::Backend::Openkal) s.through = caps.openkal_through;
 
     // ── filesystem ───────────────────────────────────────────────────
     const bool rootfs = !i.root.empty();
     if (rootfs && !impl.presents_root) {
         // The cause first: a root needs bwrap, and what stands between this
-        // host and one. Naming the fallback that was tried instead ("proot
-        // cannot present a root") sent the user to a second command to learn
-        // that AppArmor was the reason.
+        // host and one. Naming another back end instead sent the user to a
+        // second command to learn that AppArmor was the reason.
         if (caps.platform == "linux" && !r.preferred && caps.bwrap && !caps.bwrap->usable) {
             auto why = caps.bwrap->probe_output.substr(0, caps.bwrap->probe_output.find('\n'));
             return refuse({"root", "a rootfs SubOS needs bwrap, and bwrap cannot make a sandbox here"
@@ -125,6 +123,9 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
     std::vector<sp::Unmet> unmet;
     if (impl.lacks) unmet = impl.lacks(caps, i);
     const bool kernel = impl.kernel;
+    // Held by another program where the system gives no name space: a network is then used or not, and never one of its own
+    // (what it lacks says so).
+    const bool own_network = kernel && s.through.empty();
     const auto backend_name = std::string(sp::to_string(s.backend));
     if (i.net.mode == luban::subos::policy::Net::None) {
         if (kernel) s.unshare_net = true;
@@ -136,6 +137,8 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
             unmet.push_back({"net", std::format("a declared environment's program is started as it is, and {} is set up before a program runs",
                                                 luban::subos::policy::to_string(i.net.mode)),
                              "net = \"none\" or \"host\", or a SubOS entered by `xlings subos use`", luban::subos::policy::Need::Must});
+        } else if (kernel && !own_network) {
+            // Said by what it lacks.
         } else if (kernel && i.net.mode == luban::subos::policy::Net::Nat && caps.pasta) {
             s.unshare_net = true;
             s.net_nat = true;
@@ -200,8 +203,8 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
         for (auto& d : s.degraded) d.need = i.need(d.dimension);
         for (auto& d : s.degraded) unmet.push_back(d);
         s.degraded.clear();
-        if (impl.advisory_fs)
-            unmet.push_back({"fs", *impl.advisory_fs, "not implemented on this platform yet", i.need("fs")});
+        const auto why = caps.openkal_missing.empty() ? std::string("nothing here holds a program") : caps.openkal_missing;
+        for (const auto* dimension : {"fs", "pid"}) unmet.push_back({dimension, why, caps.openkal_fix, i.need(dimension)});
     }
 
     // ── mounts (design §11) and named grants (§21.2) ─────────────────
@@ -210,21 +213,16 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
             unmet.push_back({"mount", *m.refused, "", luban::subos::policy::Need::Must});
             continue;
         }
-        if (impl.mounts == Implementation::Mounts::Fence) {
-            // No view to map into: a path is reachable where it is, and only
-            // a read-write one is added to what may be written.
-            if (posix(m.inside) != posix(m.source)) {
-                unmet.push_back({"mount", m.source + ": Landlock cannot map a path elsewhere (" + m.inside + ")",
-                                 "--mount " + m.source + " (the same path inside), or --sandbox bwrap",
-                                 luban::subos::policy::Need::Must});
-                continue;
-            }
-            if (m.writable) s.landlock_rw.push_back(m.source);
+        if (!kernel) {
+            // No view to map into: a path is reached where it is.
+            if (posix(m.inside) != posix(m.source))
+                unmet.push_back({"mount", m.source + ": a start that nothing holds finds no path elsewhere (" + m.inside + ")",
+                                 "--mount " + m.source + " (the same path inside)", luban::subos::policy::Need::Must});
+            else if (!m.writable)
+                unmet.push_back({"mount", m.source + ": nothing here keeps it from being written",
+                                 "xlings self doctor --isolation", i.need("fs")});
             continue;
         }
-        if (!m.writable && !kernel)
-            unmet.push_back({"mount", m.source + ": read-only needs bwrap; mapped read-write",
-                             "xlings self doctor --isolation", i.need("fs")});
         s.mounts.push_back({m.device ? MountKind::DevBind : m.writable ? MountKind::Bind : MountKind::RoBind,
                             posix(m.source), posix(m.inside)});
     }
@@ -306,7 +304,7 @@ std::expected<sp::SandboxSpec, sp::Refusal> compile(const luban::subos::policy::
             }
         }
         if (used_runtime) grant_env["XDG_RUNTIME_DIR"] = runtime;
-        if (impl.sockets == Implementation::Sockets::PassVariables) {
+        if (!kernel) {
             // Nothing to bind: the host's sockets are where they are. A grant
             // passes the variables that name them, and only those.
             s.mounts.clear();
@@ -374,9 +372,7 @@ std::vector<std::string> launch_argv(const sp::SandboxSpec& s, const std::string
     // No command starts it: luban.subos.confine does, within its places. An argv here would run unheld.
     case sp::Backend::Openkal: return {};
     case sp::Backend::Bwrap: return provider::bwrap_argv(s);
-    case sp::Backend::Proot: return provider::proot_argv(s);
-    case sp::Backend::Landlock:
-    case sp::Backend::HomeRedirect: {
+    case sp::Backend::Agreed: {
         if (s.argv.empty()) return {};
         auto argv = s.argv;
         argv[0] = self;

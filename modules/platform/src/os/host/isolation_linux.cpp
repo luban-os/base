@@ -1,4 +1,4 @@
-// luban.platform:isolation on Linux: namespaces, mounts, Landlock, seccomp (the manifest selects
+// luban.platform:isolation on Linux: namespaces, mounts, seccomp (the manifest selects
 // this unit).
 module;
 
@@ -66,88 +66,6 @@ bool userns_can_mount() {
     while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {}
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
-
-// ── Landlock ─────────────────────────────────────────────────────────
-
-namespace landlock {
-
-namespace {
-
-constexpr long kCreateRuleset = 444, kAddRule = 445, kRestrictSelf = 446;
-constexpr std::uint32_t kCreateRulesetVersion = 1u << 0;
-constexpr int kRulePathBeneath = 1;
-
-// Every right that changes the filesystem, by the ABI that introduced it.
-constexpr std::uint64_t kWriteAbi1 =
-    (1ull << 1)  /* WRITE_FILE  */ | (1ull << 4)  /* REMOVE_DIR */ | (1ull << 5)  /* REMOVE_FILE */ |
-    (1ull << 6)  /* MAKE_CHAR   */ | (1ull << 7)  /* MAKE_DIR   */ | (1ull << 8)  /* MAKE_REG    */ |
-    (1ull << 9)  /* MAKE_SOCK   */ | (1ull << 10) /* MAKE_FIFO  */ | (1ull << 11) /* MAKE_BLOCK  */ |
-    (1ull << 12) /* MAKE_SYM    */;
-constexpr std::uint64_t kRefer = 1ull << 13;      // ABI 2: rename / link across directories
-constexpr std::uint64_t kTruncate = 1ull << 14;   // ABI 3
-
-struct RulesetAttr { std::uint64_t handled_access_fs; };
-// ABI 6: the same, with network rights (ABI 4, none handled here) and scopes.
-struct ScopedRulesetAttr { std::uint64_t handled_access_fs, handled_access_net, scoped; };
-constexpr std::uint64_t kScopeAbstractUnixSocket = 1ull << 0, kScopeSignal = 1ull << 1;
-struct [[gnu::packed]] PathBeneathAttr { std::uint64_t allowed_access; std::int32_t parent_fd; };
-
-}  // namespace
-
-int abi() {
-    const long v = ::syscall(kCreateRuleset, nullptr, 0, kCreateRulesetVersion);
-    return v < 0 ? 0 : static_cast<int>(v);
-}
-
-std::expected<void, std::string> restrict_writes(std::span<const fs::path> rw, bool scoped) {
-    const int version = abi();
-    if (version < 1) return std::unexpected("Landlock is not available on this kernel");
-    std::uint64_t handled = kWriteAbi1;
-    if (version >= 2) handled |= kRefer;
-    if (version >= 3) handled |= kTruncate;
-
-    RulesetAttr attr{ handled };
-    ScopedRulesetAttr scopedAttr{ handled, 0, kScopeAbstractUnixSocket | kScopeSignal };
-    const bool scope = scoped && version >= 6;
-    const int ruleset = static_cast<int>(scope ? ::syscall(kCreateRuleset, &scopedAttr, sizeof scopedAttr, 0)
-                                               : ::syscall(kCreateRuleset, &attr, sizeof attr, 0));
-    if (ruleset < 0) return std::unexpected(std::format("landlock_create_ruleset: {}", std::strerror(errno)));
-    // A rule is the directory's inode. A filesystem that keeps no inodes of
-    // its own (9p and virtiofs uncached, a Luban machine's home) forgets one
-    // as soon as nothing holds its directory, and the next lookup makes a new
-    // inode the rule does not name (design 2026-10-21 §3.4, J1): each
-    // directory stays open, across exec, for as long as the fenced process
-    // lives. An O_PATH descriptor reads and writes nothing.
-    std::vector<int> held;
-    for (const auto& p : rw) {
-        const int fd = ::open(p.c_str(), O_PATH);
-        if (fd < 0) continue;   // a path that is not there grants nothing
-        PathBeneathAttr rule{ handled, fd };
-        // A file (not a directory) takes only the rights that apply to files.
-        struct stat st{};
-        if (::fstat(fd, &st) == 0 && !S_ISDIR(st.st_mode))
-            rule.allowed_access = handled & ((1ull << 1) | kTruncate);
-        const long r = ::syscall(kAddRule, ruleset, kRulePathBeneath, &rule, 0);
-        const int err = errno;
-        held.push_back(fd);
-        if (r < 0) {
-            for (const int h : held) ::close(h);
-            ::close(ruleset);
-            return std::unexpected(std::format("landlock_add_rule {}: {}", p.string(), std::strerror(err)));
-        }
-    }
-    if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
-        || ::syscall(kRestrictSelf, ruleset, 0) != 0) {
-        const int err = errno;
-        for (const int h : held) ::close(h);
-        ::close(ruleset);
-        return std::unexpected(std::format("landlock_restrict_self: {}", std::strerror(err)));
-    }
-    ::close(ruleset);
-    return {};
-}
-
-}  // namespace landlock
 
 // ── seccomp ──────────────────────────────────────────────────────────
 

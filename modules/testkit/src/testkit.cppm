@@ -224,7 +224,6 @@ inline const mcpplibs::mtest::capability network{"network", {.test = [] { return
 inline const mcpplibs::mtest::capability root{"root", {.test = [] { return !probe("root"); }}};
 inline const mcpplibs::mtest::capability sudo{"sudo", {.test = [] { return !probe("sudo"); }}};
 inline const mcpplibs::mtest::capability pasta{"pasta", {.test = [] { return !probe("pasta"); }}};
-inline const mcpplibs::mtest::capability landlock{"landlock", {.test = [] { return !probe("landlock"); }}};
 inline const mcpplibs::mtest::capability docker{"docker", {.test = [] { return !probe("docker"); }}};
 inline const mcpplibs::mtest::capability qemu{"qemu", {.test = [] { return !probe("qemu"); }}};
 inline const mcpplibs::mtest::capability kvm{"kvm", {.test = [] { return !probe("kvm"); }}};

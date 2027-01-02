@@ -6,6 +6,7 @@ export module luban.subos.held;
 
 import std;
 import mcpplibs.os;
+import nlohmann.json;
 import luban.subos.places;
 import luban.subos.spec;
 
@@ -19,9 +20,25 @@ struct Within {
     std::vector<places::Place> places;
     bool network { true };
     std::string work;
+    // The command that holds the start, `starter` of this module, where this program's own openkal holds none; else empty.
+    std::vector<std::string> through;
+    // What its holder keeps up to date while it runs (luban.subos.places: by_parts).
+    std::vector<places::Followed> followed;
 };
 // Whether a start can be held so on this system: empty, or what is missing, as luban.subos-core says it.
 std::string cannot_hold();
+
+// A START HELD BY ANOTHER PROGRAM (Linux without a user namespace). openkal gives a program its places there as well, and the
+// kernel holds it to them, but only from a loader at an address of its own, which okrun is and a program that does more is not.
+// So okrun runs an image that holds this module, and that starts the program: it stands where bwrap would.
+//   <through...> <kHeldWord> <within, as json> <input: "channel" or "streams"> <program> [args...]
+//   <through...> <kHeldWord>                     what is missing for it, as `cannot_hold` says it; nothing where nothing is
+inline constexpr std::string_view kHeldWord = "__held-start";
+std::vector<std::string> held_by(const Within& within, bool channel, const std::vector<std::string>& argv);
+// The other side, in the image: `args` what follows the word. The program's status, or 125 where it was not started.
+int starter(std::span<const std::string> args);
+nlohmann::json to_json(const Within& within);
+Within within_from_json(const nlohmann::json& j);
 // A sandbox compiled for `Backend::Openkal` as such a start; what of it is made for this start alone is
 // made in `own`, an empty directory of the caller's, gone with the start.
 std::expected<Within, std::string> within(const spec::SandboxSpec& sandbox, const std::filesystem::path& own);

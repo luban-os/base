@@ -47,27 +47,11 @@ std::vector<std::string> bwrap_argv(const luban::subos::spec::SandboxSpec& s) {
     return a;
 }
 
-std::vector<std::string> proot_argv(const luban::subos::spec::SandboxSpec& s) {
-    std::vector<std::string> a{ s.backend_bin.generic_string(), "-r", s.proot_root.generic_string() };
-    for (const auto& m : s.mounts) {
-        if (m.kind == MountKind::RoBind || m.kind == MountKind::Bind || m.kind == MountKind::DevBind)
-            a.push_back(std::format("--bind={}:{}", m.src, m.dst));
-    }
-    a.push_back(std::format("--cwd={}", s.cwd.generic_string()));
-    a.insert(a.end(), s.argv.begin(), s.argv.end());
-    return a;
-}
-
 std::map<std::string, std::string> process_env(const luban::subos::spec::SandboxSpec& s,
                                                const std::map<std::string, std::string>& inherited) {
     std::map<std::string, std::string> env;
     if (!s.clear_env) env = inherited;
     for (const auto& [k, v] : s.env) env[k] = v;
-    if (s.backend == luban::subos::spec::Backend::Landlock) {
-        std::string rw;
-        for (const auto& p : s.landlock_rw) rw += p.generic_string() + "\n";
-        env[std::string(luban::subos::session::kLandlockRwEnv)] = rw;
-    }
     // session-init puts the terminal-injection filter up itself (it was bwrap's `--seccomp <fd>`).
     if ((s.backend == luban::subos::spec::Backend::Bwrap || s.backend == luban::subos::spec::Backend::Openkal) && s.block_tiocsti) env[std::string(luban::subos::session::kBlockInjectionEnv)] = "1";
     // bwrap forbids it itself (`--disable-userns`); a start by openkal leaves it to session-init.

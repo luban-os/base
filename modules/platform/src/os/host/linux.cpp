@@ -14,6 +14,7 @@ module;
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 module luban.platform;
@@ -210,3 +211,40 @@ std::vector<std::string> live_environment() {
 }
 
 }  // namespace luban::platform_impl
+
+namespace luban::platform {
+
+bool adopt_orphans() {
+    return ::prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) == 0;
+}
+
+namespace {
+
+// The children of a program, by each of its threads. A program that is held to its files is refused the list of all
+// programs, and is told of its own children all the same.
+std::vector<int> children_of(int pid) {
+    std::vector<int> out;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(std::format("/proc/{}/task", pid), ec), end; !ec && it != end; it.increment(ec)) {
+        std::ifstream in(it->path() / "children");
+        for (int child = 0; in >> child;) out.push_back(child);
+    }
+    return out;
+}
+
+}  // namespace
+
+bool end_descendants() {
+    // Looked at again until none is there: a program may start another before the signal reaches it.
+    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(1); std::chrono::steady_clock::now() < until;) {
+        while (::waitpid(-1, nullptr, WNOHANG) > 0) {}
+        auto left = children_of(::getpid());
+        if (left.empty()) return true;
+        for (std::size_t i = 0; i < left.size(); ++i) left.append_range(children_of(left[i]));
+        for (const int pid : left) (void)::kill(pid, SIGKILL);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+}
+
+}  // namespace luban::platform

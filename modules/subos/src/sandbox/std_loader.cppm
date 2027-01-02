@@ -15,9 +15,8 @@ import luban.subos.spec;
 // glibc is never replaced (its programs find their libraries through its
 // ld.so.cache, which another loader does not read).
 //
-// One decision (decide), two ways it is given: a root that is xlings' own
-// carries a constant link (a carrier's machine, link_if_absent at its probe;
-// a Luban system by its composition); any other root gets it in the worker a
+// One decision (decide), two ways it is given: a Luban system carries a
+// constant link by its composition; any other root gets it in the worker a
 // hook then runs in (mounts).
 export namespace luban::subos::std_loader {
 
@@ -64,11 +63,6 @@ std::vector<spec::MountOp> mounts(Need need, const fs::path& stdDir,
 // the names in `dir` (empty when it is not a directory).
 std::vector<std::pair<std::string, fs::path>> family_entries(const fs::path& familyDir);
 std::set<std::string> names_in(const fs::path& dir);
-
-// A root of xlings' own (a carrier's machine): its standard directory linked
-// to the family's directory as the root sees it, when the directory does not
-// exist. Never touches one that exists. Whether it linked.
-std::expected<bool, std::string> link_if_absent(const fs::path& root, const Standard& s, const fs::path& familyInRoot);
 
 // What a failed hook's message adds about the runtime it saw, when the
 // contract could not be met or the root's own runtime is not the

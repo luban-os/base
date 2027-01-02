@@ -31,7 +31,7 @@ struct Session {
     std::promise<int>        over;
     std::future<int>         ended = over.get_future();
 
-    explicit Session(std::vector<std::string> main = {}) {
+    explicit Session(std::vector<std::string> main = {}, std::optional<std::chrono::milliseconds> limit = {}) {
         session::Launch l;
         l.instance = "box";
         if (!main.empty()) main.insert(main.begin(), "--");
@@ -40,6 +40,7 @@ struct Session {
         l.exec_env    = {{"PATH", "/usr/bin:/bin"}};
         l.default_cwd = "/";
         l.backend     = "none";
+        l.timeout     = limit;
         l.isolation   = {{"backend", "none"}, {"mounts", Json::array({{{"kind", "bind"}, {"src", "/srv"}, {"dst", "/data"}}})}};
         fs::create_directories(view.run_dir("box"));
         runs = std::jthread([this, l = std::move(l)]() mutable {
@@ -155,4 +156,40 @@ UTest Session__OneThatDoesNotEndIsEndedAfterTheGrace{"Session.OneThatDoesNotEndI
     const auto took = std::chrono::steady_clock::now() - asked;
     expect(took >= 1400ms && took < 8s) << std::chrono::duration_cast<std::chrono::milliseconds>(took).count();
     expect(!fs::exists(at / "late") && !session::find(s.view, "box"));
+}};
+
+// A command is in a session of its own, which no group of its starter's reaches: the first program ends it.
+UTest Session__AtItsLimitLeavesNothing{"Session.AtItsLimitLeavesNothing", tag{"area:subos"}, clause{"SES-LEFTOVERS"}, only{mcpplibs::mtest::platform::linux}, [] {
+    if constexpr (!tk::is_linux) return skip("session-init is implemented on Linux");
+    const auto mark = tk::Home::isolated("marks");
+    const auto pids = mark.dir() / "pids";
+    {
+        // One that lets a request to end pass, and one that left for a session of its own.
+        Session s{{"/bin/sh", "-c", std::format("trap '' TERM; setsid /bin/sleep 60 & echo $! > '{0}.b'; echo $$ > '{0}.a'; mv '{0}.a' '{0}'; while :; do sleep 1; done", pids.string())},
+                  500ms};
+        expect(fatal(s.started()));
+        expect(fatal(comes(pids)));
+        expect(fatal(s.ended.wait_for(20s) == std::future_status::ready));
+        expect(eq(s.ended.get(), session::kExitTimeout));
+    }
+    for (const auto& file : {pids, fs::path(pids.string() + ".b")}) {
+        int pid = 0;
+        std::istringstream(read(file)) >> pid;
+        expect(fatal(pid > 0));
+        expect(!fs::exists(std::format("/proc/{}", pid))) << file.string();
+    }
+}};
+
+UTest Session__TakesWhatACommandLeft{"Session.TakesWhatACommandLeft", tag{"area:subos"}, clause{"SES-LEFTOVERS"}, only{mcpplibs::mtest::platform::linux}, [] {
+    if constexpr (!tk::is_linux) return skip("session-init is implemented on Linux");
+    const auto mark = tk::Home::isolated("marks");
+    const auto file = mark.dir() / "pid";
+    Session s{{"/bin/sh", "-c", std::format("setsid /bin/sleep 60 >/dev/null 2>&1 & echo $! > '{0}'; exit 3", file.string())}};
+    expect(fatal(s.started()));
+    expect(fatal(s.ended.wait_for(20s) == std::future_status::ready));
+    expect(eq(s.ended.get(), 3));
+    int pid = 0;
+    std::istringstream(read(file)) >> pid;
+    expect(fatal(pid > 0));
+    expect(!fs::exists(std::format("/proc/{}", pid)));
 }};

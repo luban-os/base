@@ -12,15 +12,13 @@ std::string_view to_string(Backend b) {
     switch (b) {
     case Backend::Openkal:      return "openkal";
     case Backend::Bwrap:        return "bwrap";
-    case Backend::Proot:        return "proot";
-    case Backend::HomeRedirect: return "home-redirect";
-    case Backend::Landlock:     return "landlock";
+    case Backend::Agreed:       return "agreed";
     default:                    return "fake";
     }
 }
 
 std::optional<Backend> backend_named(std::string_view name) {
-    for (const auto b : {Backend::Openkal, Backend::Bwrap, Backend::Proot, Backend::Landlock})
+    for (const auto b : {Backend::Openkal, Backend::Bwrap})
         if (to_string(b) == name) return b;
     return std::nullopt;
 }
@@ -101,10 +99,6 @@ nlohmann::json SandboxSpec::describe() const {
     // Names only: values can hold secrets, and this lands in audits.
     j["env"] = nlohmann::json::array();
     for (auto& [k, v] : env) j["env"].push_back(k);
-    if (backend == Backend::Landlock) {
-        j["landlock_rw"] = nlohmann::json::array();
-        for (auto& p : landlock_rw) j["landlock_rw"].push_back(p.generic_string());
-    }
     j["cwd"] = cwd.string();
     j["argv"] = argv;
     j["degraded"] = nlohmann::json::array();

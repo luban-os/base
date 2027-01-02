@@ -10,6 +10,7 @@ module luban.subos.session;
 import std;
 import mcpplibs.os;
 import luban.subos.confine;
+import luban.subos.places;
 import nlohmann.json;
 import luban.journal;
 import luban.platform;
@@ -106,9 +107,27 @@ struct Event {
     os::process::exit_status status{};
 };
 
+// The files a start was given in directories of its own, kept as the host's are (luban.subos.places: by_parts). A directory's
+// time says that an entry of it is another one; it is looked at once more after that, since two changes can have one time.
+struct Follower {
+    std::vector<luban::subos::places::Followed> files;
+    std::vector<fs::file_time_type> seen = std::vector<fs::file_time_type>(files.size());
+
+    void look() {
+        for (std::size_t i = 0; i < files.size(); ++i) {
+            std::error_code ec;
+            const auto now = fs::last_write_time(files[i].from, ec);
+            if (ec || (now == seen[i] && fs::file_time_type::clock::now() - now > std::chrono::seconds(1))) continue;
+            luban::subos::places::follow(files[i]);
+            seen[i] = now;
+        }
+    }
+};
+
 struct Shared {
     wire::Queue<Event> queue;
     std::atomic<bool> closing{false};
+    std::atomic<bool> ended{false};     // the sandbox: told here as well, for who waits in the queue's own thread
     std::atomic<std::uint64_t> next{1};
 };
 
@@ -407,6 +426,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
     // The threads that wait: the sandbox's end, its channel, the names, the relay.
     std::thread([shared, sandbox] {
         auto st = sandbox->backend().wait();
+        shared->ended.store(true);
         shared->queue.push({.kind = Kind::SandboxEnded,
                             .status = st ? *st : os::process::exit_status{.code = kExitSetup}});
     }).detach();
@@ -502,6 +522,20 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
 
     auto tell_init = [&](const nlohmann::json& j, std::span<const ch::stream* const> streams = {}) {
         return control_open && wire::send(sandbox->channel(), j, streams);
+    };
+    // THE SESSION IS ENDED BY ITS FIRST PROGRAM, which knows what it started: each command is in a session of its own,
+    // and the unit's group holds none of them. Asked, a command has two seconds; then it is ended, and the unit after it.
+    auto ask_to_end = [&] {
+        if (!tell_init({{"op", "end-all"}})) sandbox->backend().terminate();
+        const auto by = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        kill_at = kill_at ? std::min(*kill_at, by) : by;
+    };
+    auto end_outright = [&] {
+        const bool told = tell_init({{"op", "end-all"}, {"outright", true}});
+        for (const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+             told && !shared->ended.load() && std::chrono::steady_clock::now() < until;)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        sandbox->backend().kill();
     };
     auto finish_joiner = [&](Joiner& c, nlohmann::json reply) {
         if (c.timed_out) reply = {{"exit", kExitTimeout}, {"timeout", true}};
@@ -637,26 +671,26 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
         wire::send(*b.peer, {{"started", true}});
     };
 
+    Follower follower{L.within ? L.within->followed : std::vector<luban::subos::places::Followed>{}};
     while (true) {
         if (audit_failed.load() || root_failed) break;
         if (status && (!control_open || (drained_by && std::chrono::steady_clock::now() >= *drained_by))) break;
         for (int s : luban::platform::pending_signals())
-            if ((s == sig::terminate || s == sig::hangup) && !status) sandbox->backend().terminate();
+            if ((s == sig::terminate || s == sig::hangup) && !status) ask_to_end();
 
         const auto now = std::chrono::steady_clock::now();
         if (deadline && !timed_out && !status && now >= *deadline) {
             timed_out = true;
-            sandbox->backend().terminate();
-            kill_at = now + std::chrono::seconds(2);
+            ask_to_end();
             audit({{"event", "session-timeout"}, {"session", info.id}});
         }
         if (kill_at && !status && now >= *kill_at) {
-            sandbox->backend().kill();
+            end_outright();
             kill_at.reset();
         }
         if (gateway_lost_at && !status && now >= *gateway_lost_at + std::chrono::seconds(1)) {
             audit({{"event", "proxy-gateway-lost"}, {"session", info.id}}, luban::journal::Kind::Net);
-            sandbox->backend().kill();
+            end_outright();
             gateway_lost_at.reset();
         }
         for (auto& c : joiners) {
@@ -667,6 +701,8 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
         }
 
         auto event = shared->queue.pop(std::chrono::milliseconds(200));
+        // Before what is answered or started: a command that installed something has put new files in the place of others.
+        follower.look();
         if (!event) continue;
         switch (event->kind) {
         case Kind::SandboxEnded:
@@ -696,7 +732,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
                     (void)audit({{"event", "audit-trace-unavailable"}, {"session", info.id},
                         {"reason", m.json.value("reason", "invalid notification listener handoff")}});
                     report("required syscall audit listener is unavailable");
-                    sandbox->backend().kill();
+                    end_outright();
                 }
                 break;
             }
@@ -880,7 +916,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
     }
     brokered.clear();
     if (!status) {
-        sandbox->backend().kill();
+        end_outright();
         if (auto st = sandbox->backend().wait()) status = *st;
     }
     raw.reset();

@@ -1,5 +1,5 @@
-// luban.testkit.sys on Linux: seccomp, the terminal-injection request, the mount namespace's
-// owner and Landlock (the manifest selects this unit for Linux only; src/sys.cppm says why).
+// luban.testkit.sys on Linux: seccomp, the terminal-injection request and the mount namespace's
+// owner (the manifest selects this unit for Linux only; src/sys.cppm says why).
 module;
 
 #include <cerrno>
@@ -59,11 +59,6 @@ std::optional<std::string> mount_namespace_owner_hidden() {
     }
     return std::string("the owner of this process's mount namespace is not visible from it "
                        "(NS_GET_USERNS: ") + std::strerror(why) + "), as in a user namespace nested under another process's";
-}
-
-int landlock_abi() {
-    // landlock_create_ruleset(NULL, 0, LANDLOCK_CREATE_RULESET_VERSION)
-    return static_cast<int>(::syscall(444, nullptr, 0, 1u));
 }
 
 }  // namespace luban::testkit::sys::linux

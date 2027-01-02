@@ -76,6 +76,22 @@ nlohmann::json entry_of(const Backend& b) {
             {"overlay", b.overlay}};
 }
 
+nlohmann::json kept_in(const fs::path& file) {
+    std::error_code ec;
+    if (!fs::exists(file, ec)) return nlohmann::json::object();
+    std::ifstream in(file);
+    auto cache = nlohmann::json::parse(in, nullptr, false);
+    return cache.is_object() ? cache : nlohmann::json::object();
+}
+
+void keep_in(const fs::path& file, const nlohmann::json& cache) {
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    auto tmp = fs::path(file.string() + ".tmp");
+    std::ofstream(tmp) << cache.dump();
+    fs::rename(tmp, file, ec);
+}
+
 // state/isolation-caps.json (design §18): probe results per key. A probe
 // is a process start per candidate per entry; on the hot path it is not.
 void probe_cached(std::vector<Backend>& all, const luban::subos::HomeView& home, bool fresh) {
@@ -87,13 +103,7 @@ void probe_cached(std::vector<Backend>& all, const luban::subos::HomeView& home,
         return;
     }
     const auto file = home.caps_cache();
-    std::error_code ec;
-    nlohmann::json cache = nlohmann::json::object();
-    if (!fresh && fs::exists(file, ec)) {
-        std::ifstream in(file);
-        cache = nlohmann::json::parse(in, nullptr, false);
-        if (!cache.is_object()) cache = nlohmann::json::object();
-    }
+    auto cache = fresh ? nlohmann::json::object() : kept_in(file);
     bool dirty = false;
     for (auto& b : all) {
         const auto key = cache_key(b, *context);
@@ -112,16 +122,81 @@ void probe_cached(std::vector<Backend>& all, const luban::subos::HomeView& home,
         dirty = true;
     }
     if (!dirty) return;
-    fs::create_directories(file.parent_path(), ec);
     // Bounded: entries for binaries and boots long gone are not worth keeping.
     if (cache.size() > 32) cache = nlohmann::json::object();
     for (auto& b : all) cache[cache_key(b, *context)] = entry_of(b);
-    auto tmp = fs::path(file.string() + ".tmp");
-    std::ofstream(tmp) << cache.dump();
-    fs::rename(tmp, file, ec);
+    keep_in(file, cache);
 }
 
+// Which file it is: a later version at the same place is asked anew.
+std::string told_by(const fs::path& file) {
+    std::error_code ec;
+    return std::format("{}|{}|{}", file.string(), fs::file_size(file, ec), fs::last_write_time(file, ec).time_since_epoch().count());
+}
+
+// The first numbers of a version: a kernel's release, a package's directory.
+using Numbers = std::array<int, 3>;
+std::optional<Numbers> numbers_of(std::string_view text) {
+    Numbers out{};
+    for (std::size_t at = 0; auto& number : out) {
+        const auto [end, error] = std::from_chars(text.data() + at, text.data() + text.size(), number);
+        if (error != std::errc{}) return at == 0 ? std::nullopt : std::optional(out);
+        at = static_cast<std::size_t>(end - text.data());
+        if (at == text.size() || text[at] != '.') break;
+        ++at;
+    }
+    return out;
+}
+
+// okrun gives a start its names since 0.10.10, and the kernel holds a program to them without a name space since 6.2.
+constexpr Numbers kRunnerGivesNames{0, 10, 10}, kKernelHolds{6, 2, 0};
+
 }  // namespace
+
+Holding holding(const luban::subos::HomeView& home, const luban::subos::Ports& ports, bool fresh) {
+    Holding out{.missing = luban::subos::confine::cannot_hold()};
+    if (out.missing.empty() || !luban::platform::on_linux() || !ports.own_image) return out;
+    const auto image = ports.own_image();
+    if (!image) return out;
+    const auto kernel = numbers_of(read_line("/proc/sys/kernel/osrelease"));
+    if (!kernel || *kernel < kKernelHolds) return out;
+    const auto runner = luban::subos::door::first_tool("okrun", home, ports);
+    if (!runner) {
+        out.fix = "xlings install okrun";
+        return out;
+    }
+    // A payload lies at <version>/bin/okrun.
+    if (const auto version = numbers_of(runner->bin.parent_path().parent_path().filename().string()); version && *version < kRunnerGivesNames) {
+        out.fix = "xlings update okrun";
+        return out;
+    }
+    std::vector<std::string> through{runner->bin.string(), "--argv0=xlings", "--", image->string()};
+    const auto context = probe_context();
+    const auto key = std::format("held-v1|{}|{}|{}|{}|{}", told_by(runner->bin), told_by(*image), read_line("/proc/sys/kernel/osrelease"),
+                                 read_line("/proc/sys/kernel/random/boot_id"), context.value_or(""));
+    auto cache = context && !fresh ? kept_in(home.caps_cache()) : nlohmann::json::object();
+    std::string said;
+    if (const auto it = cache.find(key); it != cache.end() && it->is_string()) {
+        said = it->get<std::string>();
+    } else {
+        auto words = through;
+        words.emplace_back(luban::subos::confine::kHeldWord);
+        std::string command;
+        for (const auto& word : words) command += luban::platform::shell_quote(word) + " ";
+        auto [status, output] = luban::platform::run_command_capture(command);
+        output.erase(output.find_last_not_of('\n') + 1);
+        said = status == 0 ? std::string{} : output.empty() ? std::format("{} ended with {}", runner->bin.string(), status) : output;
+        if (context) {
+            auto all = kept_in(home.caps_cache());
+            if (all.size() > 32) all = nlohmann::json::object();
+            all[key] = said;
+            keep_in(home.caps_cache(), all);
+        }
+    }
+    if (said.empty()) return {.missing = {}, .fix = {}, .through = std::move(through)};
+    out.missing = said;
+    return out;
+}
 
 std::vector<Backend> bwrap_candidates(const luban::subos::HomeView& home, const luban::subos::Ports& ports, bool fresh) {
     std::vector<Backend> out;
@@ -140,13 +215,6 @@ std::optional<Backend> locate_bwrap(const luban::subos::HomeView& home, const lu
     for (auto& b : all) if (b.usable && b.overlay) return b;
     for (auto& b : all) if (b.usable) return b;
     if (!all.empty()) return all.front();
-    return std::nullopt;
-}
-
-std::optional<Backend> locate_proot(const luban::subos::HomeView& home, const luban::subos::Ports& ports) {
-    // PATH is not searched: a `proot` on PATH may be an xlings shim, and
-    // running it would move the whole session to whichever home owns it.
-    if (auto f = luban::subos::door::first_tool("proot", home, ports)) return backend_of(*f, true);
     return std::nullopt;
 }
 
@@ -188,15 +256,16 @@ void probe_bwrap(Backend& b) {
 Caps probe(const luban::subos::HomeView& home, const luban::subos::Ports& ports) {
     Caps c;
     c.platform = std::string(platform_name());
-    c.openkal_missing = luban::subos::confine::cannot_hold();
-    c.openkal = c.openkal_missing.empty();
+    auto held = holding(home, ports);
+    c.openkal = held.missing.empty();
+    c.openkal_missing = std::move(held.missing);
+    c.openkal_fix = std::move(held.fix);
+    c.openkal_through = std::move(held.through);
     if (luban::platform::on_linux()) {
         c.bwrap = locate_bwrap(home, ports);
-        c.proot = locate_proot(home, ports);
         c.userns = c.bwrap && c.bwrap->usable;
         c.pasta = locate_pasta(home, ports, c.pasta_missing);
         c.seccomp = true;
-        c.landlock_abi = luban::platform::landlock::abi();
         c.kernel = luban::platform::kernel_release();
     }
     return c;

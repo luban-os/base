@@ -16,7 +16,7 @@ export namespace luban::subos::caps {
 namespace fs = std::filesystem;
 
 struct Backend {
-    std::string name;            // "bwrap" | "proot"
+    std::string name;            // "bwrap"
     fs::path bin;
     // root-owned | payload | runtimedir | system -- where it was found
     // (luban.subos.tools, the one table of where a tool may come from); a
@@ -37,10 +37,10 @@ struct Caps {
     std::string platform;                 // linux | macos | windows
     bool openkal { false };               // a start openkal itself holds to its places (luban.subos.confine)
     std::string openkal_missing;          // why not, as luban.subos-core says it
+    std::string openkal_fix;              // the command that brings what is missing; empty where none does
+    std::vector<std::string> openkal_through;   // the command that holds the start; empty: this program does (luban.subos.held)
     std::optional<Backend> bwrap;
-    std::optional<Backend> proot;
     bool userns { false };                // unprivileged user namespaces work
-    int landlock_abi { 0 };               // 0 = no Landlock
     std::optional<fs::path> pasta;        // for net=nat (only when /dev/net/tun exists)
     std::string pasta_missing;            // why not, when it is not there
     bool seccomp { false };
@@ -55,9 +55,17 @@ struct Caps {
 //             when its probe passes -- used, and reported as the host's;
 //          3. <home>/data/xpkgs/xim-x-bwrap/*/bin/bwrap.
 //          No setuid: xlings neither makes one nor relies on one.
-//   proot  <home>/data/xpkgs/xim-x-proot/*/bin/proot, <home>/runtimedir/proot,
-//          then /usr/bin/proot, /usr/local/bin/proot when not a shim
 inline constexpr std::string_view kRootOwnedBwrap = "/usr/lib/xlings/bwrap";
+
+// How a start is held by openkal here: by this program, by okrun with this program's image, or not at all. The second is
+// for a Linux that gives no namespace, where the loader names the places and the kernel (6.2 or later) holds to them.
+// The answer is kept as a probe's is; `fresh` asks again.
+struct Holding {
+    std::string missing;                  // empty: it is held
+    std::string fix;
+    std::vector<std::string> through;
+};
+Holding holding(const luban::subos::HomeView& home, const luban::subos::Ports& ports, bool fresh = false);
 
 // Every bwrap found, in that order, each probed. The doctor reports them all.
 // `fresh` probes every one again (the doctor's view) and refreshes the cache.
@@ -67,7 +75,6 @@ std::vector<Backend> bwrap_candidates(const luban::subos::HomeView& home, const 
 std::optional<Backend> locate_bwrap(const luban::subos::HomeView& home, const luban::subos::Ports& ports);
 // The payload only (what `xlings install bwrap` put there).
 std::optional<Backend> payload_bwrap(const luban::subos::HomeView& home);
-std::optional<Backend> locate_proot(const luban::subos::HomeView& home, const luban::subos::Ports& ports);
 
 // pasta (from passt) for net=nat: the payload's. Usable only with /dev/net/tun.
 std::optional<fs::path> locate_pasta(const luban::subos::HomeView& home, const luban::subos::Ports& ports, std::string& why_not);
