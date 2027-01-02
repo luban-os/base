@@ -509,6 +509,11 @@ GIT-FAILURE
 # every wait for a remote ends at the bound the caller gave or when it asks to stop
 GIT-BOUNDS
 
+# the machine's git configuration is read where git reads it: the person's and the system's file, the file a variable
+# names in the place of either (none, where there is none), and the pairs of the environment before every file; the
+# address that is recorded is the one that was asked, and no file but the clone's own is written
+GIT-CONFIG
+
 # a copy into an instance's own tree and out of it holds one set of rules on every system: a
 # destination that ends in a separator or names a directory receives the file inside it, a part on
 # the way that is a link off the tree refuses the copy, a link at the destination is replaced

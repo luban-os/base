@@ -2,6 +2,7 @@
 // directories, a server of this program for what a server may answer, and one real one (cap::network).
 import std;
 import luban.git;
+import luban.platform;
 import luban.testkit;
 import mcpplibs.mwrap.libgit2;
 import mcpplibs.os;
@@ -285,6 +286,77 @@ UTest Git__ADirectoryOfWindowsIsReadHoweverItIsSpelled{"Git.ADirectoryOfWindowsI
 }};
 
 // A server may say no, say nothing, or go away: which it was is told, within the bounds the caller gave.
+// The variables of git's configuration, as this case states them; what was there comes back.
+class Environment {
+public:
+    Environment() { for (const auto* name : kNames) had_.emplace_back(name, mcpplibs::os::env::get(name)); for (const auto* name : kNames) luban::platform::unset_env_variable(name); }
+    ~Environment() { for (const auto& [name, value] : had_) if (value) luban::platform::set_env_variable(name, *value); else luban::platform::unset_env_variable(name); }
+    void operator()(const std::string& name, const std::string& value) const { luban::platform::set_env_variable(name, value); }
+    void no(const std::string& name) const { luban::platform::unset_env_variable(name); }
+
+private:
+    static constexpr std::array kNames{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_COUNT",
+                                       "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1"};
+    std::vector<std::pair<std::string, std::optional<std::string>>> had_;
+};
+
+UTest Git__TheMachinesConfigurationIsReadWhereGitReadsIt{"Git.TheMachinesConfigurationIsReadWhereGitReadsIt", tag{"area:git"}, clause{"GIT-CONFIG"}, [] {
+    const Scratch scratch;
+    Published one(scratch.dir / "one"), other(scratch.dir / "other");
+    const auto at_one = one.commit({{"a", "1"}}), at_other = other.commit({{"b", "2"}});
+    const Environment says;
+    says("HOME", text_of(scratch.dir / "home"));
+    // An address nobody answers at, which a rule leads to one of the two.
+    const std::string asked = "https://published.invalid/it";
+    const auto rule = [&](const Published& to) { return std::format("[url \"{}\"]\n\tinsteadOf = {}\n", to.url(), asked); };
+    const git::Options quick{.connect_timeout_ms = 2000, .idle_timeout_ms = 2000};
+    const auto tip = [&] { return git::branch_tip(asked, "main", quick).value_or("none"); };
+    expect(eq(tip(), "none"));
+    const auto mine = scratch.dir / "home/.gitconfig", named = scratch.dir / "named", system = scratch.dir / "system";
+    write(mine, rule(one));
+    expect(eq(tip(), at_one)) << "the person's file";
+    // A file that is named takes its place, and one that is not there is none.
+    write(named, rule(other));
+    says("GIT_CONFIG_GLOBAL", text_of(named));
+    expect(eq(tip(), at_other)) << "the file that is named";
+    says("GIT_CONFIG_GLOBAL", text_of(scratch.dir / "none"));
+    expect(eq(tip(), "none")) << "none is asked for, and the person's is not taken in its place";
+    write(system, rule(one));
+    says("GIT_CONFIG_SYSTEM", text_of(system));
+    expect(eq(tip(), at_one)) << "the system's that is named";
+    says("GIT_CONFIG_NOSYSTEM", "1");
+    expect(eq(tip(), "none")) << "no system's";
+    // The environment's own pairs, before every file: a longer match of theirs is the one that is taken, and an unfinished
+    // pair is none.
+    says("GIT_CONFIG_COUNT", "2");
+    says("GIT_CONFIG_KEY_0", std::format("url.{}.insteadOf", other.url()));
+    says("GIT_CONFIG_VALUE_0", asked);
+    says("GIT_CONFIG_KEY_1", "http.proxy");
+    expect(eq(tip(), at_other)) << "a pair of the environment";
+    says("GIT_CONFIG_GLOBAL", text_of(named));
+    write(named, "[http]\n\tproxy = http://127.0.0.1:1\n" + rule(one));
+    // A clone, its submodule and an update go the same way, and keep the address that was asked.
+    says.no("GIT_CONFIG_COUNT");
+    const auto before = read(named);
+    const auto clone = scratch.dir / "clone";
+    const auto made = git::clone({.url = asked, .at = "main"}, clone, quick);
+    expect(fatal(made.has_value())) << (made ? std::string() : made.error().message);
+    expect(eq(read(clone / "a"), "1") && eq(git::origin_url(clone), asked));
+    const auto next = one.commit({{"a", "3"}});
+    expect(git::update(clone, asked, quick).has_value());
+    expect(eq(read(clone / "a"), "3"));
+    expect(eq(read(named), before)) << "a person's file is not written";
+    // A submodule's address is one of its own, and is reached by the same rule.
+    Published outer(scratch.dir / "outer");
+    outer.submodule(one.url(), "inner");
+    write(scratch.dir / "outer/.gitmodules", std::format("[submodule \"inner\"]\n\tpath = inner\n\turl = {}\n", asked));
+    (void)outer.commit({{"o", "o"}});
+    const auto with = git::clone({.url = outer.url(), .submodules = true}, scratch.dir / "with", quick);
+    expect(fatal(with.has_value())) << (with ? std::string() : with.error().message);
+    expect(fs::exists(scratch.dir / "with/inner/a"));
+    expect(!read(clone / ".git/config").contains("insteadOf") && !read(clone / ".git/config").contains("127.0.0.1")) << read(clone / ".git/config");
+}};
+
 UTest Git__AServerIsWaitedForNoLongerThanAsked{"Git.AServerIsWaitedForNoLongerThanAsked", tag{"area:git"}, clause{"GIT-BOUNDS"}, [] {
     if constexpr (mcpplibs::os::is_windows) {   // an address is the machine's git's there
         expect(git::default_branch("https://example.invalid/one").error().kind == git::Failure::Unsupported);

@@ -100,11 +100,10 @@ void start_() {
         git_libgit2_init();
         // It runs no hook and no filter of a repository, so whose directory it is does not matter.
         git_libgit2_opts(GIT_OPT_SET_OWNER_VALIDATION, 0);
-        // In an image on Windows it does not look for git's files itself (`files_of_git_`): a stated HOME, `C:\Users\me`,
-        // is to it the search path of `C` and `\Users\me`, and a file that is in neither took the person's place.
-        if (in_image_on_windows_())
-            for (const auto level : {GIT_CONFIG_LEVEL_PROGRAMDATA, GIT_CONFIG_LEVEL_SYSTEM, GIT_CONFIG_LEVEL_XDG, GIT_CONFIG_LEVEL_GLOBAL})
-                git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, level, "");
+        // It does not look for git's files itself (`files_of_git_`): it knows none of the variables that name them, and to an
+        // image on Windows a stated HOME, `C:\Users\me`, is the search path of `C` and `\Users\me`.
+        for (const auto level : {GIT_CONFIG_LEVEL_PROGRAMDATA, GIT_CONFIG_LEVEL_SYSTEM, GIT_CONFIG_LEVEL_XDG, GIT_CONFIG_LEVEL_GLOBAL})
+            git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, level, "");
         if constexpr (kOwnSockets) use_own_sockets();
         return 0;
     }();
@@ -113,43 +112,90 @@ void start_() {
 
 // ─── The machine's git configuration ───────────────────────
 
-// Git's own files in an image on Windows, nearest first. HOME is what Git Bash states; Windows states USERPROFILE.
+std::optional<std::string> stated_(const std::string& name) {
+    const char* value = std::getenv(name.c_str());
+    return value != nullptr ? std::optional<std::string>(value) : std::nullopt;
+}
+
+// Git's own files, by git's rules. One that a variable names takes the place of its level's, also where there is no such
+// file: `/dev/null` is how a program asks for none. HOME is what Git Bash states too; Windows states USERPROFILE.
 std::vector<std::pair<git_config_level_t, std::string>> files_of_git_() {
-    const auto stated = [](const char* name) { const char* v = std::getenv(name); return std::string(v != nullptr ? v : ""); };
-    const auto home = !stated("HOME").empty() ? stated("HOME") : stated("USERPROFILE"), programs = stated("ProgramFiles");
     std::vector<std::pair<git_config_level_t, std::string>> files;
-    const auto add = [&](git_config_level_t level, const std::string& root, std::string_view file) {
+    const auto add = [&](git_config_level_t level, const fs::path& file) {
         std::error_code ec;
-        if (!root.empty() && fs::is_regular_file(path_(root) / file, ec)) files.emplace_back(level, spelled_(path_(root) / file));
+        if (fs::is_regular_file(file, ec)) files.emplace_back(level, spelled_(file));
     };
-    add(GIT_CONFIG_LEVEL_GLOBAL, home, ".gitconfig");
-    add(GIT_CONFIG_LEVEL_XDG, home, ".config/git/config");
-    add(GIT_CONFIG_LEVEL_SYSTEM, programs, "Git/etc/gitconfig");
+    const auto beneath = [&](git_config_level_t level, const std::string& root, std::string_view file) { if (!root.empty()) add(level, path_(root) / file); };
+
+    if (const auto named = stated_("GIT_CONFIG_GLOBAL")) {
+        add(GIT_CONFIG_LEVEL_GLOBAL, path_(*named));
+    } else {
+        auto home = stated_("HOME").value_or("");
+        if (home.empty() && on_windows_()) home = stated_("USERPROFILE").value_or("");
+        beneath(GIT_CONFIG_LEVEL_GLOBAL, home, ".gitconfig");
+        if (const auto configs = stated_("XDG_CONFIG_HOME"); configs && !configs->empty()) beneath(GIT_CONFIG_LEVEL_XDG, *configs, "git/config");
+        else beneath(GIT_CONFIG_LEVEL_XDG, home, ".config/git/config");
+    }
+    const auto no_system = stated_("GIT_CONFIG_NOSYSTEM").value_or("");
+    if (std::ranges::contains(std::array<std::string_view, 4>{"1", "true", "yes", "on"}, no_system)) return files;
+    if (const auto named = stated_("GIT_CONFIG_SYSTEM")) add(GIT_CONFIG_LEVEL_SYSTEM, path_(*named));
+    else if (on_windows_()) beneath(GIT_CONFIG_LEVEL_SYSTEM, stated_("ProgramFiles").value_or(""), "Git/etc/gitconfig");
+    else add(GIT_CONFIG_LEVEL_SYSTEM, "/etc/gitconfig");
     return files;
 }
 
-// With them, `config` is what the machine's git reads too. They are read alone: a file that is added is written to before
-// the clone's own, and a person's `.gitconfig` would be given its remote.
+// What the environment states key by key (GIT_CONFIG_COUNT, _KEY_<n>, _VALUE_<n>), as a file of git's says it.
+std::string stated_pairs_() {
+    std::string text;
+    std::size_t count = 0;
+    const auto said = stated_("GIT_CONFIG_COUNT").value_or("");
+    if (std::from_chars(said.data(), said.data() + said.size(), count).ec != std::errc{}) return text;
+    const auto quoted = [](std::string_view s) {
+        std::string out{'"'};
+        for (const char c : s) {
+            if (c == '"' || c == '\\') out += '\\';
+            if (c == '\n') out += "\\n";
+            else out += c;
+        }
+        return out + '"';
+    };
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto key = stated_(std::format("GIT_CONFIG_KEY_{}", i)), value = stated_(std::format("GIT_CONFIG_VALUE_{}", i));
+        if (!key || !value) continue;
+        const auto first = key->find('.'), last = key->rfind('.');
+        if (first == std::string::npos || last + 1 == key->size()) continue;
+        text += std::format("[{}{}]\n{} = {}\n", key->substr(0, first), first == last ? std::string{} : " " + quoted(key->substr(first + 1, last - first - 1)),
+                            key->substr(last + 1), quoted(*value));
+    }
+    return text;
+}
+
+// With them, `config` is what the machine's git reads too, and nothing but the clone's own is written: a file that is
+// added is else written to before it, and a person's `.gitconfig` would be given the clone's remote.
 void complete_(git_config* config) {
     for (const auto& [level, file] : files_of_git_()) (void)git_config_add_file_ondisk(config, file.c_str(), level, nullptr, 0);
+    git_config_backend* pairs = nullptr;
+    if (const auto text = stated_pairs_(); !text.empty() && git_config_backend_from_string(&pairs, text.c_str(), text.size(), nullptr) == 0)
+        (void)git_config_add_backend(config, pairs, GIT_CONFIG_LEVEL_APP, nullptr, 0);
     std::array own{GIT_CONFIG_LEVEL_LOCAL};
     (void)git_config_set_writeorder(config, own.data(), own.size());
 }
 
 Config machines_() {
     auto config = taken_<Config>([](git_config** out) { return git_config_open_default(out); });
-    if (config && in_image_on_windows_()) complete_(config.get());
+    if (config) complete_(config.get());
     return config;
 }
 
-std::string configured_(const char* key) {
-    const auto config = machines_();
+std::string text_in_(const Config& config, const char* key) {
     git_buf value{};
     std::string text;
     if (config && git_config_get_string_buf(&value, config.get(), key) == 0) text = value.ptr;
     git_buf_dispose(&value);
     return text;
 }
+
+std::string configured_(const char* key) { return text_in_(machines_(), key); }
 
 // ─── A connection to a remote ──────────────────────────────
 
@@ -172,10 +218,8 @@ std::string reached_(std::string_view url) {
     return plain;
 }
 
-// `url.<base>.insteadOf`, of those that begin `url` the longest: what libgit2 does itself for a remote of a repository,
-// and for one of none where it finds the configuration.
+// `url.<base>.insteadOf`, of those that begin `url` the longest: what libgit2 does itself for a remote of a repository.
 std::string rewritten_(std::string_view url) {
-    if (!in_image_on_windows_()) return std::string(url);
     struct Rule { std::string_view url; std::string base; std::size_t length { 0 }; } rule{url, {}};
     const auto config = machines_();
     if (config) git_config_foreach_match(config.get(), "^url\\..*\\.insteadof$", [](const git_config_entry* entry, void* payload) {
@@ -347,7 +391,15 @@ Result<void> detached_(git_repository* repo, const std::string& at) {
     return {};
 }
 
-// The address of a submodule is taken from the clone's configuration, where `git_submodule_init` writes it.
+// A submodule is a repository of its own, which the machine's configuration is not added to before it asks its remote: the
+// address is the one it is reached at, and the one that is recorded stays.
+int reach_remote_(git_remote* remote, int, void*) {
+    const std::string stated = git_remote_url(remote), at = rewritten_(stated);
+    return at == stated ? 0 : git_remote_set_instance_url(remote, at.c_str());
+}
+
+// On Windows the address decides before that what kind of a remote it is. It is taken from the clone's configuration,
+// where `git_submodule_init` writes it.
 void reach_submodule_(git_submodule* sm, const char* name) {
     const auto config = taken_<Config>([&](git_config** out) { return git_repository_config(out, git_submodule_owner(sm)); });
     if (!config || git_submodule_init(sm, 0) != 0) return;
@@ -367,6 +419,7 @@ Result<void> submodules_(git_repository* repo) {
         options.checkout_opts.disable_filters = 1;   // the bytes that were committed: `core.autocrlf` is stated in the clone's own configuration, which a submodule does not read
         options.fetch_opts.callbacks.transfer_progress = transferred_;
         if (on_windows_()) reach_submodule_(sm, name);
+        else options.fetch_opts.callbacks.remote_ready = reach_remote_;
         if (const int updated = git_submodule_update(sm, 1, &options); updated != 0) {
             result = failed_(updated, std::format("submodule {}", name));
             return GIT_EUSER;
@@ -381,7 +434,7 @@ Result<void> submodules_(git_repository* repo) {
 }
 
 Repository completed_(Repository repo) {
-    if (!repo || !in_image_on_windows_()) return repo;
+    if (!repo) return repo;
     if (const auto config = taken_<Config>([&](git_config** out) { return git_repository_config(out, repo.get()); })) complete_(config.get());
     return repo;
 }
@@ -503,10 +556,11 @@ std::string head_commit(const fs::path& dir) {
     return repo && git_reference_name_to_id(&id, repo.get(), "HEAD") == 0 ? hex_(id) : std::string();
 }
 
+// As it is recorded: the remote's own says where it is reached, by the rules of the configuration.
 std::string origin_url(const fs::path& dir) {
     const auto repo = opened_(dir);
-    const auto remote = repo ? origin_(repo.get()) : Remote();
-    return remote ? git_remote_url(remote.get()) : std::string();
+    if (!repo) return {};
+    return text_in_(taken_<Config>([&](git_config** out) { return git_repository_config(out, repo.get()); }), "remote.origin.url");
 }
 
 bool uses_lfs(const fs::path& dir) {
