@@ -8,3 +8,12 @@ version   = "0.1.0"
 
 [targets.sha]
 kind = "lib"
+
+[build]
+sources = ["src/*.cppm", "src/*.cpp"]
+[target.'cfg(arch = "x86_64")'.build]
+sources = ["src/native/x86_64.cpp"]
+[target.'cfg(arch = "aarch64")'.build]
+sources = ["src/native/aarch64.cpp"]
+[target.'cfg(not(any(arch = "x86_64", arch = "aarch64")))'.build]
+sources = ["src/native/none.cpp"]

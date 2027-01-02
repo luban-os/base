@@ -33,16 +33,21 @@ UTest Sha256__MillionA{"Sha256.MillionA", [] {
     expect(eq(h.hex_digest(), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"));
 }};
 
-UTest Sha256__PaddingBoundaries{"Sha256.PaddingBoundaries", [] {
-    // 55/56/63/64 bytes straddle the length-padding block boundary.
-    expect(eq(sha::hex(std::string(55, 'x')), sha::hex(std::string(55, 'x'))));
-    std::string s56(56, 'a');
-    sha::Hasher h;
-    h.update(s56.data(), 30);
-    h.update(s56.data() + 30, 26);
-    expect(eq(h.hex_digest(), sha::hex(s56)));  // split == one-shot
-    std::string s64(64, 'b');
-    expect(eq(sha::hex(s64).size(), 64u));
+UTest Sha256__EveryLengthHoweverItArrives{"Sha256.EveryLengthHoweverItArrives", [] {
+    std::string bytes(300, '\0');
+    for (std::size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<char>(i % 251);
+    // Ends before, in and after the length of the last block, and blocks one by one and several at once: each length as Python's
+    // hashlib has it, all of them in one digest.
+    std::string all;
+    for (std::size_t n = 0; n <= bytes.size(); ++n) all += sha::hex(std::string_view(bytes).substr(0, n));
+    expect(eq(sha::hex(all), "b80fadb149bc8cb5eeb5c5cb543942b4b72871d6b176e21baa5c60f6198e4122"));
+    for (const std::size_t first : {1u, 55u, 63u, 64u, 65u, 127u, 128u, 200u}) {
+        sha::Hasher h;
+        h.update(bytes.data(), first);
+        expect(eq(h.hex_digest(), sha::hex(std::string_view(bytes).substr(0, first)))) << "what is asked between changes nothing";
+        h.update(bytes.data() + first, bytes.size() - first);
+        expect(eq(h.hex_digest(), sha::hex(bytes))) << first;
+    }
 }};
 
 UTest Sha256__FileDigestMatchesBufferDigest{"Sha256.FileDigestMatchesBufferDigest", [] {
