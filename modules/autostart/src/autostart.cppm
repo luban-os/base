@@ -36,7 +36,7 @@ struct Refused {
 struct System {
     enum class Kind { Systemd, Launchd, StartupFolder, None } kind { Kind::None };
     std::filesystem::path entries;         // the directory an entry lies in
-    std::filesystem::path lingering;       // systemd: there where a person's units run without them being logged in
+    std::filesystem::path lingering;       // systemd: there where a person's units run without them being logged in; empty: not known
     std::string missing;                   // Kind::None: what there is not
 };
 System here();

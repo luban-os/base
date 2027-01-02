@@ -365,7 +365,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
     start.within = L.within;
     // The caller's input, which session-init's own input (the channel) no longer is; the null
     // device where there is none to hand.
-    if (auto input = ch::stream::standard(0)) start.carry_streams.push_back(std::move(input));
+    if (auto input = L.detached ? ch::stream{} : ch::stream::standard(0)) start.carry_streams.push_back(std::move(input));
     else start.carry_streams.push_back(luban::platform::stream_of_descriptor(luban::platform::open_null()));
     if (proxyBridge) start.carry_streams.push_back(luban::platform::stream_of_descriptor((*proxyBridge)[1]));
     auto launched = luban::subos::confine::start(std::move(start));
@@ -421,7 +421,15 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
 
     const auto started = std::chrono::steady_clock::now();
     info.sandbox_pid = static_cast<int>(sandbox_id);
-    write_atomic(wire::info_path(home, L.instance), to_json(info).dump(2));
+    // There, as its record says and its caller is told: a session in the background that has a command, when that runs.
+    bool told = false;
+    const auto there = [&] {
+        if (std::exchange(told, true)) return;
+        write_atomic(wire::info_path(home, L.instance), to_json(info).dump(2));
+        ready(true);
+    };
+    const bool awaits_command = L.detached && L.command;
+    if (!awaits_command) write_atomic(wire::info_path(home, L.instance), to_json(info).dump(2));
 
     // The threads that wait: the sandbox's end, its channel, the names, the relay.
     std::thread([shared, sandbox] {
@@ -504,7 +512,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
             }
         });
     };
-    ready(true);
+    if (!awaits_command) there();
 
     std::vector<Joiner> joiners;
     std::vector<Brokered> brokered;
@@ -738,6 +746,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
             }
             if (op == "main-started") {
                 main_told = command_told(0, m.json);
+                there();
                 break;
             }
             if (op == "main-ended") {
@@ -908,6 +917,7 @@ int supervise(const luban::subos::HomeView& home, Launch& L, Info& info, const s
     }
     std::error_code ec;
     fs::remove(wire::info_path(home, L.instance), ec);
+    if (!told) ready(false);
     const bool failed = audit_failed.load() || root_failed;
     for (auto& b : brokered) {
         if (failed) end_brokered(b, true);
@@ -956,6 +966,8 @@ std::optional<Info> prepared_(const luban::subos::HomeView& home, Launch& L) {
 // start itself is given (confine::Start::setup), so that the reason is the start's own.
 constexpr std::chrono::seconds kStartedWithin{15};
 
+constexpr std::uintmax_t kLogHolds = 8 * 1024 * 1024;
+
 // What a supervisor in the background says. It has no terminal: its output is the instance's session
 // log, and what it added there since is why its session did not start.
 class InTheBackground {
@@ -964,6 +976,8 @@ class InTheBackground {
         : log_(home.logs_dir(instance) / "session.log") {
         std::error_code ec;
         fs::create_directories(log_.parent_path(), ec);
+        // What the sessions before this one said: kept, and one file more of it at most.
+        if (const auto size = fs::file_size(log_, ec); !ec && size > kLogHolds) fs::rename(log_, log_.string() + ".1", ec);
         if (const auto size = fs::file_size(log_, ec); !ec) before_ = size;
         if (auto file = os::file::open(log_, {.write = true, .create = true, .append = true})) {
             file_ = std::move(*file);

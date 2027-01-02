@@ -91,6 +91,9 @@ struct Launch {
     std::string default_cwd;                     // inside
     int ttl { 0 };
     bool detached { false };
+    // Detached: `argv` ends with a command of its own, which the session is started for: it ends with it, and its output
+    // is the session's log.
+    bool command { false };
     std::string persist { "all" };
     // Attached only: end the session after this long and return 124.
     std::optional<std::chrono::milliseconds> timeout;
@@ -143,7 +146,8 @@ inline constexpr std::string_view kCommandEnv = "XLINGS_SESSION_COMMAND";
 // (128+n for a signal). Detached: starts a supervisor that outlives this
 // process -- `xlings __session-supervise`, no terminal, its output the
 // instance's session.log, the Launch handed over on the channel at its input
-// -- and returns 0 once the session is ready, or kExitSetup.
+// -- and returns 0 once the session is ready, or kExitSetup. One with a command
+// is ready when that has started.
 int host(const luban::subos::HomeView& home, Launch launch);
 
 // The session in this process, to its end, `ready` told once whether it started: what a program

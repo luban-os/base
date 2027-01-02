@@ -379,7 +379,7 @@ UTest SubosPlaces__AStartThatNothingHoldsSaysWhatItIsToldAndWhatIsMissing{"Subos
         const auto told = compiled(platform, "this kernel has no Landlock", "");
         expect(fatal(told.has_value())) << platform;
         expect(told->backend == sp::Backend::Agreed && told->mounts.empty());
-        expect(eq(told->env.at(platform == "windows" ? "USERPROFILE" : "HOME"), platform == "windows" ? (dir / "home/user").string() : (dir / "home/user").generic_string()));
+        expect(fs::path(told->env.at(platform == "windows" ? "USERPROFILE" : "HOME")) == dir / "home/user") << platform;
         const auto held = luban::subos::boundary::of(*told);
         expect(held.boundary == luban::subos::boundary::Boundary::Agreed && held.by_kernel.empty());
         for (const std::string dimension : {"fs", "pid"}) {

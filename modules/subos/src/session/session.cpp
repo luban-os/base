@@ -207,7 +207,7 @@ nlohmann::json to_json(const Launch& l) {
                         {"backend", l.backend}, {"digest", l.digest}, {"isolation", l.isolation}, {"spec", l.spec},
                         {"audit_required", l.audit_required}, {"exec_env", l.exec_env},
                         {"env_pass", l.env_pass}, {"default_cwd", l.default_cwd}, {"ttl", l.ttl},
-                        {"detached", l.detached}, {"persist", l.persist},
+                        {"detached", l.detached}, {"command", l.command}, {"persist", l.persist},
                         {"pasta", l.pasta},  // tool-ok: the Launch field's name
                         {"proxy_url", l.proxy_url}, {"trace_net", l.trace_net},
                         {"broker_exe", l.broker_exe}, {"broker_env", l.broker_env},
@@ -239,6 +239,7 @@ std::expected<Launch, std::string> launch_from_json(const nlohmann::json& j) {
         l.default_cwd = j.at("default_cwd").get<std::string>();
         l.ttl = j.at("ttl").get<int>();
         l.detached = j.at("detached").get<bool>();
+        l.command = j.at("command").get<bool>();
         l.persist = j.at("persist").get<std::string>();
         l.pasta = j.at("pasta").get<std::vector<std::string>>();  // tool-ok: the Launch field's name
         l.proxy_url = j.at("proxy_url").get<std::string>();

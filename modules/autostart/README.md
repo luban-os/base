@@ -21,6 +21,9 @@ if (!added->then.empty()) run(added->then);    // what files alone do not do
 | another Linux, a container | refused, with a line for `crontab` | the same |
 
 - What the program leaves running goes on when it ends; a unit of systemd stays in effect, and ends that with itself.
+  What it starts may have control groups of its own beneath the unit's.
+- `remove` takes the entry away and nothing else: `loginctl enable-linger` stays in effect, for another program may need
+  it, and `loginctl disable-linger` ends it.
 - `find` tells the command an entry has and whether it takes effect, and why not where it does not. A program that was
   moved is seen by it.
 - A file of that name that this module did not write is somebody's own: it is neither replaced nor removed.

@@ -31,8 +31,10 @@ struct Session {
     std::promise<int>        over;
     std::future<int>         ended = over.get_future();
 
-    explicit Session(std::vector<std::string> main = {}, std::optional<std::chrono::milliseconds> limit = {}) {
+    explicit Session(std::vector<std::string> main = {}, std::optional<std::chrono::milliseconds> limit = {}, bool background = false) {
         session::Launch l;
+        l.detached = background;
+        l.command  = background && !main.empty();
         l.instance = "box";
         if (!main.empty()) main.insert(main.begin(), "--");
         l.argv        = child_command("session-first-program", main);
@@ -135,6 +137,25 @@ UTest Session__EndsWhenWhatRunsInItHasEnded{"Session.EndsWhenWhatRunsInItHasEnde
     const auto end = tidy.next();
     expect(end && eq(end->value("exit", -1), 0));
     expect(eq(s.ended.get(), 0));
+}};
+
+UTest Session__InTheBackgroundForACommandIsThereAsLongAsThatRuns{"Session.InTheBackgroundForACommandIsThereAsLongAsThatRuns", tag{"area:subos"}, clause{"SES-COMMAND"}, only{mcpplibs::mtest::platform::linux}, [] {
+    if constexpr (!tk::is_linux) return skip("session-init is implemented on Linux");
+    const auto go = fs::temp_directory_path() / std::format("session-go-{}", luban::platform::get_pid());
+    // Its input has nothing in it: a program that reads to the end comes to it.
+    Session s{{"/bin/sh", "-c", std::format("cat; until [ -e {} ]; do sleep 0.02; done; exit 3", go.string())}, {}, true};
+    expect(fatal(s.started()));
+    const auto told = session::who(s.view, "box");
+    expect(fatal(told.has_value() && told->size() == 1));
+    expect(eq(told->front().number, 0) && session::find(s.view, "box").has_value());
+    std::ofstream{go};
+    expect(fatal(s.ended.wait_for(20s) == std::future_status::ready));
+    expect(eq(s.ended.get(), 3) && !session::find(s.view, "box"));
+    fs::remove(go);
+    // One that cannot be started is no session.
+    Session none{{"/nowhere/program"}, {}, true};
+    expect(!none.started());
+    expect(eq(none.ended.get(), session::kExitNotFound) && !session::find(none.view, "box"));
 }};
 
 UTest Session__OneThatDoesNotEndIsEndedAfterTheGrace{"Session.OneThatDoesNotEndIsEndedAfterTheGrace", tag{"area:subos"}, clause{"SES-STOP-ASKS"}, only{mcpplibs::mtest::platform::linux}, [] {

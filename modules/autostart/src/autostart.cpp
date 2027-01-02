@@ -17,11 +17,21 @@ namespace {
 // system's own words below it say the same, each by its own rules of quoting.
 constexpr std::string_view kMark = "luban.autostart: ";
 
+std::string replaced(std::string_view text, std::initializer_list<std::pair<char, std::string_view>> with) {
+    std::string out;
+    for (const char c : text) {
+        const auto it = std::ranges::find(with, c, &std::pair<char, std::string_view>::first);
+        if (it == with.end()) out += c;
+        else out += it->second;
+    }
+    return out;
+}
+
 std::string marked(const Entry& e) {
     auto text = Json{{"name", e.name}, {"title", e.title}, {"command", e.command}, {"when", to_string(e.when)}}.dump(-1, ' ', /*ensure_ascii=*/true);
-    // `--` ends a comment of XML.
+    // `--` ends a comment of XML, and cmd reads a variable in one of its own.
     for (std::size_t at = 0; (at = text.find("--", at)) != std::string::npos; at += 6) text.replace(at, 1, "\\u002d");
-    return std::string(kMark) + text;
+    return std::string(kMark) + replaced(text, {{'%', "\\u0025"}});
 }
 
 std::optional<Entry> read_back(const std::string& text) {
@@ -34,16 +44,6 @@ std::optional<Entry> read_back(const std::string& text) {
     const auto when = when_named(j.value("when", ""));
     if (!when) return std::nullopt;
     return Entry{.name = j.value("name", ""), .title = j.value("title", ""), .command = j.value("command", std::vector<std::string>{}), .when = *when};
-}
-
-std::string replaced(std::string_view text, std::initializer_list<std::pair<char, std::string_view>> with) {
-    std::string out;
-    for (const char c : text) {
-        const auto it = std::ranges::find(with, c, &std::pair<char, std::string_view>::first);
-        if (it == with.end()) out += c;
-        else out += it->second;
-    }
-    return out;
 }
 
 std::string joined(const std::vector<std::string>& words, auto&& spelled) {
@@ -59,8 +59,9 @@ std::string for_systemd(const std::string& word) {
 
 std::string unit(const Entry& e) {
     // Started once, and in effect from then on: what the program leaves behind is the unit's, which ends it when the
-    // person's units end, and not when the program does.
-    return std::format("# {}\n[Unit]\nDescription={}\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart={}\n\n[Install]\nWantedBy=default.target\n",
+    // person's units end, and not when the program does. What it leaves may have control groups of its own, beneath the
+    // unit's: one of them that comes to its limit does not end the others.
+    return std::format("# {}\n[Unit]\nDescription={}\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nDelegate=yes\nExecStart={}\n\n[Install]\nWantedBy=default.target\n",
                        marked(e), replaced(e.title, {{'%', "%%"}, {'\n', " "}}), joined(e.command, for_systemd));
 }
 
@@ -111,6 +112,27 @@ std::string for_crontab(const Entry& e) {
     return std::format("add this line by `crontab -e`: @reboot {}", joined(e.command, [](const std::string& w) { return replaced(luban::platform::shell_quote(w), {{'%', "\\%"}}); }));
 }
 
+// Who this runs as, by the machine's own list: a variable may be another's. Empty: it is not in the list.
+std::string person() {
+    std::string uid;
+    std::ifstream status("/proc/self/status");
+    for (std::string line; uid.empty() && std::getline(status, line);)
+        if (line.starts_with("Uid:")) std::istringstream(line.substr(4)) >> uid;
+    std::ifstream list("/etc/passwd");
+    for (std::string line; !uid.empty() && std::getline(list, line);) {
+        const auto fields = line | std::views::split(':') | std::views::take(3) | std::ranges::to<std::vector<std::string>>();
+        if (fields.size() == 3 && fields[2] == uid) return fields[0];
+    }
+    return {};
+}
+
+// Whether a person's units run without them being logged in; nothing where that is not known.
+std::optional<bool> lingers(const System& s) {
+    std::error_code ec;
+    if (s.lingering.empty()) return std::nullopt;
+    return fs::exists(s.lingering, ec);
+}
+
 }  // namespace
 
 std::string_view to_string(When when) { return when == When::Boot ? "boot" : "login"; }
@@ -130,10 +152,9 @@ System here() {
     }
     // As sd_booted(3) asks it.
     if (!fs::is_directory("/run/systemd/system", ec)) return {.kind = Kind::None, .entries = {}, .lingering = {}, .missing = "systemd does not run here"};
-    auto user = mcpplibs::os::env::get("USER");
-    if (!user || user->empty()) user = mcpplibs::os::env::get("LOGNAME");
+    const auto name = person();
     // The manager of a person's units has no XDG_CONFIG_HOME of their shell's.
-    return {.kind = Kind::Systemd, .entries = fs::path(home) / ".config/systemd/user", .lingering = fs::path("/var/lib/systemd/linger") / user.value_or("nobody"), .missing = {}};
+    return {.kind = Kind::Systemd, .entries = fs::path(home) / ".config/systemd/user", .lingering = name.empty() ? fs::path{} : fs::path("/var/lib/systemd/linger") / name, .missing = {}};
 }
 
 std::expected<void, Refused> can(const System& s, const Entry& e) {
@@ -168,7 +189,7 @@ std::expected<Added, Refused> add(const System& s, const Entry& e) {
         return std::unexpected(Refused{std::format("{}: {}", file.string(), error.what()), {}});
     }
     Added out{.file = file, .then = {}};
-    if (e.when == When::Boot && !fs::exists(s.lingering, ec)) out.then = {"loginctl", "enable-linger"};
+    if (e.when == When::Boot && !lingers(s).value_or(false)) out.then = {"loginctl", "enable-linger"};
     return out;
 }
 
@@ -181,7 +202,7 @@ std::optional<Found> find(const System& s, std::string_view name) {
     Found out{.entry = std::move(*entry), .file = file, .not_yet = {}};
     std::error_code ec;
     if (s.kind == Kind::Systemd && !fs::exists(wanted(s, name), ec)) out.not_yet = std::format("the unit is disabled: {} is not there", wanted(s, name).string());
-    else if (out.entry.when == When::Boot && !fs::exists(s.lingering, ec)) out.not_yet = "a person's programs are not started before they log in here: loginctl enable-linger";
+    else if (out.entry.when == When::Boot && !lingers(s).value_or(true)) out.not_yet = "a person's programs are not started before they log in here: loginctl enable-linger";
     return out;
 }
 

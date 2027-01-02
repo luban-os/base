@@ -69,6 +69,10 @@ SES-WHO
 # wait for is the session's first program's, and ends with the session where no name space of its own ends it
 SES-LEFTOVERS
 
+# a session in the background that is started for a command is there when that has started and ends with it; where it cannot
+# be started there is none, and why is said
+SES-COMMAND
+
 # a session that is ended asks each command to end, waits for them as long as was said, and is ended
 # outright after that
 SES-STOP-ASKS

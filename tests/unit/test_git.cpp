@@ -306,8 +306,8 @@ UTest Git__TheMachinesConfigurationIsReadWhereGitReadsIt{"Git.TheMachinesConfigu
     const auto at_one = one.commit({{"a", "1"}}), at_other = other.commit({{"b", "2"}});
     const Environment says;
     says("HOME", text_of(scratch.dir / "home"));
-    // An address nobody answers at, which a rule leads to one of the two.
-    const std::string asked = "https://published.invalid/it";
+    // An address nobody answers at, which a rule leads to one of the two; one of the net is the machine's git's on Windows.
+    const std::string asked = mcpplibs::os::is_windows ? "file:///published.invalid/it" : "https://published.invalid/it";
     const auto rule = [&](const Published& to) { return std::format("[url \"{}\"]\n\tinsteadOf = {}\n", to.url(), asked); };
     const git::Options quick{.connect_timeout_ms = 2000, .idle_timeout_ms = 2000};
     const auto tip = [&] { return git::branch_tip(asked, "main", quick).value_or("none"); };

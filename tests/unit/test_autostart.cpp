@@ -38,6 +38,10 @@ UTest Autostart__AnEntryIsReadAsItWasMadeOnEverySystem{"Autostart.AnEntryIsReadA
         expect(fatal(found.has_value())) << tk::read_file(added->file);
         expect(found->entry == entry) << tk::read_file(added->file);
         expect(eq(found->not_yet, ""));
+        // cmd reads a variable in the line of the mark too, and XML the end of a comment.
+        const auto text = tk::read_file(added->file);
+        const auto mark = text.substr(text.find("luban.autostart: "), text.find('\n', text.find("luban.autostart: ")) - text.find("luban.autostart: "));
+        expect(!mark.contains('%') && (kind != Kind::Launchd || mark.find("--") == mark.find("-->"))) << mark;
         // Again, for a program that lies elsewhere now: one entry, the later.
         entry.command = {kProgram + "-2"};
         expect(start::add(system, entry).has_value() && start::find(system, "xlings-1")->entry == entry);
@@ -59,6 +63,10 @@ UTest Autostart__BeforeALoginOnlyWhereThePersonCanHaveIt{"Autostart.BeforeALogin
     expect(start::find(systemd, "x")->not_yet.contains("enable-linger"));
     tk::write_file(systemd.lingering, "");
     expect(start::add(systemd, entry)->then.empty() && start::find(systemd, "x")->not_yet.empty());
+    // Where it is not known whether they do, it is asked for and nothing is claimed.
+    auto unknown = systemd;
+    unknown.lingering.clear();
+    expect(eq(start::add(unknown, entry)->then, Words{"loginctl", "enable-linger"}) && start::find(unknown, "x")->not_yet.empty());
     // Switched off by a person's `systemctl --user disable`.
     fs::remove(systemd.entries / "default.target.wants/x.service");
     expect(start::find(systemd, "x")->not_yet.contains("disabled"));
