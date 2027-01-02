@@ -179,6 +179,15 @@ ELEVATION-NOBODY-TO-ASK
 # /var and own packages
 DOMAIN-LUBAN-SYSTEM
 
+# a program the system starts for a person is an entry of files -- a unit of systemd, a property list of launchd, a file in
+# the Startup folder -- read back as it was made, with its command whatever is in it, one for a name, and taken back;
+# a file of that name that is somebody's own is left
+AUTOSTART-FILES
+
+# an entry that files alone do not give is refused with what a person can do instead: before a login where that takes an
+# administrator, and wherever nothing starts programs for a person; what is still to be done for it is named
+AUTOSTART-REFUSED
+
 # a filesystem's type is the mount table's name for its device (9p2000.L answers statfs with the
 # far side's type); 9p, virtiofs, NFS, SMB and FUSE are another machine's; a private directory of
 # a user's on this machine's filesystem is the runtime directory, /run/user/<uid>, then

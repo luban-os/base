@@ -1,0 +1,14 @@
+# autostart: a program that the system starts for a person when they log in, or when the computer starts. An entry is
+# files and nothing else: no program of the system is started, and no administrator is asked.
+[package]
+namespace = "luban"
+name      = "autostart"
+version   = "0.1.0"
+
+[targets.autostart]
+kind = "lib"
+
+[dependencies]
+nlohmann.json  = "3.12.0"
+mcpplibs.os    = "0.4.27"
+luban.platform = { path = "../platform" }
