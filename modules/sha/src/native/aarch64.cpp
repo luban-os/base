@@ -1,8 +1,9 @@
 // The rounds of SHA-256 by the processor's own instructions (the SHA2 extension of ARMv8). A program asks for them where it can know of them:
-// each processor macOS runs on has them, and Linux answers what the identification register holds.
+// each processor macOS runs on has them, Linux states the identification registers' answer as it starts a program, and an image asks its
+// runner (openkal 0.27.13) through the same function of its C library.
 module;
 #include <arm_neon.h>
-#ifdef __linux__
+#if __has_include(<sys/auxv.h>)
 #include <sys/auxv.h>
 #endif
 module luban.sha.sha256;
@@ -35,7 +36,7 @@ __attribute__((target("arch=armv8-a+sha2"))) void rounds(std::uint32_t* h, const
 Rounds found() {
 #if defined(__ARM_FEATURE_SHA2)
     return &rounds;
-#elif defined(__linux__)
+#elif __has_include(<sys/auxv.h>)
     constexpr unsigned long kSha2 = 1ul << 6;    // HWCAP_SHA2
     return getauxval(AT_HWCAP) & kSha2 ? &rounds : nullptr;
 #else
