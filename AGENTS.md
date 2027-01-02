@@ -12,7 +12,7 @@ them alone uses belongs to that one.
 - **One direction**: base imports the standard library, mcpp-index's libraries and itself; never
   `xlings.*`, Luban's, the desktop's or ohal's modules (`tools/lint.sh`, layers).
 - **System headers and calls** are read in binding units only (`modules/platform/src`, a package's unit
-  for one target, a service's backends, `modules/testkit/src/sys`); no preprocessor branch elsewhere:
+  for one target or one processor, a service's backends, `modules/testkit/src/sys`); no preprocessor branch elsewhere:
   `if constexpr` over `mcpplibs.os`' constants, a target's own unit chosen by its manifest. An ok
   image has one backend, over openkal, for every system.
 - **A program's environment is a parameter of its start**: nothing here sets a variable for itself.

@@ -9,7 +9,7 @@
 #            backend is the one user of
 #   headers  a C or system header is read only in a binding unit: the platform module
 #            (modules/platform/src), a package's unit for one target (modules/subos/src/host, modules/hostdoor-host/src,
-#            modules/*/src/{posix,linux,macos,windows}.cpp), a service's backends (modules/*/src/backend),
+#            modules/*/src/{posix,linux,macos,windows}.cpp) or for one processor (modules/*/src/native), a service's backends (modules/*/src/backend),
 #            the test kit's system binding (modules/testkit/src/sys); nowhere a preprocessor branch
 #   host     calls on the host whose answer differs in an ok image go through mcpplibs.os
 #            (tools/check_host_calls.sh, tools/host-calls.tsv)
@@ -41,7 +41,7 @@ for d in specs/*/; do
   done < <(grep -rnE --include='*.cpp' --include='*.cppm' '^[[:space:]]*(export[[:space:]]+)?import[[:space:]]+[A-Za-z0-9_.:]+;' "$d")
 done
 
-bind='^\./modules/(platform/src/|subos/src/host/|hostdoor-host/src/|[^/]+/src/(posix|linux|macos|windows)\.cpp:|[^/]+/src/backend/|testkit/src/sys/)'
+bind='^\./modules/(platform/src/|subos/src/host/|hostdoor-host/src/|[^/]+/src/(posix|linux|macos|windows)\.cpp:|[^/]+/src/(backend|native)/|testkit/src/sys/)'
 hits="$(grep -rnE --include='*.cpp' --include='*.cppm' --include='*.mm' '^[[:space:]]*#[[:space:]]*(include|if|ifdef|ifndef|elif|define)\b' . \
         | grep -v '^\./target/' | grep -vE "$bind" || true)"
 if [[ -n "$hits" ]]; then echo "headers: a header or preprocessor branch outside the binding units:"; echo "$hits"; fail=1; fi
